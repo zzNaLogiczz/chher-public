@@ -158,7 +158,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   bool _initialDetailConsumed = false;
   double? _initialAnchorPixels;
-  late final _scroll = ScrollController(
+  late final _scroll = AnchoredReadingScrollController(
     onAttach: (position) {
       final pixels = _initialAnchorPixels;
       if (pixels == null) return;
@@ -1327,6 +1327,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   bool _clearPendingFocusAnchor() {
     if (_initialAnchorPixels == null) return false;
     _initialAnchorPixels = null;
+    _scroll.fitShortEnd = false;
     _centerEntryKey = null;
     _focusDone = false;
     _highlightPid = null;
@@ -1986,20 +1987,23 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       final initialCoverage = cached == null ? coverage : _readCoverage();
       _FirstThreadRead? initialRead;
       if (firstRead) {
-        final reading = parsedThreadReading[detail] ?? ThreadPageReading(detail);
+        final reading =
+            parsedThreadReading[detail] ?? ThreadPageReading(detail);
         initialRead = _FirstThreadRead(
           detail,
           reading,
           coverage: initialCoverage,
           cached: cached != null,
-          stageViewport:
+          viewportStage:
               cached == null &&
-              deferColdStart &&
-              goto == null &&
-              _focusTargetPid == null &&
-              !_focusOpeningFeedback &&
-              (detail.posts.length > 4 ||
-                  reading.opening?.content.firstOrNull is ImageBlock),
+                  deferColdStart &&
+                  goto == null &&
+                  _focusTargetPid == null &&
+                  !_focusOpeningFeedback &&
+                  (detail.posts.length > 4 ||
+                      reading.opening?.content.firstOrNull is ImageBlock)
+              ? _InitialThreadViewport.opening
+              : null,
         );
       }
       _update(() {
@@ -2077,6 +2081,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
           _update(() {
             final firstComment =
                 i + 1 == (_entryIndices[_ThreadReadEntry.headingKey] ?? -2) + 1;
+            _scroll.fitShortEnd = true;
             _centerEntryKey = entry.key;
             _initialAnchorPixels =
                 -(MediaQuery.paddingOf(context).top +
@@ -2132,14 +2137,19 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     if (ready != null && (!await ready || !active())) return;
     await _afterReadingFrame();
     if (!active()) return;
-    if (firstRead.stageViewport) {
-      _update(() => firstRead.stageViewport = false);
+    if (firstRead.viewportStage != null) {
+      _update(() => firstRead.viewportStage = _InitialThreadViewport.content);
     }
     if (!firstRead.cached && !_portalLanding) {
       // Leave the first visible fade frames to the viewport. Restoring
       // overscan would lay out offscreen rows on the next fade tick.
       await _afterReadingFrame();
       if (!active()) return;
+    }
+    if (firstRead.viewportStage != null) {
+      // Paint the visible text and images before adding the toolbar's shadows.
+      // The reserved toolbar height keeps the resulting viewport unchanged.
+      _update(() => firstRead.viewportStage = null);
     }
     if (_navigationBusy) await _waitForNavigationIdle(generation);
     if (!active()) return;
@@ -3224,9 +3234,9 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       if (_scroll.hasClients) _handleScroll();
     });
     if (_openingIsBlocked) return _blockedOpening(t);
-    final stageViewport = _firstRead?.stageViewport == true;
+    final viewportStage = _firstRead?.viewportStage;
     // Commit the title and author before creating an opening image gallery.
-    final initialItemLimit = stageViewport
+    final initialItemLimit = viewportStage == _InitialThreadViewport.opening
         ? (_openingPost?.content.firstOrNull is ImageBlock ? 2 : 3)
         : null;
     final bottom = MediaQuery.paddingOf(context).bottom;
@@ -3740,8 +3750,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       ),
       bottomNavigationBar: _pages.isEmpty
           ? null
-          // Reserve the final inset while the opening text gets its own frame.
-          : stageViewport
+          : viewportStage != null
           ? SizedBox(
               height: ReadingBar.heightFor(
                 bottomPadding: bottom,
@@ -4168,20 +4177,22 @@ enum _ThreadEntryKind {
   replies,
 }
 
+enum _InitialThreadViewport { opening, content }
+
 class _FirstThreadRead {
   _FirstThreadRead(
     this.detail,
     this.reading, {
     required this.coverage,
     required this.cached,
-    required this.stageViewport,
+    required this.viewportStage,
   });
 
   final ThreadDetail detail;
   final ThreadPageReading reading;
   final _ThreadCoverage? coverage;
   final bool cached;
-  bool stageViewport;
+  _InitialThreadViewport? viewportStage;
   final prepared = Completer<void>();
   bool layoutReported = false;
   bool positioning = false;

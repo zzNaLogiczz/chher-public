@@ -225,8 +225,9 @@ internal class AccountVault private constructor(private val context: Context) {
             NotificationBridge.foregroundRevision(uid))
     }
 
-    fun applyCheck(input: CheckInput, result: AccountCheck.Result, cancelled: () -> Boolean) = backgroundOperation {
-        if (cancelled()) return@backgroundOperation
+    /** Returns whether the current account needs a quicker retry after a failed check. */
+    fun applyCheck(input: CheckInput, result: AccountCheck.Result, cancelled: () -> Boolean): Boolean = backgroundOperation {
+        if (cancelled()) return@backgroundOperation false
         val vault = read()
         val uid = input.uid
         if (uid == null) {
@@ -235,16 +236,16 @@ internal class AccountVault private constructor(private val context: Context) {
                 runCatching { NotificationBridge.showChecked(context, result.uid, result.notices, result.messages,
                     result.pmHasCount, input.foregroundRevision, legacy = true) }
             }
-            return@backgroundOperation
+            return@backgroundOperation false
         }
-        val account = find(vault, uid) ?: return@backgroundOperation
-        if (account.getLong("savedAt") != input.savedAt || account.snapshotAuth() != input.snapshotAuth) return@backgroundOperation
-        if ((vault.uid("currentUid") == uid) != input.current) return@backgroundOperation
+        val account = find(vault, uid) ?: return@backgroundOperation false
+        if (account.getLong("savedAt") != input.savedAt || account.snapshotAuth() != input.snapshotAuth) return@backgroundOperation false
+        if ((vault.uid("currentUid") == uid) != input.current) return@backgroundOperation false
         if (input.current && (vault.optJSONObject("pendingLogin") != null ||
                 liveAuth(vault, AccountCookies.normalize(readCookieHeader())) != input.liveAuth)) {
-            return@backgroundOperation
+            return@backgroundOperation false
         }
-        if (cancelled()) return@backgroundOperation
+        if (cancelled()) return@backgroundOperation false
 
         val now = System.currentTimeMillis()
         val wasExpired = account.isExpired()
@@ -270,7 +271,7 @@ internal class AccountVault private constructor(private val context: Context) {
             AccountCheck.State.EXPIRED -> notifyExpired(account, wasExpired)
             AccountCheck.State.FAILED -> Unit
         }
-        Unit
+        AccountCheck.shouldRetry(input.current, result.state, status.getInt("failures"))
     }
 
     private fun publishAccounts(vault: JSONObject, calibrateJob: Boolean = true) {

@@ -53,6 +53,40 @@ Future<ThreadViewMode> currentViewMode(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('notice near the end uses the same fixed bottom spacing', (
+    tester,
+  ) async {
+    final detail = fixture.page([
+      fixture.post(1, long: true),
+      fixture.post(2),
+      fixture.post(3),
+      fixture.post(4),
+    ]);
+    await fixture.pump(
+      tester,
+      ThreadDetailPage(
+        preloadPages: 1,
+        tid: 123,
+        title: '末楼提醒',
+        gotoUrl: 'fake://notice/4',
+        focusPid: 4,
+        loadGoto: (_) async => detail,
+        loadPage: (_, _, _) => throw StateError('Expected notification URL'),
+      ),
+    );
+
+    void expectFixedSpacing() {
+      expect(fixture.card(4), findsOneWidget);
+      final marker = tester.getRect(find.byType(ReadingListEnd));
+      final capsule = tester.getRect(find.byType(ComposeCapsule));
+      expect(capsule.top - marker.bottom, closeTo(24, .01));
+    }
+
+    expectFixedSpacing();
+    await fixture.bottom(tester);
+    expectFixedSpacing();
+  });
+
   for (final bottom in [0.0, 34.0]) {
     testWidgets(
       'thread end fits the marker and the real reading bar ($bottom)',

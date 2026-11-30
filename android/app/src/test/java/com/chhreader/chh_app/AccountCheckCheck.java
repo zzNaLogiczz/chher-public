@@ -49,6 +49,12 @@ public final class AccountCheckCheck {
         assert menu.state == AccountCheck.State.OK && menu.notices == 3 && menu.messages == 1 && !menu.pmHasCount;
         AccountCheck.Result ignored = AccountCheck.classify(200, member.replace(header, "<script>" + pmMenu + "</script>" + header), UID);
         assert ignored.state == AccountCheck.State.OK && ignored.messages == 2;
+        String headerVariant = "<a id='myprompt'>提醒5</a><header id=um><span class='vwmy'>"
+            + "<a href='space-uid-1001.html'><span>本地账号</span></a></span></header>";
+        AccountCheck.Result variant = AccountCheck.classify(200, member.replace(header, headerVariant), UID);
+        assert variant.state == AccountCheck.State.OK && variant.notices == 5 && variant.messages == 0;
+        assert variant.withUnreadPm(Collections.singleton("31")).messages == 1;
+        assert AccountCheck.classify(200, member.replace(header, headerVariant), "1002").state == AccountCheck.State.FAILED;
         assert AccountCheck.classify(200, member, null).state == AccountCheck.State.OK;
         assert AccountCheck.classify(200, member, "1002").state == AccountCheck.State.FAILED;
 
@@ -94,6 +100,13 @@ public final class AccountCheckCheck {
         assert !AccountCheck.isDue(false, now, 5, now);
         assert AccountCheck.isDue(false, now + 1, 0, now);
         assert AccountCheck.isDue(false, now + 1, 4, now);
+
+        assert AccountCheck.shouldRetry(true, AccountCheck.State.FAILED, 1);
+        assert AccountCheck.shouldRetry(true, AccountCheck.State.FAILED, 2);
+        assert !AccountCheck.shouldRetry(true, AccountCheck.State.FAILED, 3);
+        assert !AccountCheck.shouldRetry(false, AccountCheck.State.FAILED, 1);
+        assert !AccountCheck.shouldRetry(true, AccountCheck.State.EXPIRED, 1);
+        assert !AccountCheck.shouldRetry(true, AccountCheck.State.OK, 1);
 
         System.out.println("AccountCheck: classifier and 55-minute/failure scheduling checks passed");
         System.out.println(args.length == 2 ? "Synthetic and offline guest evidence: EXPIRED" : "Synthetic guest evidence: EXPIRED");

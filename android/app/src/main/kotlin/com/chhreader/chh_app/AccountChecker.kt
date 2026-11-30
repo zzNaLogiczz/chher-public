@@ -1,6 +1,7 @@
 package com.chhreader.chh_app
 
 import android.content.Context
+import android.net.Network
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -45,41 +46,49 @@ internal class AccountChecker private constructor(private val vault: AccountVaul
         uids: Set<String>? = null,
         force: Boolean = false,
         allowLegacy: Boolean = false,
-        finished: (Run, Exception?) -> Unit,
+        jobNetwork: Network? = null,
+        finished: (Run, Exception?, Boolean) -> Unit,
     ): Run {
         val run = Run(deadlines)
         network.execute {
             var failure: Exception? = null
+            var retry = false
             try {
                 if (!run.cancelled) {
                     for (uid in vault.checkTargets(uids, allowLegacy)) {
                         if (run.cancelled) break
                         val input = vault.prepareCheck(uid, force) ?: continue
                         if (run.cancelled) break
-                        val result = fetch(input, run)
+                        val result = fetch(input, run, jobNetwork)
                         if (run.cancelled) break
-                        vault.applyCheck(input, result) { run.cancelled }
+                        if (vault.applyCheck(input, result) { run.cancelled }) retry = true
                     }
                 }
             } catch (error: Exception) {
                 failure = error
             } finally {
-                finished(run, failure)
+                finished(run, failure, retry)
             }
         }
         return run
     }
 
-    private fun fetch(input: AccountVault.CheckInput, run: Run): AccountCheck.Result {
-        val home = AccountCheck.classify(200, fetchPage(SITE, input.cookieHeader, run), input.uid)
-        if (home.state != AccountCheck.State.OK || run.cancelled) return home
-        val unread = PmUnread.parse(fetchPage(PM_USERS, input.cookieHeader, run, ajax = true))
+    private fun fetch(input: AccountVault.CheckInput, run: Run, jobNetwork: Network?): AccountCheck.Result {
+        val html = fetchPage(SITE, input.cookieHeader, run, jobNetwork)
+        val home = AccountCheck.classify(200, html, input.uid)
+        if (home.state != AccountCheck.State.OK || run.cancelled) {
+            if (!run.cancelled) Log.d("AccountChecker", "header state=${home.state} response=${html != null}")
+            return home
+        }
+        val unread = PmUnread.parse(fetchPage(PM_USERS, input.cookieHeader, run, jobNetwork, ajax = true))
         Log.d("AccountChecker", "getpmuser success=${unread != null} count=${unread?.size ?: 0}")
         return home.withUnreadPm(unread)
     }
 
-    private fun fetchPage(url: URL, cookieHeader: String, run: Run, ajax: Boolean = false): String? {
-        val request = try { url.openConnection() as HttpURLConnection }
+    private fun fetchPage(
+        url: URL, cookieHeader: String, run: Run, jobNetwork: Network?, ajax: Boolean = false,
+    ): String? {
+        val request = try { (jobNetwork?.openConnection(url) ?: url.openConnection()) as HttpURLConnection }
         catch (_: Exception) { return null }
         if (!run.attach(request)) {
             request.disconnect()
@@ -109,7 +118,10 @@ internal class AccountChecker private constructor(private val vault: AccountVaul
             request.setRequestProperty("sec-ch-ua", "\"Chromium\";v=\"155\", \"Not=A?Brand\";v=\"24\"")
             request.setRequestProperty("sec-ch-ua-mobile", "?0")
             request.setRequestProperty("sec-ch-ua-platform", "\"macOS\"")
-            if (run.cancelled || request.responseCode != 200 || request.contentLengthLong > MAX_BYTES) {
+            if (run.cancelled) return null
+            val status = request.responseCode
+            if (status != 200 || request.contentLengthLong > MAX_BYTES) {
+                Log.d("AccountChecker", "request skipped http=$status ajax=$ajax")
                 return null
             }
 
@@ -128,8 +140,9 @@ internal class AccountChecker private constructor(private val vault: AccountVaul
                 output.toString("UTF-8")
             }
             return html.takeUnless { expired.get() || run.cancelled }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             // Transport failures can carry request headers, so keep them inside this worker.
+            if (!run.cancelled) Log.d("AccountChecker", "request failed ${error.javaClass.simpleName} ajax=$ajax")
             return null
         } finally {
             deadline.cancel(false)

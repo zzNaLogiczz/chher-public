@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -155,11 +156,15 @@ internal class NotificationBridge(private val activity: Activity, engine: Flutte
             val pending = scheduler.getPendingJob(JOB_ID)
             if (names.isEmpty()) {
                 if (pending != null) scheduler.cancel(JOB_ID)
-            } else if (pending == null) {
-                scheduler.schedule(JobInfo.Builder(JOB_ID, ComponentName(context, MessageCheckService::class.java))
+            } else if (pending?.isPersisted != true) {
+                val job = JobInfo.Builder(JOB_ID, ComponentName(context, MessageCheckService::class.java))
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                     .setPeriodic(15 * 60 * 1000L)
-                    .build())
+                    .setPersisted(true)
+                    .build()
+                if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) {
+                    Log.w("MessageCheckService", "Could not schedule the periodic check")
+                }
             }
         }
 

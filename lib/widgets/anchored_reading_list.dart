@@ -1,11 +1,65 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart'
-    show ScrollCacheExtent, SliverConstraints;
+    show RenderSliver, ScrollCacheExtent, SliverConstraints;
 import 'package:flutter/widgets.dart';
+
+class AnchoredReadingScrollController extends ScrollController {
+  AnchoredReadingScrollController({super.onAttach});
+
+  final _center = GlobalKey();
+  bool fitShortEnd = false;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _AnchoredReadingPosition(
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+    controller: this,
+  );
+}
+
+class _AnchoredReadingPosition extends ScrollPositionWithSingleContext {
+  _AnchoredReadingPosition({
+    required super.physics,
+    required super.context,
+    super.oldPosition,
+    required this.controller,
+  });
+
+  final AnchoredReadingScrollController controller;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    if (controller.fitShortEnd && minScrollExtent < 0 && maxScrollExtent == 0) {
+      // A centered viewport rounds a negative end up to zero even if earlier
+      // rows can fill the viewport and keep the actual list end on screen.
+      final sliver =
+          controller._center.currentContext?.findRenderObject()
+              as RenderSliver?;
+      if (sliver?.geometry case final geometry?) {
+        maxScrollExtent = math.max(
+          minScrollExtent,
+          geometry.scrollExtent - viewportDimension,
+        );
+        if (!haveDimensions && pixels > maxScrollExtent) {
+          correctPixels(maxScrollExtent);
+          return false;
+        }
+      }
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+  }
+}
 
 /// The retained row is the viewport origin; prepended rows grow upward without
 /// measuring their heights or changing the retained row's screen position.
 class AnchoredReadingList extends StatelessWidget {
-  final ScrollController controller;
+  final AnchoredReadingScrollController controller;
   final int centerIndex;
   final int itemCount;
   final bool unknownItemCount;
@@ -26,13 +80,11 @@ class AnchoredReadingList extends StatelessWidget {
     this.initialItemLimit,
   });
 
-  static const _center = ValueKey('reading-list-center');
-
   @override
   Widget build(BuildContext context) => CustomScrollView(
     controller: controller,
     scrollCacheExtent: scrollCacheExtent,
-    center: _center,
+    center: controller._center,
     physics: const AlwaysScrollableScrollPhysics(),
     slivers: [
       if (centerIndex > 0)
@@ -49,7 +101,7 @@ class AnchoredReadingList extends StatelessWidget {
           ),
         ),
       _ReadingSliver(
-        key: _center,
+        key: controller._center,
         delegate: SliverChildBuilderDelegate(
           (context, index) => itemBuilder(context, centerIndex + index),
           childCount:

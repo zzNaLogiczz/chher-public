@@ -5,6 +5,14 @@ import java.util.regex.Pattern;
 
 /** Conservative subset of header_parser.dart for background checks. Unknown markup is ignored. */
 public final class MessageHeader {
+    private static final Pattern MEMBER = pattern("<(div|header|nav|section|aside|ul|li|span|p)\\b[^>]*?\\s"
+        + "id\\s*=\\s*(?:['\"]um['\"]|um(?=[\\s>]))[^>]*>");
+    private static final Pattern USER_LINK = pattern("<a\\b[^>]*?\\shref\\s*=\\s*(['\"])(.*?)\\1[^>]*>(.*?)</a\\s*>");
+    private static final Pattern UID = pattern("(?:space-uid-|[?&]uid=)([1-9][0-9]*)(?:[.&]|$)");
+    private static final Pattern USER_NAME = pattern("<(?:strong|span|div)\\b[^>]*?\\sclass\\s*=\\s*"
+        + "(['\"])([^'\"]*)\\1[^>]*>\\s*(?=<a\\b)");
+    private static final Pattern STRONG_NAME = pattern("<strong\\b[^>]*>\\s*(?=<a\\b)");
+    private static final Pattern TAGS = pattern("<[^>]*>");
     public final String uid;
     public final int notices;
     public final int messages;
@@ -24,9 +32,9 @@ public final class MessageHeader {
     }
 
     static MessageHeader parse(String html, int memberOffset) {
-        Matcher start = pattern("<div\\b[^>]*\\bid\\s*=\\s*['\"]um['\"][^>]*>").matcher(html);
+        Matcher start = MEMBER.matcher(html);
         if (!start.find(memberOffset)) return null;
-        Matcher tags = pattern("</?div\\b[^>]*>").matcher(html);
+        Matcher tags = pattern("</?" + start.group(1) + "\\b[^>]*>").matcher(html);
         tags.region(start.end(), html.length());
         int depth = 1;
         int end = -1;
@@ -35,23 +43,53 @@ public final class MessageHeader {
             if (depth == 0) { end = tags.start(); break; }
         }
         if (end < 0) return null;
-        String header = html.substring(start.end(), end);
-        Matcher user = pattern("<strong\\b[^>]*>\\s*<a\\b[^>]*\\bhref\\s*=\\s*['\"]([^'\"]+)['\"][^>]*>[^<]+</a>").matcher(header);
-        if (!user.find()) return null;
-        String href = user.group(1).replace("&amp;", "&");
-        Matcher uid = pattern("(?:space-uid-|[?&]uid=)([1-9][0-9]*)(?:[.&]|$)").matcher(href);
-        if (!uid.find()) return null;
-        Integer notices = count(header, "myprompt");
-        // The Discuz prompt menu can put the badge before the signed-in header.
+        String uid = userUid(html.substring(start.end(), end));
+        if (uid == null) return null;
+        // Discuz can place either badge outside the signed-in header.
+        Integer notices = count(html, "myprompt");
         Integer messages = count(html, "pm_ntc");
         if (notices == null || messages == null) return null;
-        return new MessageHeader(uid.group(1), notices, messages);
+        return new MessageHeader(uid, notices, messages);
+    }
+
+    private static String userUid(String header) {
+        Matcher names = USER_NAME.matcher(header);
+        while (names.find()) {
+            for (String name : names.group(2).split("\\s+")) {
+                if (name.equals("vwmy")) {
+                    String uid = userAt(header, names.end());
+                    if (uid != null) return uid;
+                }
+            }
+        }
+        Matcher strong = STRONG_NAME.matcher(header);
+        while (strong.find()) {
+            String uid = userAt(header, strong.end());
+            if (uid != null) return uid;
+        }
+        Matcher links = USER_LINK.matcher(header);
+        while (links.find()) {
+            String uid = linkUid(links);
+            if (uid != null) return uid;
+        }
+        return null;
+    }
+
+    private static String userAt(String header, int offset) {
+        Matcher link = USER_LINK.matcher(header).region(offset, header.length());
+        return link.lookingAt() ? linkUid(link) : null;
+    }
+
+    private static String linkUid(Matcher link) {
+        Matcher uid = UID.matcher(link.group(2).replace("&amp;", "&"));
+        return uid.find() && !TAGS.matcher(link.group(3)).replaceAll("").trim().isEmpty() ? uid.group(1) : null;
     }
 
     private static Integer count(String header, String id) {
-        Matcher link = pattern("<a\\b[^>]*\\bid\\s*=\\s*['\"]" + id + "['\"][^>]*>(.*?)</a>").matcher(header);
-        if (!link.find()) return null;
-        String body = link.group(1);
+        Matcher link = pattern("<([a-z][a-z0-9-]*)\\b[^>]*?\\sid\\s*=\\s*(?:['\"]" + id
+            + "['\"]|" + id + "(?=[\\s>]))[^>]*>(.*?)</\\1\\s*>").matcher(header);
+        if (!link.find()) return 0;
+        String body = link.group(2);
         if (id.equals("pm_ntc")) {
             Matcher classes = pattern("<[^>]*?\\sclass\\s*=\\s*(['\"])(.*?)\\1[^>]*>").matcher(body);
             String digits = null;

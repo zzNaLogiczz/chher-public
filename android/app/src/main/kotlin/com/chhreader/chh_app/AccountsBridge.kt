@@ -24,7 +24,7 @@ internal class AccountsBridge(activity: Activity, engine: FlutterEngine) {
                         it
                     }?.toSet()?.takeIf { it.isNotEmpty() }
                     val force = call.argument<Boolean>("force") == true
-                    checker.check(uids, force) { _, failure ->
+                    checker.check(uids, force) { _, failure, _ ->
                         if (failure != null) {
                             replyError(result, failure)
                         } else {

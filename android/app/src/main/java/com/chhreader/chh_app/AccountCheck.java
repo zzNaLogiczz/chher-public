@@ -81,7 +81,7 @@ public final class AccountCheck {
                 if ("hd".equals(id)) siteHeader = true;
                 if ("um".equals(id) && !memberHeader) {
                     memberHeader = true;
-                    if (name.equals("div")) memberOffset = pageMarkup.length();
+                    if (!isRawText(name)) memberOffset = pageMarkup.length();
                 }
                 if (name.equals("form") && ("lsform".equals(id)
                     || LOGIN_ACTION.matcher(attribute(attrs, "action")).find())) guestForm = true;
@@ -122,5 +122,9 @@ public final class AccountCheck {
     public static boolean isDue(boolean current, long attemptAt, int failures, long now) {
         return current || attemptAt <= 0 || now < attemptAt || (failures > 0 && failures < 4)
             || now - attemptAt >= CHECK_INTERVAL;
+    }
+
+    public static boolean shouldRetry(boolean current, State state, int failures) {
+        return current && state == State.FAILED && failures >= 1 && failures <= 2;
     }
 }

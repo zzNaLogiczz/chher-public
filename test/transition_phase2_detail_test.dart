@@ -476,7 +476,12 @@ void main() {
     await tester.pump(_frame);
     expect(tester.widget<AnchoredReadingList>(list).initialItemLimit, isNull);
     expect(bottomInset(), initialInset);
+    expect(find.byType(ReadingBar), findsNothing);
+    expect(tester.element(_cards.first), same(opening));
+    expect(tester.getRect(_cards.first), initialPosition);
+    await tester.pump(_frame);
     expect(find.byType(ReadingBar), findsOneWidget);
+    expect(bottomInset(), initialInset);
     expect(tester.element(_cards.first), same(opening));
     expect(tester.getRect(_cards.first), initialPosition);
     await tester.pumpAndSettle(_frame);

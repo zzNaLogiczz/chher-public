@@ -6,12 +6,21 @@ import io.flutter.embedding.engine.systemchannels.ProcessTextChannel.ProcessText
 internal class CachedProcessTextHandler(
     private val plugin: ProcessTextMethodHandler,
 ) : ProcessTextMethodHandler by plugin {
-    private var actions: Map<String, String>? = null
+    @Volatile private var revision = 0L
+    private var cachedRevision = -1L
+    private var actions = emptyMap<String, String>()
 
-    override fun queryTextActions(): Map<String, String> =
-        actions ?: plugin.queryTextActions().also { actions = it }
+    // Queries are serialized by the lookup worker. Only invalidation arrives from the UI thread.
+    override fun queryTextActions(): Map<String, String> {
+        val currentRevision = revision
+        if (cachedRevision != currentRevision) {
+            actions = plugin.queryTextActions()
+            cachedRevision = currentRevision
+        }
+        return actions
+    }
 
     fun invalidate() {
-        actions = null
+        revision++
     }
 }

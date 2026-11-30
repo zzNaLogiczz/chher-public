@@ -5,9 +5,12 @@ import io.flutter.plugin.common.MethodChannel
 
 fun main() {
     var queryCount = 0
+    var onQuery: () -> Unit = {}
     val plugin = object : ProcessTextMethodHandler {
-        override fun queryTextActions(): Map<String, String> =
-            if (++queryCount == 1) mapOf("translate" to "Translate") else emptyMap()
+        override fun queryTextActions(): Map<String, String> {
+            onQuery()
+            return if (++queryCount == 1) mapOf("translate" to "Translate") else emptyMap()
+        }
 
         override fun processTextAction(id: String, input: String, readOnly: Boolean, result: MethodChannel.Result) {
             check(id == "translate" && input == "selected text" && readOnly)
@@ -33,5 +36,14 @@ fun main() {
     check(handler.queryTextActions().isEmpty())
     check(handler.queryTextActions().isEmpty())
     check(queryCount == 2)
+
+    // A package or locale update during the lookup must invalidate its result for future queries.
+    handler.invalidate()
+    onQuery = { handler.invalidate() }
+    handler.queryTextActions()
+    onQuery = {}
+    handler.queryTextActions()
+    handler.queryTextActions()
+    check(queryCount == 4)
     println("Process text: first query, cache hits, action delegation and invalidation passed")
 }

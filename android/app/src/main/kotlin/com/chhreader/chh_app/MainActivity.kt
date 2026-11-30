@@ -1,10 +1,16 @@
 package com.chhreader.chh_app
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.LocaleList
+import android.os.Looper
 import android.util.Log
 import android.window.BackEvent
 import android.view.Display
@@ -18,6 +24,7 @@ import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.text.ProcessTextPlugin
+import java.util.concurrent.Executors
 
 /** A per-window preference. Battery saver, user settings and OEM policy still win. */
 class MainActivity : FlutterActivity() {
@@ -36,12 +43,19 @@ class MainActivity : FlutterActivity() {
     private var motionBridge: MotionBridge? = null
     private var supportBridge: SupportBridge? = null
     private var processTextHandler: CachedProcessTextHandler? = null
+    private var processTextLocales: LocaleList? = null
     private var surfaceVoteHz = 0f
     private var lastError: String? = null
     private var originalModeId = 0
     private var originalRefreshRate = 0f
     private var backProgressEvents = 0
     private var lastBackProgress = 0f
+
+    private val textProcessorPackageChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            processTextHandler?.invalidate()
+        }
+    }
 
     // Observe the embedding's existing callback, without registering a competing
     // callback. One start/end summary distinguishes missing native progress from
@@ -92,9 +106,28 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val processTextPlugin = flutterEngine.plugins.get(ProcessTextPlugin::class.java) as? ProcessTextPlugin
-        processTextHandler = processTextPlugin?.let { plugin ->
-            CachedProcessTextHandler(plugin).also(flutterEngine.processTextChannel::setMethodHandler)
+        val processText = flutterEngine.processTextChannel
+        val plugin = flutterEngine.plugins.get(ProcessTextPlugin::class.java) as? ProcessTextPlugin
+        processTextHandler = plugin?.let {
+            val handler = CachedProcessTextHandler(it)
+            processText.setMethodHandler(handler)
+            processText.channel.setMethodCallHandler { call, result ->
+                if (call.method == "ProcessText.queryTextActions") {
+                    textActionQueries.execute {
+                        // PackageManager lookup can block. Reply on the main thread to publish
+                        // the plugin's resolved activities before it can launch one.
+                        try {
+                            val actions = handler.queryTextActions()
+                            textActionReplies.post { result.success(actions) }
+                        } catch (failure: RuntimeException) {
+                            textActionReplies.post { result.error("error", failure.message, null) }
+                        }
+                    }
+                } else {
+                    processText.parsingMethodHandler.onMethodCall(call, result)
+                }
+            }
+            handler
         }
         editorTouchBridge?.dispose()
         editorTouchBridge = EditorTouchBridge(this, flutterEngine)
@@ -166,6 +199,20 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (processTextHandler != null) {
+            processTextLocales = resources.configuration.locales
+            val packageChanges = IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addDataScheme("package")
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(textProcessorPackageChanges, packageChanges, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(textProcessorPackageChanges, packageChanges)
+            }
+        }
         // FlutterActivity 在旧 Android 上默认写入 0x40000000 状态栏遮罩。
         // 页面已布局到状态栏下方，只移除遮罩，保留现有 inset/键盘处理。
         @Suppress("DEPRECATION")
@@ -179,7 +226,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onResume() {
-        processTextHandler?.invalidate()
         super.onResume()
         resumed = true
         requestPreferredRefresh()
@@ -193,6 +239,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (processTextLocales != newConfig.locales) {
+            processTextLocales = newConfig.locales
+            processTextHandler?.invalidate()
+        }
         window.decorView.post {
             if (resumed) requestPreferredRefresh()
         }
@@ -209,6 +259,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        if (processTextHandler != null) unregisterReceiver(textProcessorPackageChanges)
         editorTouchBridge?.dispose()
         editorTouchBridge = null
         composerBackBridge?.dispose()
@@ -323,5 +374,10 @@ class MainActivity : FlutterActivity() {
             "surfaceAvailable" to (flutterSurface?.holder?.surface?.isValid == true),
             "lastError" to lastError
         )
+    }
+
+    private companion object {
+        val textActionQueries = Executors.newSingleThreadExecutor { Thread(it, "ProcessTextQueries") }
+        val textActionReplies = Handler(Looper.getMainLooper())
     }
 }

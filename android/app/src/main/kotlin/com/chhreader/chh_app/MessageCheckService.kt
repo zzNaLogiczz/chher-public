@@ -4,6 +4,7 @@ import android.app.job.JobParameters
 import android.app.job.JobService
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 
 /** JobScheduler may defer checks during idle/battery saving; this is not push delivery. */
 class MessageCheckService : JobService() {
@@ -12,11 +13,12 @@ class MessageCheckService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         running?.cancel()
-        running = AccountChecker.get(this).check(allowLegacy = true) { run, _ ->
+        running = AccountChecker.get(this).check(allowLegacy = true, jobNetwork = params.network) { run, failure, retry ->
             main.post {
                 if (running === run) {
                     running = null
-                    jobFinished(params, false)
+                    if (failure != null) Log.w("MessageCheckService", "Check failed: ${failure.javaClass.simpleName}")
+                    jobFinished(params, retry)
                 }
             }
         }
