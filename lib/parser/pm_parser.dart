@@ -19,6 +19,7 @@ import 'dom_utils.dart';
 Paged<PmConversation> parsePmList(
   String html, {
   PmFilter filter = PmFilter.privatePm,
+  int fallbackPage = 1,
 }) {
   final doc = html_parser.parse(html);
   throwIfMessagePage(doc);
@@ -31,7 +32,16 @@ Paged<PmConversation> parsePmList(
     if (conv != null) items.add(conv);
   }
 
-  return Paged(items: items, page: parsePager(doc), nextUrl: nextPageUrl(doc));
+  final next = nextPageUrl(doc);
+  final page = parsePager(doc, fallbackPage: fallbackPage);
+  return Paged(
+    items: items,
+    page: PageInfo(
+      current: page.current,
+      hasNext: page.hasNext || next != null,
+    ),
+    nextUrl: next,
+  );
 }
 
 PmConversation? _parseConversation(dom.Element dl, String prefix) {
@@ -96,9 +106,45 @@ PmConversation? _parseConversation(dom.Element dl, String prefix) {
 List<PmMessage> parsePmThread(String html) {
   final doc = html_parser.parse(html);
   throwIfMessagePage(doc);
+  return _parsePmThread(doc.querySelector('#pm_ul'));
+}
 
-  final out = <PmMessage>[];
+PmHistoryPage parsePmHistory(String html, Uri url) {
+  final doc = html_parser.parse(html);
+  throwIfMessagePage(doc);
   final root = doc.querySelector('#pm_ul');
+  final href = root?.parent
+      ?.querySelector('.pg .pgb a[href]')
+      ?.attributes['href'];
+  return PmHistoryPage(_parsePmThread(root), olderUrl: _olderPmPage(url, href));
+}
+
+String? _olderPmPage(Uri current, String? href) {
+  final link = href == null ? null : Uri.tryParse(href);
+  if (link == null) return null;
+  final older = current.resolveUri(link).removeFragment();
+  final q = older.queryParameters;
+  final original = current.queryParameters;
+  if (older.scheme != current.scheme ||
+      older.authority != current.authority ||
+      older.path != current.path ||
+      q['mod'] != 'space' ||
+      q['do'] != 'pm' ||
+      q['subop'] != 'view' ||
+      original['subop'] != q['subop'] ||
+      original['touid'] != q['touid'] ||
+      original['plid'] != q['plid']) {
+    return null;
+  }
+  final page = int.tryParse(q['page'] ?? '');
+  final currentPage = int.tryParse(original['page'] ?? '');
+  return page != null && page > 0 && (currentPage == null || page < currentPage)
+      ? older.toString()
+      : null;
+}
+
+List<PmMessage> _parsePmThread(dom.Element? root) {
+  final out = <PmMessage>[];
   if (root == null) return out;
 
   for (final dl in root.querySelectorAll('dl[id^="pmlist_"]')) {

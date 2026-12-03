@@ -1,12 +1,17 @@
 /// Portal comments and source-linked forum discussions remain distinct.
 library;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+
+import 'package:flutter/scheduler.dart';
 import '../design/display_text.dart';
 import '../models/image_stack_group.dart';
 import '../widgets/chhers_loading_transition.dart';
 import '../widgets/chhers_refresh_indicator.dart';
 import '../widgets/reading_list_end.dart';
+import '../widgets/route_entry_gate.dart';
 import '../widgets/expressive_controls.dart';
 import '../widgets/compact_scaffold.dart';
 import '../design/motion.dart';
@@ -105,12 +110,14 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
     with TickerProviderStateMixin {
   late final _repository = ArticleDiscussionRepository(chhClient);
   final _scroll = ScrollController();
+  final _entryGate = RouteEntryGate();
   final _sheet = SheetController();
   final _sheetExpanded = ValueNotifier<bool>(false);
   double _fullExtent = 1;
   ScrollController? _sheetScroll;
   bool _loadCheckQueued = false;
-  final _items = <ArticleComment>[];
+  List<ArticleComment> _items = const [];
+  bool _viewportOnly = true;
   final _drafts = <int, String>{};
   ArticleDiscussion? _discussion;
   Object? _error;
@@ -128,7 +135,8 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
   Map<Object, int> _entryIndexes = const {};
 
   /// 已作为一级评论展示过的 cid:后续分页揭示其引用对象时也不搬走
-  final _pinnedRoots = <int>{};
+  Set<int> _pinnedRoots = const {};
+  Map<int, List<PostContentSegment>> _longComments = const {};
   final _visibleReplies = <int, int>{};
 
   /// 本次展开新出现的回复,从上往下展开
@@ -168,14 +176,22 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
   @override
   void initState() {
     super.initState();
-    if (!widget._asSheet) _scroll.addListener(_checkLoadMore);
     _sheet.addListener(_sheetChanged);
-    _load(1);
+    if (widget._asSheet) {
+      // Draw the sheet shell before doing cache lookup and request setup.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.of(context)?.isActive == true) _load(1);
+      });
+    } else {
+      _scroll.addListener(_checkLoadMore);
+      _load(1);
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (widget._asSheet) _entryGate.update(ModalRoute.of(context));
     final prefs = ReadingScope.maybeOf(context);
     if (!_preferencesApplied && (prefs?.ready ?? true)) {
       _preferencesApplied = true;
@@ -202,6 +218,7 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
 
   @override
   void dispose() {
+    _entryGate.dispose();
     _sheet.dispose();
     _sheetExpanded.dispose();
     _scroll.dispose();
@@ -214,96 +231,16 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
 
   /// 按当前查看方式重排已加载的评论
   void _rebuildEntries() {
-    _index = ArticleCommentIndex.build(_items, pinnedRoots: _pinnedRoots);
-    _pinnedRoots.addAll(_index.roots.map((c) => c.cid));
-    final discussion = _discussion;
-    final comments = switch (_mode) {
-      CommentViewMode.floors => [for (final c in _items) _CommentEntry(c)],
-      CommentViewMode.author => [
-        for (final c in _items)
-          if (discussion?.byAuthor(c) ?? false) _CommentEntry(c),
-      ],
-      CommentViewMode.threaded => [
-        for (final root in _index.roots) ..._threadedEntries(root),
-      ],
-    };
-    _entries = [for (final entry in comments) ..._splitComment(entry)];
-    _entryIndexes = {
-      for (var i = 0; i < _entries.length; i++) _entries[i].id: i,
-    };
-  }
-
-  /// Keep short comments intact; long bodies share the outer sliver viewport.
-  Iterable<_CommentEntry> _splitComment(_CommentEntry entry) sync* {
-    final comment = entry.comment;
-    final hideQuotes = _mode == CommentViewMode.threaded && entry.nested;
-    final blocks = comment.content;
-    if (entry.expander > 0 ||
-        (blocks.length <= 24 &&
-            !groupPostImages(
-              blocks,
-              groupImages: false,
-            ).any((s) => s.linksGrouped))) {
-      yield entry;
-      return;
-    }
-    yield _CommentEntry(
-      comment,
-      nested: entry.nested,
-      part: _CommentPart.header,
+    final rows = _commentRows(
+      _items,
+      _discussion,
+      _index,
+      _longComments,
+      _mode,
+      _visibleReplies,
     );
-    final firstText = blocks.indexWhere((b) => b is TextBlock);
-    final author = _mode == CommentViewMode.threaded
-        ? _index.replyToAuthor(comment.cid)
-        : null;
-    final prefix = author == null ? null : '回复 $author：';
-    if (firstText < 0 && prefix != null) {
-      yield _CommentEntry(
-        comment,
-        nested: entry.nested,
-        part: _CommentPart.body,
-        block: TextBlock(prefix),
-        blockIndex: -1,
-      );
-    }
-    for (final segment in groupPostImages(blocks, groupImages: false)) {
-      final i = segment.blockIndex;
-      if (hideQuotes &&
-          segment.block is QuoteBlock &&
-          !(segment.block as QuoteBlock).isNotice) {
-        continue;
-      }
-      yield _CommentEntry(
-        comment,
-        nested: entry.nested,
-        part: _CommentPart.body,
-        block: segment.block,
-        siteLinks: segment.siteLinks,
-        linksGrouped: segment.linksGrouped,
-        linkGroupStart: segment.linkGroupStart,
-        linkGroupEnd: segment.linkGroupEnd,
-        blockIndex: i,
-        lastBlock: i + (segment.siteLinks?.length ?? 1) == blocks.length,
-        prefix: i == firstText ? prefix : null,
-      );
-    }
-    yield _CommentEntry(
-      comment,
-      nested: entry.nested,
-      part: _CommentPart.footer,
-    );
-  }
-
-  Iterable<_CommentEntry> _threadedEntries(ArticleComment root) sync* {
-    yield _CommentEntry(root);
-    final replies = _index.repliesFor(root.cid);
-    final visible = (_visibleReplies[root.cid] ?? 0).clamp(0, replies.length);
-    for (var i = 0; i < visible; i++) {
-      yield _CommentEntry(replies[i], nested: true);
-    }
-    if (visible < replies.length) {
-      yield _CommentEntry(root, expander: replies.length - visible);
-    }
+    _entries = rows.entries;
+    _entryIndexes = rows.indexes;
   }
 
   void _finishReplyReveal() {
@@ -375,44 +312,94 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
           ? await _repository.load(widget.aid, page: page, refresh: refresh)
           : await widget.loadPage!(page, refresh);
       if (!mounted) return;
+      final requestedMode = _mode;
+      final visibleReplies = page == 1
+          ? const <int, int>{}
+          : Map.of(_visibleReplies);
+      final input = (
+        data: data,
+        previous: page == 1 ? const <ArticleComment>[] : _items,
+        pinnedRoots: page == 1 ? const <int>{} : _pinnedRoots,
+        longComments: page == 1
+            ? const <int, List<PostContentSegment>>{}
+            : _longComments,
+        mode: requestedMode,
+        visibleReplies: visibleReplies,
+      );
+      final prepared = widget.loadPage == null
+          ? await _repository.client.dispatchParser(_prepareComments, input)
+          : _prepareComments(input);
+      if (!await _readyToCommit()) return;
+      if (!mounted) return;
       setState(() {
         if (page == 1) {
-          _items.clear();
-          // 重新读第 1 页(刷新、发表后)可以重新归组
-          _pinnedRoots.clear();
           _visibleReplies.clear();
           _finishReplyReveal();
         }
-        final seen = _items.map((c) => c.cid).toSet();
-        final additions = data.items.where((c) => seen.add(c.cid)).toList();
-        _items.addAll(additions);
+        _items = prepared.items;
         _discussion = data;
-        if (_mode == CommentViewMode.author && !data.knowsAuthor) {
-          _mode = CommentViewMode.threaded;
+        _index = prepared.index;
+        _pinnedRoots = prepared.pinnedRoots;
+        _longComments = prepared.longComments;
+        _mode = _availableMode(_mode, data);
+        if (_mode == _availableMode(requestedMode, data) &&
+            mapEquals(_visibleReplies, visibleReplies)) {
+          _entries = prepared.rows.entries;
+          _entryIndexes = prepared.rows.indexes;
+        } else {
+          _rebuildEntries();
         }
-        _rebuildEntries();
         // Some source pages silently return page 1 when the end is exceeded.
         _hasNext =
             data.page.hasNext &&
             data.page.current >= page &&
-            additions.isNotEmpty;
+            prepared.hasAdditions;
         _page = data.page.current;
+        _finishLoad();
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _first = false;
-        });
-        WidgetsBinding.instance.addPostFrameCallback((_) => _checkLoadMore());
-      }
+      if (!await _readyToCommit()) return;
+      if (!mounted) return;
+      setState(() {
+        _error = error;
+        _finishLoad();
+      });
     }
   }
 
+  Future<bool> _readyToCommit() async {
+    if (!mounted) return false;
+    final ready = !_first || await (_entryGate.wait ?? true);
+    return ready &&
+        mounted &&
+        (!widget._asSheet || ModalRoute.of(context)?.isActive == true);
+  }
+
+  void _finishLoad() {
+    final first = _first;
+    _loading = false;
+    _first = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (first && widget._asSheet) {
+        SchedulerBinding.instance.scheduleFrameCallback((_) {
+          if (!mounted) return;
+          setState(() => _viewportOnly = false);
+          WidgetsBinding.instance.addPostFrameCallback((_) => _checkLoadMore());
+        });
+      }
+      _checkLoadMore();
+    });
+  }
+
   void _checkLoadMore() {
-    if (!mounted || _loading || !_hasNext || _error != null) return;
+    if (!mounted ||
+        _loading ||
+        !_hasNext ||
+        _error != null ||
+        (widget._asSheet && _viewportOnly)) {
+      return;
+    }
     final controller = widget._asSheet ? _sheetScroll : _scroll;
     final after =
         controller != null &&
@@ -548,6 +535,53 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
 
   Widget _discussionBody(AppTokens t) {
     final metrics = ReadingMetrics.of(context);
+    final result = _first
+        ? null
+        : _error != null && _items.isEmpty
+        ? SliverFillRemaining(
+            hasScrollBody: false,
+            child: _error is PageMessage
+                ? StateView.forMessage(_error as PageMessage, onLogin: _login)
+                : StateView.error(
+                    _error!,
+                    onRetry: () => _load(1, refresh: true),
+                  ),
+          )
+        : _items.isEmpty
+        ? SliverFillRemaining(
+            hasScrollBody: false,
+            child: StateView.empty(
+              message: _forumOnly ? '这篇内容的讨论在论坛原帖中' : '暂时没有评论，写下你的看法',
+            ),
+          )
+        : SliverMainAxisGroup(
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: metrics.gutter),
+                // 每种查看方式一个新列表:回到顶部时不沿用旧行的布局偏移,
+                // 否则滚动校正会把位置"保留"在旧内容的高度上
+                sliver: SliverList.builder(
+                  key: ValueKey(_mode),
+                  itemCount: _entries.length,
+                  findChildIndexCallback: (key) =>
+                      key is ValueKey ? _entryIndexes[key.value] : null,
+                  itemBuilder: (context, index) => ContentFade(
+                    background: t.bg,
+                    key: ValueKey(_entries[index].id),
+                    opacity: _modeOpacity,
+                    child: _entryView(context, index),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: ContentFade(
+                  opacity: _modeOpacity,
+                  background: t.bg,
+                  child: Builder(builder: (context) => _tail(context, t)),
+                ),
+              ),
+            ],
+          );
     final scrollView = CustomScrollView(
       controller: widget._asSheet ? null : _scroll,
       primary: widget._asSheet ? true : null,
@@ -556,66 +590,23 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
           : const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
+      scrollCacheExtent: widget._asSheet && _viewportOnly
+          ? const ScrollCacheExtent.pixels(0)
+          : null,
       slivers: [
         const SliverToBoxAdapter(child: SizedBox(height: 4)),
         if (_discussion?.threadId != null)
           SliverToBoxAdapter(child: _threadEntry(t)),
-        ChhersLoadingTransition.sliver(
-          placeholderBuilder: (indicator) => SliverFillRemaining(
-            hasScrollBody: false,
-            child: Center(child: indicator),
+        if (widget._asSheet)
+          result ?? const SliverFillRemaining(hasScrollBody: false)
+        else
+          ChhersLoadingTransition.sliver(
+            placeholderBuilder: (indicator) => SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: indicator),
+            ),
+            child: result,
           ),
-          child: _first
-              ? null
-              : _error != null && _items.isEmpty
-              ? SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: _error is PageMessage
-                      ? StateView.forMessage(
-                          _error as PageMessage,
-                          onLogin: _login,
-                        )
-                      : StateView.error(
-                          _error!,
-                          onRetry: () => _load(1, refresh: true),
-                        ),
-                )
-              : _items.isEmpty
-              ? SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: StateView.empty(
-                    message: _forumOnly ? '这篇内容的讨论在论坛原帖中' : '暂时没有评论，写下你的看法',
-                  ),
-                )
-              : SliverMainAxisGroup(
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.symmetric(horizontal: metrics.gutter),
-                      // 每种查看方式一个新列表:回到顶部时不沿用旧行的布局偏移,
-                      // 否则滚动校正会把位置"保留"在旧内容的高度上
-                      sliver: SliverList.builder(
-                        key: ValueKey(_mode),
-                        itemCount: _entries.length,
-                        findChildIndexCallback: (key) =>
-                            key is ValueKey ? _entryIndexes[key.value] : null,
-                        itemBuilder: (context, index) => ContentFade(
-                          background: t.bg,
-                          key: ValueKey(_entries[index].id),
-                          opacity: _modeOpacity,
-                          child: _entryView(context, index),
-                        ),
-                      ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: ContentFade(
-                        opacity: _modeOpacity,
-                        background: t.bg,
-                        child: Builder(builder: (context) => _tail(context, t)),
-                      ),
-                    ),
-                  ],
-                ),
-        ),
       ],
     );
     if (!widget._asSheet) return scrollView;
@@ -638,7 +629,37 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
               }
               return false;
             },
-            child: scrollView,
+            child: ChhersLoadingTransition(
+              waiting: _first,
+              overlapExit: true,
+              placeholderBuilder: (indicator) => Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Center(child: indicator),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  var height = constraints.maxHeight;
+                  // smooth_sheets translates a full-height body at the
+                  // collapsed snap. Exclude the clipped part on the first pass.
+                  if (_sheet.metrics case final metrics?
+                      when _viewportOnly && _entries.isNotEmpty) {
+                    final clipped =
+                        metrics.contentSize.height +
+                        metrics.contentBaseline -
+                        metrics.offset;
+                    height -= clipped.clamp(0, height);
+                  }
+                  return Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: height,
+                      child: scrollView,
+                    ),
+                  );
+                },
+              ),
+            ),
           ),
         );
       },
@@ -800,9 +821,7 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
       key: const ValueKey('discussion-write-action'),
       placeholder: _forumOnly ? '进入原帖回复' : (_loggedIn ? '写评论…' : '登录后参与讨论'),
       color: t.fill,
-      onTap: _first && _loading
-          ? null
-          : (_forumOnly ? _openThread : _openComposer),
+      onTap: _first ? null : (_forumOnly ? _openThread : _openComposer),
     ),
   );
 
@@ -940,4 +959,163 @@ class _CommentEntry {
     this.lastBlock = false,
     this.prefix,
   });
+}
+
+CommentViewMode _availableMode(CommentViewMode mode, ArticleDiscussion data) =>
+    mode == CommentViewMode.author && !data.knowsAuthor
+    ? CommentViewMode.threaded
+    : mode;
+
+typedef _CommentRows = ({
+  List<_CommentEntry> entries,
+  Map<Object, int> indexes,
+});
+
+_CommentRows _commentRows(
+  List<ArticleComment> items,
+  ArticleDiscussion? discussion,
+  ArticleCommentIndex index,
+  Map<int, List<PostContentSegment>> longComments,
+  CommentViewMode mode,
+  Map<int, int> visibleReplies,
+) {
+  final comments = switch (mode) {
+    CommentViewMode.floors => items.map(_CommentEntry.new),
+    CommentViewMode.author =>
+      items
+          .where((c) => discussion?.byAuthor(c) ?? false)
+          .map(_CommentEntry.new),
+    CommentViewMode.threaded => index.roots.expand(
+      (root) => _threadedEntries(root, index, visibleReplies),
+    ),
+  };
+  final entries = [
+    for (final entry in comments)
+      ..._splitComment(entry, longComments[entry.comment.cid], mode, index),
+  ];
+  return (
+    entries: entries,
+    indexes: {for (var i = 0; i < entries.length; i++) entries[i].id: i},
+  );
+}
+
+({
+  List<ArticleComment> items,
+  ArticleCommentIndex index,
+  Set<int> pinnedRoots,
+  Map<int, List<PostContentSegment>> longComments,
+  _CommentRows rows,
+  bool hasAdditions,
+})
+_prepareComments(
+  ({
+    ArticleDiscussion data,
+    List<ArticleComment> previous,
+    Set<int> pinnedRoots,
+    Map<int, List<PostContentSegment>> longComments,
+    CommentViewMode mode,
+    Map<int, int> visibleReplies,
+  })
+  input,
+) {
+  final seen = input.previous.map((c) => c.cid).toSet();
+  final additions = input.data.items.where((c) => seen.add(c.cid)).toList();
+  final items = [...input.previous, ...additions];
+  final index = ArticleCommentIndex.build(
+    items,
+    pinnedRoots: input.pinnedRoots,
+  );
+  final longComments = {...input.longComments};
+  for (final comment in additions) {
+    final blocks = comment.content;
+    if (blocks.length <= 12) continue;
+    final segments = groupPostImages(blocks, groupImages: false);
+    if (blocks.length > 24 || segments.any((segment) => segment.linksGrouped)) {
+      longComments[comment.cid] = segments;
+    }
+  }
+  return (
+    items: items,
+    index: index,
+    pinnedRoots: {...input.pinnedRoots, ...index.roots.map((root) => root.cid)},
+    longComments: longComments,
+    rows: _commentRows(
+      items,
+      input.data,
+      index,
+      longComments,
+      _availableMode(input.mode, input.data),
+      input.visibleReplies,
+    ),
+    hasAdditions: additions.isNotEmpty,
+  );
+}
+
+/// Keep short comments intact; long bodies share the outer sliver viewport.
+Iterable<_CommentEntry> _splitComment(
+  _CommentEntry entry,
+  List<PostContentSegment>? segments,
+  CommentViewMode mode,
+  ArticleCommentIndex index,
+) sync* {
+  final comment = entry.comment;
+  final hideQuotes = mode == CommentViewMode.threaded && entry.nested;
+  final blocks = comment.content;
+  if (entry.expander > 0 || segments == null) {
+    yield entry;
+    return;
+  }
+  yield _CommentEntry(comment, nested: entry.nested, part: _CommentPart.header);
+  final firstText = blocks.indexWhere((b) => b is TextBlock);
+  final author = mode == CommentViewMode.threaded
+      ? index.replyToAuthor(comment.cid)
+      : null;
+  final prefix = author == null ? null : '回复 $author：';
+  if (firstText < 0 && prefix != null) {
+    yield _CommentEntry(
+      comment,
+      nested: entry.nested,
+      part: _CommentPart.body,
+      block: TextBlock(prefix),
+      blockIndex: -1,
+    );
+  }
+  for (final segment in segments) {
+    final i = segment.blockIndex;
+    if (hideQuotes &&
+        segment.block is QuoteBlock &&
+        !(segment.block as QuoteBlock).isNotice) {
+      continue;
+    }
+    yield _CommentEntry(
+      comment,
+      nested: entry.nested,
+      part: _CommentPart.body,
+      block: segment.block,
+      siteLinks: segment.siteLinks,
+      linksGrouped: segment.linksGrouped,
+      linkGroupStart: segment.linkGroupStart,
+      linkGroupEnd: segment.linkGroupEnd,
+      blockIndex: i,
+      lastBlock: i + (segment.siteLinks?.length ?? 1) == blocks.length,
+      prefix: i == firstText ? prefix : null,
+    );
+  }
+  yield _CommentEntry(comment, nested: entry.nested, part: _CommentPart.footer);
+}
+
+Iterable<_CommentEntry> _threadedEntries(
+  ArticleComment root,
+  ArticleCommentIndex index,
+  Map<int, int> visibleReplies,
+) sync* {
+  yield _CommentEntry(root);
+  final replies = index.repliesFor(root.cid);
+  final visible = (visibleReplies[root.cid] ?? 0).clamp(0, replies.length);
+  for (var i = 0; i < visible; i++) {
+    yield _CommentEntry(replies[i], nested: true);
+  }
+  if (visible < replies.length) {
+    yield _CommentEntry(root, expander: replies.length - visible);
+  }
 }

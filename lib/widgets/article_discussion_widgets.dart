@@ -297,6 +297,7 @@ class DiscussionCommentBlock extends StatelessWidget {
         padding: EdgeInsets.only(bottom: ReadingMetrics.paragraphGap),
         child: DiscussionQuote(quote: block as QuoteBlock),
       ),
+      DividerBlock() => const ContentDivider(),
       SiteLinkBlock() || BilibiliBlock() => Padding(
         padding: EdgeInsets.only(
           bottom: linkGroupEnd ? ReadingMetrics.paragraphGap : 0,
@@ -330,7 +331,7 @@ class DiscussionQuote extends StatelessWidget {
           TextBlock(:final text) => text,
           QuoteBlock(:final children) => _plain(children),
           ImageBlock() => '引用图片',
-          SiteLinkBlock() || BilibiliBlock() => '',
+          SiteLinkBlock() || BilibiliBlock() || DividerBlock() => '',
         },
       )
       .join('\n');

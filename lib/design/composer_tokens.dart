@@ -75,6 +75,8 @@ abstract final class ComposerTokens {
   static const tool = 44.0;
   static const toolRadius = AppRadii.sm;
   static const icon = 24.0;
+  static const imageIcon = 21.0;
+  static const imageMenuWidth = 200.0;
   static const rightGap = 4.0;
 
   static const emojiHeight = 300.0;
@@ -124,7 +126,9 @@ abstract final class ComposerTokens {
   };
 
   static const capsuleWidth = 124.0;
-  static const capsuleMinWidth = 88.0;
+  static const capsuleSideGap = 12.0;
+  static const capsuleMinSideGap = 6.0;
+  static const capsuleInset = 4.0;
   static const capsuleHeight = 36.0;
   static const capsuleRadius = AppRadii.md;
   static const capsuleGap = 7.0;
@@ -172,6 +176,7 @@ abstract final class ComposerTokens {
   static const sendHeight = 36.0;
   static const sendRadius = AppRadii.md;
   static const sendInset = 15.0;
+  static const sendMinInset = 10.0;
   static const sendLabel = TextStyle(
     fontSize: AppType.sizeSubhead,
     fontWeight: FontWeight(650),

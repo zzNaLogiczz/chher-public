@@ -21,6 +21,7 @@ class CompactScaffold extends StatelessWidget {
   final bool centerTitle;
   final Color? background;
   final bool resizeToAvoidBottomInset;
+  final Widget Function(BuildContext, Widget)? wrapToolbar;
 
   const CompactScaffold({
     super.key,
@@ -35,6 +36,7 @@ class CompactScaffold extends StatelessWidget {
     this.centerTitle = false,
     this.background,
     this.resizeToAvoidBottomInset = true,
+    this.wrapToolbar,
   });
 
   @override
@@ -44,6 +46,42 @@ class CompactScaffold extends StatelessWidget {
     final headerHeight = top + NavOverlay.barHeight;
     final bottomHeight = bottom?.preferredSize.height ?? 0;
     final color = background ?? t.bg;
+    final toolbar = NavigationToolbar(
+      centerMiddle: centerTitle,
+      middleSpacing: 8,
+      leading:
+          leading ??
+          (showBack
+              ? ChromeButton(
+                  icon: AppIcons.back,
+                  tooltip: '返回',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                )
+              : null),
+      middle: Semantics(
+        header: true,
+        child:
+            titleWidget ??
+            Text(
+              title,
+              key: const ValueKey('compact-scaffold-title'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppType.headline.copyWith(color: t.text),
+            ),
+      ),
+      trailing: actions.isEmpty
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < actions.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  actions[i],
+                ],
+              ],
+            ),
+    );
     return Scaffold(
       backgroundColor: color,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
@@ -76,49 +114,7 @@ class CompactScaffold extends StatelessWidget {
                       height: NavOverlay.barHeight,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: NavigationToolbar(
-                          centerMiddle: centerTitle,
-                          middleSpacing: 8,
-                          leading:
-                              leading ??
-                              (showBack
-                                  ? ChromeButton(
-                                      icon: AppIcons.back,
-                                      tooltip: '返回',
-                                      onPressed: () =>
-                                          Navigator.of(context).maybePop(),
-                                    )
-                                  : null),
-                          middle: Semantics(
-                            header: true,
-                            child:
-                                titleWidget ??
-                                Text(
-                                  title,
-                                  key: const ValueKey('compact-scaffold-title'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppType.headline.copyWith(
-                                    color: t.text,
-                                  ),
-                                ),
-                          ),
-                          trailing: actions.isEmpty
-                              ? null
-                              : Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    for (
-                                      var i = 0;
-                                      i < actions.length;
-                                      i++
-                                    ) ...[
-                                      if (i > 0) const SizedBox(width: 6),
-                                      actions[i],
-                                    ],
-                                  ],
-                                ),
-                        ),
+                        child: wrapToolbar?.call(context, toolbar) ?? toolbar,
                       ),
                     ),
                     if (bottom != null)

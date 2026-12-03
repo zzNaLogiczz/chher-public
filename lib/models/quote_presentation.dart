@@ -91,8 +91,13 @@ List<InlineNode>? _stripNodes(List<InlineNode> nodes, RegExp prefix) {
     } else {
       final tail = text.substring(remaining);
       result.add(switch (node) {
-        InlineLink(:final target) => InlineLink(tail, target),
-        _ => InlineText(tail),
+        InlineLink(:final target, :final style) => InlineLink(
+          tail,
+          target,
+          style: style,
+        ),
+        InlineText(:final style) => InlineText(tail, style: style),
+        InlineSmiley() => node,
       });
       remaining = 0;
     }

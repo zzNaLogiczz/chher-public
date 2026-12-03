@@ -16,10 +16,11 @@ def _validate_endpoints(endpoints):
     for raw in endpoints.split(','):
         endpoint = raw.strip()
         uri = urlsplit(endpoint)
+        # 允许带路径前缀（域名反代场景），路径末尾斜杠交给客户端归一化
         if (not endpoint or any(c.isspace() for c in endpoint)
                 or uri.scheme not in ('http', 'https') or not uri.hostname
                 or uri.username is not None or uri.password is not None
-                or uri.path not in ('', '/') or uri.query or uri.fragment
+                or uri.query or uri.fragment
                 or '?' in endpoint or '#' in endpoint
                 or (uri.port is not None and not 1 <= uri.port <= 65535)):
             raise ValueError('endpoint')

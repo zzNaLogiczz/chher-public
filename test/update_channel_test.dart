@@ -39,6 +39,26 @@ void main() {
     expect(normalizeEndpoints(['http://[::1]:8080/']), ['http://[::1]:8080']);
   });
 
+  test('path prefixes are kept for domain reverse proxies', () {
+    expect(
+      normalizeEndpoints([
+        'https://update.example.com/prefix/',
+        'https://update.example.com/prefix',
+        'http://fallback.invalid:8080',
+      ]),
+      ['https://update.example.com/prefix', 'http://fallback.invalid:8080'],
+    );
+    // 根路径仍归一化为源点;带查询或片段的地址不要
+    expect(normalizeEndpoints(['https://a.invalid/']), ['https://a.invalid']);
+    expect(
+      normalizeEndpoints([
+        'https://a.invalid/update?x=1',
+        'https://a.invalid/update#frag',
+      ]),
+      isEmpty,
+    );
+  });
+
   group('update channel selection', () {
     test('official releases retain stored and injected order', () {
       final channel = resolveUpdateChannel(
@@ -97,7 +117,7 @@ void main() {
       final channel = resolveUpdateChannel(
         packageName: _officialPackage,
         isRelease: false,
-        injectedEndpoints: const ['', 'ftp://invalid', 'https://host/path'],
+        injectedEndpoints: const ['', 'ftp://invalid', 'https://host/p?q'],
         storedEndpoints: const [_stored],
       );
       expect(channel.endpoints, isEmpty);

@@ -5,7 +5,8 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kReleaseMode;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart'
@@ -25,6 +26,7 @@ import 'package:flutter/services.dart';
 import 'system_ui.dart';
 import 'typography.dart';
 import '../widgets/expressive_controls.dart';
+import '../widgets/route_ime_geometry.dart';
 import '../core/app_log.dart';
 
 /// 风格 × 明暗 → 令牌组。壳与组件经 AppTokens.of 读到的 style 即由此注入。
@@ -323,6 +325,24 @@ TextTheme _buildTextTheme(AppTokens t) {
   );
 }
 
+/// Lets a page reserve its in-app edge drag for an interaction.
+class AppEdgeGesturePageRoute<T> extends MaterialPageRoute<T> {
+  AppEdgeGesturePageRoute({required super.builder});
+
+  bool _edgeBackEnabled = true;
+
+  void setEdgeBackEnabled(bool value) {
+    if (_edgeBackEnabled == value) return;
+    _edgeBackEnabled = value;
+    changedInternalState();
+  }
+
+  @override
+  bool get popGestureEnabled =>
+      (defaultTargetPlatform != TargetPlatform.iOS || _edgeBackEnabled) &&
+      super.popGestureEnabled;
+}
+
 class _ReadingPageTransitions extends PageTransitionsBuilder {
   const _ReadingPageTransitions();
   @override
@@ -367,7 +387,9 @@ class _ReadingPageTransitions extends PageTransitionsBuilder {
             linearTransition: true,
             child: child,
           );
-    return _ReadingBackGesture(route: route, child: transition);
+    return RouteImeGeometry(
+      child: _ReadingBackGesture(route: route, child: transition),
+    );
   }
 }
 
@@ -492,6 +514,14 @@ class _ReadingBackGestureState extends State<_ReadingBackGesture>
           ((_settling || _tracking) &&
               !widget.route.willHandlePopInternally &&
               widget.route.popDisposition == RoutePopDisposition.pop));
+
+  bool get _edgeEnabled =>
+      _enabled &&
+      switch (widget.route) {
+        AppEdgeGesturePageRoute<dynamic>(_edgeBackEnabled: final enabled) =>
+          enabled,
+        _ => true,
+      };
 
   @override
   void initState() {
@@ -739,7 +769,7 @@ class _ReadingBackGestureState extends State<_ReadingBackGesture>
           bottom: 0,
           width: 20 + MediaQuery.paddingOf(context).left,
           child: IgnorePointer(
-            ignoring: !_enabled,
+            ignoring: !_edgeEnabled,
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
               // Android cancels this pointer stream when predictive back takes
@@ -747,7 +777,7 @@ class _ReadingBackGestureState extends State<_ReadingBackGesture>
               // onCancel; an accepted one can emit onEnd. Neither may finish or
               // move the system-owned route.
               onHorizontalDragStart: (_) {
-                if (_gestureSource != null) return;
+                if (_gestureSource != null || !_edgeEnabled) return;
                 _start(_controller.value, _BackGestureSource.edge);
               },
               onHorizontalDragUpdate: (details) {

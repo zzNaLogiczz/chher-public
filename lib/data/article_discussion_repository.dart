@@ -6,7 +6,6 @@ import '../models/article_discussion.dart';
 import '../models/models.dart';
 import '../network/chh_client.dart';
 import '../parser/article_comments_parser.dart';
-import '../parser/portal_parser.dart';
 
 class ArticleDiscussionRepository {
   final ChhClient client;
@@ -26,11 +25,15 @@ class ArticleDiscussionRepository {
       ChhUrls.article(aid),
       refresh: refresh,
     );
-    final thread = parseArticleThreadLink(articleHtml);
-    if (threadBehindArticle(articleHtml) != null && thread != null) {
+    final source = await client.dispatchParser(
+      inspectArticleDiscussionSource,
+      articleHtml,
+    );
+    final thread = source.thread;
+    if (source.redirectTitle case final title? when thread != null) {
       return ArticleDiscussion(
         aid: aid,
-        title: titleOfPage(articleHtml),
+        title: title,
         items: const [],
         page: const PageInfo(current: 1, hasNext: false),
         threadId: thread.tid,
@@ -44,13 +47,14 @@ class ArticleDiscussionRepository {
       commentsUrl(aid, page: page),
       refresh: refresh,
     );
-    final authors = parseArticleAuthors(articleHtml);
-    return parseArticleDiscussion(
-      html,
+    return client.dispatchParser(_parseComments, (
+      html: html,
       aid: aid,
       page: page,
       thread: thread,
-    ).withAuthors(uid: authors.uid, names: authors.names);
+      authorUid: source.authorUid,
+      authorNames: source.authorNames,
+    ));
   }
 
   Future<PostResult> reply(
@@ -110,3 +114,20 @@ class ArticleDiscussionRepository {
     return result;
   }
 }
+
+ArticleDiscussion _parseComments(
+  ({
+    String html,
+    int aid,
+    int page,
+    ArticleThreadLink? thread,
+    String? authorUid,
+    Set<String> authorNames,
+  })
+  request,
+) => parseArticleDiscussion(
+  request.html,
+  aid: request.aid,
+  page: request.page,
+  thread: request.thread,
+).withAuthors(uid: request.authorUid, names: request.authorNames);

@@ -2,7 +2,89 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+
+const _immediateTap = Object();
+
+/// Lets a short, still touch finish without waiting for a resampling tick.
+class ImmediateTapTarget extends MetaData {
+  const ImmediateTapTarget({
+    super.key,
+    bool enabled = true,
+    required super.child,
+  }) : super(metaData: enabled ? _immediateTap : null);
+}
+
+mixin ImmediateTapBinding on WidgetsBinding {
+  // A finger stays pending until its release has actually been dispatched.
+  // This keeps a flush for one tap from draining another gesture's samples.
+  final _pendingTouches = <int>{};
+  PointerDownEvent? _tap;
+
+  @override
+  void handlePointerEvent(PointerEvent event) {
+    if (resamplingEnabled && event.kind == PointerDeviceKind.touch) {
+      if (event is PointerDownEvent) {
+        _pendingTouches.add(event.pointer);
+        _tap = _pendingTouches.length == 1 && event.buttons == kPrimaryButton
+            ? event
+            : null;
+      }
+      final tap = _tap;
+      if (tap != null && event.pointer == tap.pointer) {
+        // Keep the interpolated samples for drags, holds and multi-touch.
+        const distance = kTouchSlop / 2;
+        final still =
+            (event.position - tap.position).distanceSquared <=
+            distance * distance;
+        if (event is PointerCancelEvent || !still) _tap = null;
+        if (event is PointerUpEvent) {
+          _tap = null;
+          if (still &&
+              event.timeStamp - tap.timeStamp < kLongPressTimeout &&
+              _hitsImmediateTarget(tap)) {
+            // GestureBinding drains queued samples before dispatching the UP.
+            // The same gesture arena, caret selection and focus path still run.
+            resamplingEnabled = false;
+            try {
+              super.handlePointerEvent(event);
+            } finally {
+              resamplingEnabled = true;
+            }
+            return;
+          }
+        }
+      }
+    }
+    super.handlePointerEvent(event);
+  }
+
+  bool _hitsImmediateTarget(PointerDownEvent down) {
+    final hit = HitTestResult();
+    hitTestInView(hit, down.position, down.viewId);
+    return hit.path.any((entry) {
+      final target = entry.target;
+      return target is RenderMetaData &&
+          identical(target.metaData, _immediateTap);
+    });
+  }
+
+  @override
+  void dispatchEvent(PointerEvent event, HitTestResult? hitTestResult) {
+    super.dispatchEvent(event, hitTestResult);
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _pendingTouches.remove(event.pointer);
+    }
+  }
+
+  @override
+  void resetGestureBinding() {
+    super.resetGestureBinding();
+    _pendingTouches.clear();
+    _tap = null;
+  }
+}
 
 /// Aligns Android touch positions with display frames without changing system settings.
 class TouchSampling with WidgetsBindingObserver {

@@ -362,6 +362,7 @@ class _SettingsBodyState extends State<SettingsBody> {
       key: key,
       title: account.name,
       singleLine: true,
+      titleTrailing: expired ? null : AccountLevel(uid: account.uid),
       semanticLabel: status == null ? label : '$label，$status',
       leading: AccountAvatar(
         name: account.name,
@@ -853,6 +854,7 @@ class _SettingsRow extends StatelessWidget {
   final String title;
   final Widget leading;
   final Widget? value;
+  final Widget? titleTrailing;
   final VoidCallback? onTap;
   final String? semanticLabel;
   final bool singleLine;
@@ -862,6 +864,7 @@ class _SettingsRow extends StatelessWidget {
     required this.title,
     required this.leading,
     this.value,
+    this.titleTrailing,
     required this.onTap,
     this.semanticLabel,
     this.singleLine = false,
@@ -888,6 +891,7 @@ class _SettingsRow extends StatelessWidget {
                   style: SettingsTokens.rowLabel.copyWith(color: t.text),
                 ),
               ),
+              ?titleTrailing,
               if (value != null) ...[
                 const SizedBox(width: 6),
                 ConstrainedBox(

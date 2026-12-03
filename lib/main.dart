@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app.dart';
 import 'network/trusted_roots.dart';
@@ -15,10 +17,62 @@ import 'core/startup_idle.dart';
 import 'core/touch_sampling.dart';
 import 'data/editorial_cover_cache.dart';
 import 'parser/parser_worker.dart';
+import 'widgets/pixel_budget_image.dart';
+
+class _AppBinding extends WidgetsFlutterBinding with ImmediateTapBinding {}
 
 Future<void> main() async {
   HttpOverrides.global = ChhHttpOverrides();
-  WidgetsFlutterBinding.ensureInitialized();
+  _AppBinding();
+  configureDecodedImageCache(PaintingBinding.instance.imageCache);
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Chhers Kai',
+    ], await rootBundle.loadString('assets/fonts/ChhersKai-OFL.txt'));
+  });
+  if (Platform.isAndroid || Platform.isIOS) {
+    LicenseRegistry.addLicense(() async* {
+      final license = await rootBundle.loadString('third_party/giflib/LICENSE');
+      yield LicenseEntryWithLineBreaks(
+        ['giflib'],
+        'Copyright (C) 1989 Gershon Elber\n'
+        'Copyright (C) Eric S. Raymond\n'
+        'Copyright (C) 2008 Otto Moerbeek\n\n$license',
+      );
+    });
+  }
+  if (Platform.isAndroid) {
+    LicenseRegistry.addLicense(() async* {
+      yield LicenseEntryWithLineBreaks([
+        'AndroidX CameraX',
+        'AndroidX Concurrent Futures Kotlin',
+        'AndroidX Tracing Kotlin',
+        'Guava',
+        'Guava FailureAccess',
+        'Guava ListenableFuture',
+        'AutoValue Annotations',
+        'JSR 305',
+        'Error Prone Annotations',
+        'J2ObjC Annotations',
+      ], await rootBundle.loadString('third_party/camera-android/LICENSE'));
+      yield LicenseEntryWithLineBreaks(
+        ['Checker Framework Qualifiers'],
+        await rootBundle.loadString(
+          'third_party/camera-android/checker-qual-LICENSE.txt',
+        ),
+      );
+      for (final (name, file) in const [
+        ('jpegli', 'jpegli/LICENSE'),
+        ('Highway', 'highway/LICENSE'),
+        ('libjpeg-turbo', 'libjpeg-turbo/LICENSE.md'),
+        ('libjpeg-turbo', 'libjpeg-turbo/README.ijg'),
+      ]) {
+        yield LicenseEntryWithLineBreaks([
+          name,
+        ], await rootBundle.loadString('third_party/$file'));
+      }
+    });
+  }
   TouchSampling(frames: 2);
   FrameMetrics.install();
   await editorialCoverCache.load();

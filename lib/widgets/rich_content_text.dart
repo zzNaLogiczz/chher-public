@@ -7,10 +7,11 @@ library;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-import '../core/link_target.dart';
+import '../design/content_element_tokens.dart';
 import '../design/icons.dart';
 import '../design/link_card_tokens.dart';
 import '../design/tokens.dart';
+import '../design/typography.dart';
 import '../models/models.dart';
 import 'link_opener.dart';
 import 'net_image.dart';
@@ -56,42 +57,95 @@ class _RichContentTextState extends State<RichContentText> {
   @override
   Widget build(BuildContext context) {
     final block = widget.block;
-    final style = widget.style;
+    final heading = block.heading;
+    final style = heading == null
+        ? widget.style
+        : (widget.style ?? DefaultTextStyle.of(context).style).copyWith(
+            height: heading == ContentHeading.large
+                ? ContentElementTokens.largeHeadingHeight
+                : ContentElementTokens.smallHeadingHeight,
+          );
+    final alignment = switch (block.alignment) {
+      ContentAlignment.center => TextAlign.center,
+      ContentAlignment.left => TextAlign.left,
+      ContentAlignment.right => TextAlign.right,
+      ContentAlignment.justify => TextAlign.justify,
+      null => null,
+    };
     _releaseRecognizers();
-    if (!block.hasInline) {
-      return widget.prefix == null
-          ? SelectableText(block.text, style: style)
-          : SelectableText.rich(
-              TextSpan(
-                children: [
-                  TextSpan(text: widget.prefix, style: widget.prefixStyle),
-                  TextSpan(text: block.text),
-                ],
-              ),
-              style: style,
-            );
-    }
-
     final t = AppTokens.of(context);
-    return Text.rich(
-      TextSpan(
+    final base = style ?? DefaultTextStyle.of(context).style;
+    Widget paragraph;
+    if (!block.hasInline && widget.prefix == null) {
+      paragraph = SelectableText(
+        block.text,
+        style: style,
+        textAlign: alignment,
+      );
+    } else {
+      final background = t.bg;
+      final span = TextSpan(
         children: [
           if (widget.prefix != null)
             TextSpan(text: widget.prefix, style: widget.prefixStyle),
-          for (final node in block.nodes)
-            ...switch (node) {
-              InlineText(:final text) => [TextSpan(text: text)],
+          if (!block.hasInline) TextSpan(text: block.text),
+          for (var i = 0; i < block.nodes.length; i++)
+            ...switch (block.nodes[i]) {
+              final InlineText node => [
+                contentTextSpan(node, base, t, background),
+              ],
               InlineSmiley(:final url) => [_smiley(url)],
-              InlineLink(:final text, :final target) => _link(
+              final InlineLink link => _link(
                 context,
                 t,
-                text,
-                target,
+                link,
+                _inlineStyle(link.style, base, t, background),
+                showArrow:
+                    i + 1 >= block.nodes.length ||
+                    !_sameLink(link, block.nodes[i + 1]),
               ),
             },
         ],
+      );
+      final selectableFormatting =
+          block.nodes.every((node) => node is InlineText) &&
+          block.nodes.whereType<InlineText>().any((node) => node.style != null);
+      paragraph = !block.hasInline || selectableFormatting
+          ? SelectableText.rich(span, style: style, textAlign: alignment)
+          : Text.rich(span, style: style, textAlign: alignment);
+    }
+    if (alignment != null) {
+      paragraph = SizedBox(width: double.infinity, child: paragraph);
+    }
+    if (heading != null) {
+      return Semantics(
+        headingLevel: heading == ContentHeading.large ? 2 : 3,
+        child: paragraph,
+      );
+    }
+    if (block.listDepth == 0) return paragraph;
+    return Padding(
+      padding: EdgeInsetsDirectional.only(
+        start:
+            (block.listDepth.clamp(1, 4) - 1) *
+            ContentElementTokens.listMarkerWidth,
       ),
-      style: style,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: ContentElementTokens.listMarkerWidth,
+            ),
+            child: Text(
+              block.listMarker ?? '',
+              style: base.copyWith(color: t.text2),
+            ),
+          ),
+          Expanded(child: paragraph),
+        ],
+      ),
     );
   }
 
@@ -113,34 +167,202 @@ class _RichContentTextState extends State<RichContentText> {
   List<InlineSpan> _link(
     BuildContext context,
     AppTokens t,
-    String text,
-    LinkTarget target,
-  ) {
+    InlineLink link,
+    TextStyle? formatting, {
+    required bool showArrow,
+  }) {
     final recognizer = TapGestureRecognizer()
-      ..onTap = () => openLinkTarget(context, target);
+      ..onTap = () => openLinkTarget(context, link.target);
     _recognizers.add(recognizer);
     final size = (widget.style?.fontSize ?? 17) * .75;
     return [
       TextSpan(
-        text: text,
+        text: link.text,
         recognizer: recognizer,
-        style: TextStyle(
-          color: t.text,
-          fontWeight: FontWeight.w500,
-          decoration: TextDecoration.underline,
-          decorationColor: LinkCardTokens.externalUnderline(t),
-          decorationThickness: 1.2,
-        ),
+        style:
+            TextStyle(
+                  color: t.text,
+                  fontWeight: FontWeight.w500,
+                  decoration: TextDecoration.underline,
+                  decorationColor: LinkCardTokens.externalUnderline(t),
+                  decorationThickness: 1.2,
+                )
+                .merge(formatting)
+                .copyWith(
+                  decoration: _decoration(
+                    true,
+                    link.style?.strikeThrough ?? false,
+                  ),
+                ),
       ),
-      WidgetSpan(
-        alignment: PlaceholderAlignment.middle,
-        child: Padding(
-          padding: const EdgeInsets.only(left: 2),
-          child: ExcludeSemantics(
-            child: Icon(AppIcons.externalLink, size: size, color: t.accent),
+      if (showArrow)
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 2),
+            child: ExcludeSemantics(
+              child: Icon(AppIcons.externalLink, size: size, color: t.accent),
+            ),
           ),
         ),
-      ),
     ];
   }
+}
+
+bool _sameLink(InlineLink current, InlineNode next) =>
+    next is InlineLink && identical(current.target, next.target);
+
+TextSpan contentTextSpan(
+  InlineText node,
+  TextStyle base,
+  AppTokens t,
+  Color background,
+) => TextSpan(
+  text: node.text,
+  style: _inlineStyle(node.style, base, t, background),
+);
+
+TextDecoration? _decoration(bool underline, bool strike) =>
+    switch ((underline, strike)) {
+      (true, true) => TextDecoration.combine([
+        TextDecoration.underline,
+        TextDecoration.lineThrough,
+      ]),
+      (true, false) => TextDecoration.underline,
+      (false, true) => TextDecoration.lineThrough,
+      (false, false) => null,
+    };
+
+TextStyle? _inlineStyle(
+  InlineStyle? style,
+  TextStyle base,
+  AppTokens t,
+  Color background,
+) {
+  if (style == null) return null;
+  final sourceBackground = style.backgroundColor;
+  final dark = t.isDark;
+  final highlight = sourceBackground == null
+      ? null
+      : dark &&
+            sourceBackground ==
+                ContentElementTokens.readingHighlightLight.toARGB32()
+      ? ContentElementTokens.readingHighlightDark
+      : Color(sourceBackground);
+  final surface = highlight == null
+      ? background
+      : Color.alphaBlend(highlight, background);
+  final sourceColor = style.color;
+  final color = sourceColor == null && (!dark || highlight == null)
+      ? null
+      : !dark
+      ? Color(sourceColor!)
+      : ContentElementTokens.readingColorsDark[sourceColor] ??
+            _contrastingColor(
+              sourceColor == null ? (base.color ?? t.text) : Color(sourceColor),
+              surface,
+            );
+  final family = switch (style.font) {
+    ContentFont.serif => 'serif',
+    ContentFont.monospace => 'monospace',
+    ContentFont.kai => AppType.kaiFontFamily,
+    null => null,
+  };
+  final weight = style.fontWeight;
+  final scale = style.fontScale;
+  return TextStyle(
+    color: color,
+    backgroundColor: highlight,
+    fontSize: scale == null
+        ? null
+        : (base.fontSize ?? AppType.sizeBody) * scale,
+    fontFamily: family,
+    fontFamilyFallback: family == null
+        ? null
+        : [
+            if (style.font == ContentFont.serif) ...[
+              'Songti SC',
+              'Noto Serif CJK SC',
+              'SimSun',
+            ],
+            ?base.fontFamily,
+            ...?base.fontFamilyFallback,
+          ],
+    fontWeight: weight == null
+        ? null
+        : FontWeight.values[(weight / 100).round().clamp(1, 9) - 1],
+    fontStyle: switch (style.italic) {
+      true => FontStyle.italic,
+      false => FontStyle.normal,
+      null => null,
+    },
+    decoration: _decoration(style.underline, style.strikeThrough),
+  );
+}
+
+Color _contrastingColor(Color source, Color background) {
+  if (source.a == 0) return source;
+  final backgroundLum = background.computeLuminance();
+  bool passes(Color color) {
+    final luminance = Color.alphaBlend(color, background).computeLuminance();
+    final a = luminance + .05;
+    final b = backgroundLum + .05;
+    return a >= 3 * b || b >= 3 * a;
+  }
+
+  if (passes(source)) return source;
+  final hsl = HSLColor.fromColor(source);
+  final lightness = hsl.lightness;
+
+  Color? adjust(HSLColor color, double end) {
+    var pass = end;
+    if (!passes(color.withLightness(pass).toColor())) return null;
+    var fail = lightness;
+    for (var i = 0; i < 10; i++) {
+      final mid = (pass + fail) / 2;
+      if (passes(color.withLightness(mid).toColor())) {
+        pass = mid;
+      } else {
+        fail = mid;
+      }
+    }
+    return color.withLightness(pass).toColor();
+  }
+
+  final lighter = adjust(hsl, 1);
+  final darker = adjust(hsl, 0);
+  if (lighter == null && darker == null) {
+    final opaque = hsl.withAlpha(1);
+    return adjust(opaque, 1) ?? adjust(opaque, 0)!;
+  }
+  if (lighter == null) return darker!;
+  if (darker == null) return lighter;
+  return (HSLColor.fromColor(lighter).lightness - lightness).abs() <=
+          (HSLColor.fromColor(darker).lightness - lightness).abs()
+      ? lighter
+      : darker;
+}
+
+/// 分隔线沿用阅读稿中的三个点。
+class ContentDivider extends StatelessWidget {
+  const ContentDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Padding(
+      padding: const EdgeInsets.only(
+        top: ContentElementTokens.dividerTop,
+        bottom: ContentElementTokens.dividerBottom,
+      ),
+      child: Center(
+        child: Text(
+          '• • •',
+          style: ContentElementTokens.dividerStyle.copyWith(
+            color: AppTokens.of(context).text3,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ),
+    ),
+  );
 }

@@ -49,3 +49,5 @@ lib/ui/segmented.dart:raw color:color: Color(0x4D5A0508),
 lib/ui/segmented.dart:raw color:final selectedColor = widget.onLac ? const Color(0xFF5A0E10) : t.text;
 # 黑名单撤销反馈既有 Material 按钮,本次仅归一容器半径
 lib/ui/user_block_action.dart:material buttons:TextButton(
+# Android 选文菜单沿用 Material 水波、焦点和语义，省去每项 TextButton 的内部布局。
+lib/widgets/post_card.dart:material buttons:child: InkWell(

@@ -36,7 +36,8 @@ const Map<String, String> updatePublicKeys = {
       'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/78wN59oC99b/ClQxqXJQKC/dq63Qc8AGNJMTwd0huQPjuxjhkZkqBfWq2Jt/4fedMhTfxd89+V8lQD7iUFUTg==',
 };
 
-/// 只接受 http(s)://host[:port] 形式,去掉末尾斜杠与重复项,保持原有顺序
+/// 只接受 http(s)://host[:port][/路径] 形式,去掉末尾斜杠与重复项,保持原有顺序;
+/// 路径作为前缀拼在 /v1/... 接口前,便于用域名反代;真实地址只进本地构建配置,不进公共源码
 List<String> normalizeEndpoints(Iterable<String> raw) {
   final out = <String>[];
   for (final value in raw) {
@@ -46,12 +47,11 @@ List<String> normalizeEndpoints(Iterable<String> raw) {
         !(uri.scheme == 'http' || uri.scheme == 'https') ||
         uri.host.isEmpty ||
         uri.userInfo.isNotEmpty ||
-        (uri.path.isNotEmpty && uri.path != '/') ||
         uri.hasQuery ||
         uri.hasFragment) {
       continue;
     }
-    final base = uri.origin;
+    final base = '${uri.origin}${uri.path == '/' ? '' : uri.path}';
     if (!out.contains(base)) out.add(base);
   }
   return out;

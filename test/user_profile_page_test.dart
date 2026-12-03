@@ -598,14 +598,14 @@ const _progressProfile = UserProfile(
 );
 
 class _GroupLevels extends UserGroupLevels {
-  final Future<int?> Function(int gid) lookup;
+  final Future<int?> Function(int gid) readThreshold;
   final requests = <int>[];
-  _GroupLevels(this.lookup) : super(ChhClient(fetchers: []));
+  _GroupLevels(this.readThreshold) : super(ChhClient(fetchers: []));
 
   @override
   Future<int?> lowerCredits(int gid) {
     requests.add(gid);
-    return lookup(gid);
+    return readThreshold(gid);
   }
 }
 

@@ -34,4 +34,27 @@ abstract final class ContentElementTokens {
   static const buttonRadius = 22.0;
   static const suppressedAvatarAlpha = .5;
   static Color panel(AppTokens t) => t.fill;
+
+  static const largeHeadingTop = 20.0;
+  static const largeHeadingBottom = 10.0;
+  static const largeHeadingHeight = 1.45;
+  static const smallHeadingTop = 16.0;
+  static const smallHeadingBottom = 8.0;
+  static const smallHeadingHeight = 1.5;
+  static const listMarkerWidth = 24.0;
+  static const listItemGap = 4.0;
+  static const dividerTop = 6.0;
+  static const dividerBottom = 16.0;
+  static const dividerStyle = TextStyle(fontSize: 13, letterSpacing: 8);
+
+  static const readingHighlightLight = Color(0xFFFFE770);
+  static const readingHighlightDark = Color.fromRGBO(255, 214, 10, .26);
+  static const readingColorsDark = <int, Color>{
+    0xFFCE2C31: Radix.red11Dark,
+    0xFFCC4E00: Color(0xFFFFA057),
+    0xFF218358: Color(0xFF3DD68C),
+    0xFF0D74CE: Color(0xFF70B8FF),
+    0xFF8145B5: Color(0xFFD19DFF),
+    0xFF60646C: Radix.slate11Dark,
+  };
 }

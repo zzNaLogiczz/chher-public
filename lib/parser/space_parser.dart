@@ -17,6 +17,10 @@ UserProfile parseUserProfile(String html, {required String uid}) {
   final heading =
       root?.querySelector('h2.mbn') ?? doc.querySelector('#uhd h2, h2.mbn');
   final name = heading == null ? '' : textWithout(heading, ['.xw0']);
+  final sourceUid = RegExp(
+    r'^\(\s*UID\s*[:：]\s*(\d+)\b',
+    caseSensitive: false,
+  ).firstMatch(cleanText(heading?.querySelector('.xw0')?.text))?.group(1);
   final profile = _definitionPairs(root);
   final stats = {
     ..._definitionPairs(doc.querySelector('#psts')),
@@ -62,13 +66,14 @@ UserProfile parseUserProfile(String html, {required String uid}) {
 
   return UserProfile(
     uid: uid,
+    sourceUid: sourceUid,
     name: name.isEmpty ? '用户 $uid' : name,
     avatarUrl: ChhUrls.avatar(uid, size: 'big'),
     group: group.isEmpty ? null : group,
     groupId: groupId != null && groupId > 0 ? groupId : null,
     nextLevelCredits: _profileNumber(nextLevel?.group(1)),
     onlineHours: _profileNumber(fields['在线时间']),
-    credits: _profileNumber(fields['积分']),
+    credits: _profileNumber(fields['积分'], signed: true),
     evil: _profileNumber(fields['邪恶指数']),
     threads: counts['主题数'],
     replies: counts['回帖数'],
@@ -82,36 +87,186 @@ UserProfile parseUserProfile(String html, {required String uid}) {
   );
 }
 
-/// 只取目标用户组,缺资料或遇到登录/消息页时不给字典写入未知值。
-({String name, int lowerCredits})? parseUserGroupLevel(String html) {
+enum UserGroupType { member, special, admin }
+
+class UserGroupPermissions {
+  final String name;
+  final UserGroupType? type;
+  final int? lowerCredits;
+  final int? upperCredits;
+  final bool? canRate;
+  final bool? canComment;
+  final bool? canUploadImages;
+  final bool? canUploadAttachments;
+  final int? maxAttachmentBytes;
+  final bool hasAttachmentSizeInfo;
+  final int? maxDailyAttachmentBytes;
+  final int? maxDailyAttachmentCount;
+
+  const UserGroupPermissions({
+    required this.name,
+    this.type,
+    this.lowerCredits,
+    this.upperCredits,
+    this.canRate,
+    this.canComment,
+    this.canUploadImages,
+    this.canUploadAttachments,
+    this.maxAttachmentBytes,
+    bool hasAttachmentSizeInfo = false,
+    this.maxDailyAttachmentBytes,
+    this.maxDailyAttachmentCount,
+  }) : hasAttachmentSizeInfo =
+           hasAttachmentSizeInfo || maxAttachmentBytes != null;
+}
+
+/// 只取目标用户组。主组列仅在反推目标积分下限时提供当前积分。
+UserGroupPermissions? parseUserGroupPermissions(String html, {int? gid}) {
   try {
     final doc = html_parser.parse(html);
     throwIfMessagePage(doc);
     if (doc.querySelector('#loginform, form[action*="logging"]') != null) {
       return null;
     }
-    final heading = cleanText(doc.querySelector('#tba li#c2')?.text);
-    final name = heading.replaceFirst(RegExp(r'^晋级用户组\s*-\s*'), '').trim();
-    if (name.isEmpty) return null;
-    final pattern = RegExp(r'积分下限\s*(-?\d+)');
-    RegExpMatch? match;
-    for (final notice in doc.querySelectorAll('.tscr span.notice')) {
-      match = pattern.firstMatch(cleanText(notice.text));
-      if (match != null) break;
+    final heading = cleanText(doc.querySelector('#tba > li')?.text);
+    final title = RegExp(
+      r'^(会员用户组|晋级用户组|普通用户组|特殊用户组|站点管理组|管理用户组)\s*[-－]\s*(.+)$',
+    ).firstMatch(heading);
+    if (title == null) return null;
+    final name = title.group(2)!.trim();
+    final type = switch (title.group(1)) {
+      '会员用户组' || '晋级用户组' => UserGroupType.member,
+      '站点管理组' || '管理用户组' => UserGroupType.admin,
+      _ => UserGroupType.special,
+    };
+
+    final groupLinks = doc.querySelectorAll(
+      '#gupgrade_menu a, #guser_menu a, #gadmin_menu a',
+    );
+    if (gid != null &&
+        groupLinks.isNotEmpty &&
+        !groupLinks.any(
+          (link) =>
+              cleanText(link.text) == name &&
+              Uri.tryParse(
+                    link.attributes['href'] ?? '',
+                  )?.queryParameters['gid'] ==
+                  '$gid',
+        )) {
+      return null;
     }
-    match ??= pattern.firstMatch(cleanText(doc.body?.text));
-    final lowerCredits = int.tryParse(match?.group(1) ?? '');
-    return lowerCredits == null
-        ? null
-        : (name: name, lowerCredits: lowerCredits);
+
+    final notices = doc
+        .querySelectorAll('.tscr span.notice')
+        .map((notice) => cleanText(notice.text));
+    final targetNotes = notices.join(' ');
+    final labels = doc.querySelector('.tdats > table.tdat:not(.tfx)');
+    final target = doc.querySelector('.tdats > .tscr > table.tdat');
+    if ((labels == null) != (target == null)) return null;
+
+    final mainNotes = cleanText(
+      doc.querySelector('.tdats > table.tfx span.notice')?.text,
+    );
+    final lowerPattern = RegExp(r'积分(?:下限)?\s*[:：]?\s*(-?[\d,]+)');
+    final remaining = _groupNumber(
+      RegExp(r'您升级到此用户组还需\s*([\d,]+)\s*积分').firstMatch(targetNotes)?.group(1),
+    );
+    final mainCredits = _groupNumber(
+      lowerPattern.firstMatch(mainNotes)?.group(1),
+    );
+    final lower =
+        _groupNumber(lowerPattern.firstMatch(targetNotes)?.group(1)) ??
+        (remaining != null && mainCredits != null
+            ? remaining + mainCredits
+            : null) ??
+        (labels == null && targetNotes.isEmpty && title.group(1) == '晋级用户组'
+            ? _groupNumber(
+                RegExp(
+                  r'积分下限\s*(-?[\d,]+)',
+                ).firstMatch(cleanText(doc.body?.text))?.group(1),
+              )
+            : null);
+    final upper = _groupNumber(
+      RegExp(r'积分上限\s*[:：]?\s*(-?[\d,]+)').firstMatch(targetNotes)?.group(1),
+    );
+
+    final cells = <String, dom.Element>{};
+    if (labels != null && target != null) {
+      for (final section in ['cb', 'cd']) {
+        final keys = labels.querySelectorAll('tbody.$section > tr');
+        final values = target.querySelectorAll('tbody.$section > tr');
+        if (keys.isEmpty || keys.length != values.length) return null;
+        for (var i = 0; i < keys.length; i++) {
+          final cell = values[i].querySelector('td');
+          if (cell == null) return null;
+          cells[cleanText(keys[i].text)] = cell;
+        }
+      }
+    } else if (lower == null && upper == null) {
+      return null;
+    }
+
+    final attachmentText = cleanText(cells['单个最大附件尺寸']?.text);
+    final maxAttachmentBytes = _groupBytes(attachmentText);
+    return UserGroupPermissions(
+      name: name,
+      type: type,
+      lowerCredits: lower,
+      upperCredits: upper,
+      canRate: _groupPermission(cells['允许参与评分']),
+      canComment: _groupPermission(cells['允许参与点评']),
+      canUploadImages: _groupPermission(cells['上传图片']),
+      canUploadAttachments: _groupPermission(cells['上传附件']),
+      maxAttachmentBytes: maxAttachmentBytes,
+      hasAttachmentSizeInfo: attachmentText == '没有限制',
+      maxDailyAttachmentBytes: _groupBytes(cleanText(cells['每天最大附件总尺寸']?.text)),
+      maxDailyAttachmentCount: _groupNumber(cleanText(cells['每天最大附件数量']?.text)),
+    );
   } catch (_) {
     return null;
   }
 }
 
+({String name, int lowerCredits})? parseUserGroupLevel(String html) {
+  final group = parseUserGroupPermissions(html);
+  final lower = group?.lowerCredits;
+  return group == null || lower == null
+      ? null
+      : (name: group.name, lowerCredits: lower);
+}
+
+int? _groupNumber(String? value) =>
+    int.tryParse(value?.replaceAll(',', '') ?? '');
+
+bool? _groupPermission(dom.Element? cell) {
+  if (cell?.querySelector('.fico-valid') != null) return true;
+  if (cell?.querySelector('.fico-invalid') != null) return false;
+  return null;
+}
+
+int? _groupBytes(String text) {
+  final match = RegExp(
+    r'^([\d,]+(?:\.\d+)?)\s*(字节|[KMGT]?B)$',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (match == null) return null;
+  final value = double.tryParse(match.group(1)!.replaceAll(',', ''));
+  if (value == null || !value.isFinite) return null;
+  final power = switch (match.group(2)!.toUpperCase()) {
+    'KB' => 1,
+    'MB' => 2,
+    'GB' => 3,
+    'TB' => 4,
+    _ => 0,
+  };
+  return (value * (1 << (10 * power))).round();
+}
+
 /// 站点数字可能带千分位、空白和单位,不把未知文本补成零。
-int? _profileNumber(String? value) {
-  final number = RegExp(r'^\s*(\d[\d,\s]*)').firstMatch(value ?? '');
+int? _profileNumber(String? value, {bool signed = false}) {
+  final number =
+      (signed ? RegExp(r'^\s*([+-]?\d[\d,\s]*)') : RegExp(r'^\s*(\d[\d,\s]*)'))
+          .firstMatch(value ?? '');
   return int.tryParse(number?.group(1)?.replaceAll(RegExp(r'[,\s]'), '') ?? '');
 }
 

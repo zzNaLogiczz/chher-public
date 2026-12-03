@@ -622,7 +622,7 @@ class PostCard extends StatelessWidget {
         _part == _PostPart.header
             ? metrics.postVPad
             : (!isOpening && paragraphGapBefore
-                  ? ReadingMetrics.paragraphGap
+                  ? _paragraphGapBefore(contentIndex)
                   : 0),
         horizontal,
         _part == _PostPart.footer ? metrics.postVPad : 0,
@@ -667,9 +667,10 @@ class PostCard extends StatelessWidget {
         context,
         textBlock,
         prefix: _replyPrefix,
-        last: contentIndex == post.content.length - 1,
+        index: contentIndex,
       ),
       final QuoteBlock quote => _quote(context, t, quote),
+      DividerBlock() => const ContentDivider(),
       SiteLinkBlock() || BilibiliBlock() => _linkBlock(contentBlock!),
       ImageBlock(:final url) => Padding(
         padding: EdgeInsets.symmetric(vertical: metrics.imageGap),
@@ -753,7 +754,7 @@ class PostCard extends StatelessWidget {
         _wideImageRow
             ? (metrics.gutter - ThreadTokens.imageBleed)
             : (nested ? 0 : metrics.commentGutter) + avatar + 10,
-        paragraphGapBefore ? ReadingMetrics.paragraphGap : 0,
+        paragraphGapBefore ? _paragraphGapBefore(contentIndex) : 0,
         _wideImageRow
             ? (metrics.gutter - ThreadTokens.imageBleed)
             : nested
@@ -880,18 +881,22 @@ class PostCard extends StatelessWidget {
             );
           case final TextBlock textBlock:
             if (out.isNotEmpty && !isOpening) {
-              out.add(SizedBox(height: ReadingMetrics.paragraphGap));
+              out.add(
+                SizedBox(height: _paragraphGapBefore(segment.blockIndex)),
+              );
             }
             out.add(
               _text(
                 context,
                 textBlock,
                 prefix: prefix,
-                last: segment.blockIndex == post.content.length - 1,
+                index: segment.blockIndex,
               ),
             );
           case final QuoteBlock quote:
             out.add(_quote(context, t, quote));
+          case DividerBlock():
+            out.add(const ContentDivider());
           case SiteLinkBlock() || BilibiliBlock():
             out.add(_linkBlock(block));
         }
@@ -1021,6 +1026,11 @@ class PostCard extends StatelessWidget {
                   SelectableText(
                     paragraph,
                     style: bodyStyle.copyWith(color: t.text2),
+                    contextMenuBuilder: _supplementToolbar,
+                    magnifierConfiguration:
+                        Theme.of(context).platform == TargetPlatform.android
+                        ? _supplementMagnifier
+                        : null,
                   ),
                 ],
               ],
@@ -1071,11 +1081,38 @@ class PostCard extends StatelessWidget {
   String? get _replyPrefix =>
       commentStyle && replyToAuthor != null ? '回复 $replyToAuthor：' : null;
 
+  ContentBlock? _blockAt(int? index) =>
+      index == null || index < 0 || index >= post.content.length
+      ? null
+      : post.content[index];
+
+  bool _continuesList(int? index) {
+    if (index == null) return false;
+    final previous = _blockAt(index - 1);
+    final current = _blockAt(index);
+    return previous is TextBlock &&
+        previous.listDepth > 0 &&
+        current is TextBlock &&
+        current.listDepth > 0 &&
+        (!current.listStart || current.listDepth > previous.listDepth);
+  }
+
+  double _paragraphGapBefore(int? index) => _continuesList(index)
+      ? ContentElementTokens.listItemGap
+      : ReadingMetrics.paragraphGap;
+
+  double _paragraphGapAfter(TextBlock block, int? index) =>
+      switch (block.heading) {
+        ContentHeading.large => ContentElementTokens.largeHeadingBottom,
+        ContentHeading.small => ContentElementTokens.smallHeadingBottom,
+        null => _paragraphGapBefore(index == null ? null : index + 1),
+      };
+
   Widget _text(
     BuildContext context,
     TextBlock block, {
     String? prefix,
-    bool last = false,
+    int? index,
   }) {
     final metrics = ReadingMetrics.of(context);
     final style = Theme.of(context).textTheme.bodyLarge?.copyWith(
@@ -1083,11 +1120,26 @@ class PostCard extends StatelessWidget {
       height: isOpening ? metrics.threadBodyHeight : metrics.commentHeight,
     );
     final followedByRating =
-        last && _hasRating && post.notes.isEmpty && pollCard == null;
+        index == post.content.length - 1 &&
+        _hasRating &&
+        post.notes.isEmpty &&
+        pollCard == null;
+    final headingTop = switch (block.heading) {
+      ContentHeading.large => ContentElementTokens.largeHeadingTop,
+      ContentHeading.small => ContentElementTokens.smallHeadingTop,
+      null => 0.0,
+    };
+    final previous = _blockAt((index ?? 0) - 1);
+    final precedingGap = previous is TextBlock && isOpening
+        ? _paragraphGapAfter(previous, index! - 1)
+        : isOpening || previous == null
+        ? 0.0
+        : ReadingMetrics.paragraphGap;
     return Padding(
       padding: EdgeInsets.only(
+        top: math.max(0, headingTop - precedingGap),
         bottom: isOpening && !followedByRating
-            ? ReadingMetrics.paragraphGap
+            ? _paragraphGapAfter(block, index)
             : 0,
       ),
       child: RichContentText(
@@ -1099,23 +1151,43 @@ class PostCard extends StatelessWidget {
     );
   }
 
-  /// 引用块只保留署名与纯文本,嵌套引用不再展开第二层
+  /// 保留引用署名与正文文字的格式，嵌套引用不再展开第二层。
   Widget _quote(BuildContext context, AppTokens t, QuoteBlock quote) {
     if (quote.isNotice && isSuppressedPost(post)) return _suppressed(t);
     final display = quoteForDisplay(quote);
-    final text = display.children
+    final paragraphs = display.children
         .whereType<TextBlock>()
-        .map((b) => b.text)
-        .join(' ')
-        .trim();
+        .where((block) => block.text.isNotEmpty)
+        .toList(growable: false);
+    final bodyStyle = QuoteTokens.body.copyWith(
+      fontSize: ReadingMetrics.of(context).bodySize - 2,
+      color: t.text2,
+    );
+    final hasFormatting = paragraphs.any(
+      (block) =>
+          block.nodes.any((node) => node is InlineText && node.style != null),
+    );
+    final background = Color.alphaBlend(t.fill, t.bg);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: QuoteView(
         author: display.source ?? '',
-        bodyStyle: QuoteTokens.body.copyWith(
-          fontSize: ReadingMetrics.of(context).bodySize - 2,
-        ),
-        text: text,
+        bodyStyle: bodyStyle,
+        text: paragraphs.map((block) => block.text).join(' ').trim(),
+        styledText: !hasFormatting
+            ? null
+            : TextSpan(
+                children: [
+                  for (final (index, block) in paragraphs.indexed) ...[
+                    if (index > 0) const TextSpan(text: ' '),
+                    if (block.hasInline)
+                      for (final node in block.nodes.whereType<InlineText>())
+                        contentTextSpan(node, bodyStyle, t, background)
+                    else
+                      TextSpan(text: block.text),
+                  ],
+                ],
+              ),
         collapsedLines: 4,
         onOpenReference: quote.reference != null && onOpenReference != null
             ? () => onOpenReference!(quote.reference!)
@@ -1123,6 +1195,134 @@ class PostCard extends StatelessWidget {
       ),
     );
   }
+}
+
+// Leave the native handles free to paint their first frame before mounting the loupe.
+final _supplementMagnifier = TextMagnifierConfiguration(
+  shouldDisplayHandlesInMagnifier: false,
+  magnifierBuilder: (_, _, info) => FutureBuilder<void>(
+    future: WidgetsBinding.instance.endOfFrame,
+    builder: (context, snapshot) =>
+        snapshot.connectionState == ConnectionState.done
+        ? TextMagnifier(magnifierInfo: info)
+        : const SizedBox.shrink(),
+  ),
+);
+
+Widget _supplementToolbar(BuildContext context, EditableTextState editor) {
+  final theme = Theme.of(context);
+  final items = editor.contextMenuButtonItems;
+  final anchors = editor.contextMenuAnchors;
+  Widget adaptiveToolbar() => AdaptiveTextSelectionToolbar.buttonItems(
+    buttonItems: items,
+    anchors: anchors,
+  );
+
+  if (theme.platform != TargetPlatform.android || items.isEmpty) {
+    return adaptiveToolbar();
+  }
+
+  const screenPadding = 8.0;
+  const menuHeight = ContentElementTokens.buttonHeight;
+  final topPadding = MediaQuery.paddingOf(context).top + screenPadding;
+  final style = TextStyle(
+    inherit: false,
+    fontSize: ContentElementTokens.buttonSize,
+    color: theme.colorScheme.onSurface,
+    fontWeight: MediaQuery.boldTextOf(context)
+        ? FontWeight.bold
+        : FontWeight.w400,
+  );
+  final labels = items
+      .map((item) => AdaptiveTextSelectionToolbar.getButtonLabel(context, item))
+      .toList();
+  final direction = Directionality.of(context);
+  final painter = TextPainter(
+    textDirection: direction,
+    textScaler: MediaQuery.textScalerOf(context),
+    locale: Localizations.maybeLocaleOf(context),
+    maxLines: 1,
+  );
+  final paddings = [
+    for (var i = 0; i < items.length; i++)
+      TextSelectionToolbarTextButton.getPadding(i, items.length),
+  ];
+  final widths = <double>[];
+  var height = 0.0;
+  for (var i = 0; i < labels.length; i++) {
+    painter
+      ..text = TextSpan(text: labels[i], style: style)
+      ..layout();
+    widths.add(
+      math.max(
+        kMinInteractiveDimension,
+        painter.width + paddings[i].horizontal,
+      ),
+    );
+    height = math.max(height, painter.height);
+  }
+  painter.dispose();
+
+  // Use Flutter's overflow menu when the actions need more room.
+  if (height > menuHeight ||
+      widths.fold(0.0, (sum, width) => sum + width) >
+          MediaQuery.sizeOf(context).width - 2 * screenPadding) {
+    return adaptiveToolbar();
+  }
+
+  final origin = Offset(screenPadding, topPadding);
+  final above = anchors.primaryAnchor - origin - const Offset(0, screenPadding);
+  final below =
+      (anchors.secondaryAnchor ?? anchors.primaryAnchor) -
+      origin +
+      const Offset(0, TextSelectionToolbar.kToolbarContentDistanceBelow);
+  return Padding(
+    padding: EdgeInsets.fromLTRB(
+      screenPadding,
+      topPadding,
+      screenPadding,
+      screenPadding,
+    ),
+    child: CustomSingleChildLayout(
+      delegate: TextSelectionToolbarLayoutDelegate(
+        anchorAbove: above,
+        anchorBelow: below,
+        fitsAbove: above.dy >= menuHeight + screenPadding,
+      ),
+      child: RepaintBoundary(
+        child: Material(
+          color: theme.colorScheme.surface,
+          borderRadius: const BorderRadius.all(
+            Radius.circular(ContentElementTokens.buttonRadius),
+          ),
+          clipBehavior: Clip.antiAlias,
+          elevation: 1,
+          type: MaterialType.card,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < items.length; i++)
+                Semantics(
+                  button: true,
+                  enabled: items[i].onPressed != null,
+                  child: InkWell(
+                    onTap: items[i].onPressed,
+                    canRequestFocus: items[i].onPressed != null,
+                    child: SizedBox(
+                      width: widths[i],
+                      height: menuHeight,
+                      child: Center(
+                        child: Text(labels[i], style: style, maxLines: 1),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// 文章与帖子评论共用时间、回复字形度量和透明触区；外层提供 HitSlopRegion。

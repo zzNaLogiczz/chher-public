@@ -5,9 +5,13 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../models/models.dart';
+import 'account_levels.dart';
 
 /// Only the last confirmed account's identity and displayed counters are kept.
 class MeProfileCache extends ChangeNotifier {
+  MeProfileCache({this.accountLevels});
+
+  final AccountLevels? accountLevels;
   UserProfile? _value;
   String? _uid;
   bool _selected = false;
@@ -33,6 +37,7 @@ class MeProfileCache extends ChangeNotifier {
 
   void put(UserProfile profile) {
     if (profile.uid != _uid) return;
+    accountLevels?.put(profile);
     final previous = _value;
     _value = UserProfile(
       uid: profile.uid,

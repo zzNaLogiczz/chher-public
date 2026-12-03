@@ -142,6 +142,24 @@ void main() {
     );
   }
 
+  void cacheLevel(String uid, String name, String group, int gid) {
+    final cache = spaceRepo.meCache;
+    cache.select(uid);
+    cache.put(
+      UserProfile(
+        uid: uid,
+        sourceUid: uid,
+        name: name,
+        group: group,
+        groupId: gid,
+      ),
+    );
+    addTearDown(() async {
+      cache.select(null);
+      await accountLevels.remove(uid);
+    });
+  }
+
   Future<void> openSettings(WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -174,6 +192,8 @@ void main() {
   testWidgets('settings separates the current identity from standard rows', (
     tester,
   ) async {
+    setCurrent('1002', '乙');
+    cacheLevel('1002', '乙', '能天使', 41);
     setCurrent('1001', '甲');
     accounts.addAll([
       _account('1001', '甲'),
@@ -181,10 +201,7 @@ void main() {
       _account('1003', '丙', notices: 9, failures: 4),
       _account('1004', '丁', state: 'expired', notices: 7, failures: 4),
     ]);
-    final cache = spaceRepo.meCache;
-    cache.select('1001');
-    cache.put(const UserProfile(uid: '1001', name: '甲', groupId: 40));
-    addTearDown(() => cache.select(null));
+    cacheLevel('1001', '甲', '权天使', 40);
     await openSettings(tester);
 
     final current = row('1001');
@@ -198,6 +215,10 @@ void main() {
     expect(inside(current, find.byIcon(AppIcons.forward)), findsOneWidget);
 
     final unread = row('1002');
+    expect(
+      tester.widget<LevelBadge>(inside(unread, find.byType(LevelBadge))).gid,
+      41,
+    );
     expect(
       tester.getSize(inside(unread, find.byType(AccountAvatar))),
       const Size.square(EntryIconTokens.size),
@@ -263,10 +284,7 @@ void main() {
         _account('1003', '丙', notices: 2, messages: 1),
         _account('1004', '丁', state: 'expired', notices: 1),
       ]);
-      final cache = spaceRepo.meCache;
-      cache.select('1001');
-      cache.put(const UserProfile(uid: '1001', name: '甲', groupId: 40));
-      addTearDown(() => cache.select(null));
+      cacheLevel('1001', '甲', '权天使', 40);
       await openSettings(tester);
 
       final sheet = find.byType(AppSheetSurface);

@@ -111,14 +111,16 @@ void main() {
     expect(upload.url.queryParameters, {
       'mod': 'swfupload',
       'operation': 'upload',
+      'fid': '7',
       'uid': '42',
       'hash': 'upload-hash',
-      'simple': '1',
+      'simple': '2',
       'type': 'image',
     });
     expect(upload.fields, {'uid': '42', 'hash': 'upload-hash'});
     expect(upload.file.field, 'Filedata');
     expect(upload.file.filename, 'image_1.jpg');
+    expect(transport.gets.single.queryParameters['fid'], '7');
     expect(transport.posts, isEmpty);
   });
 
@@ -162,6 +164,24 @@ void main() {
     expect(fields['message'], '[attachimg]9[/attachimg]');
     expect(fields['subject'], '标题');
     expect(fields['topicsubmit'], 'yes');
+  });
+
+  test('富文本主题按序列化内容提交并声明附件', () async {
+    final transport = _Transport(_postPage(action: 'topicsubmit=yes'));
+    final repo = PostRepository(ChhClient(fetchers: [transport]));
+    const body = '[align=center]正文[/align][attachimg]9[/attachimg]';
+    final result = await repo.createThread(
+      fid: 7,
+      subject: '标题',
+      message: body,
+      images: const ['9'],
+      imagesInMessage: true,
+    );
+    expect(result.isSuccess, isTrue);
+    final fields = transport.posts.single.fields;
+    expect(fields['message'], body);
+    expect(fields['wysiwyg'], '0');
+    expect(fields['attachnew[9][description]'], '');
   });
 
   test('表单需要人机验证时不直连提交,把要填的字段交给站点页面', () async {

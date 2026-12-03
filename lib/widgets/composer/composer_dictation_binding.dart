@@ -13,7 +13,7 @@ import 'voice_bar.dart';
 /// Only toolbar visibility and editor locking rebuild the host.
 class ComposerDictationBinding with WidgetsBindingObserver {
   final VoidCallback onChanged;
-  final SmileyEditingController _editor;
+  SmileyEditingController _editor;
   late final DictationController controller;
   SpeechEngineKind _kind = SpeechEngineKind.none;
   bool _wasVisible = false;
@@ -37,6 +37,14 @@ class ComposerDictationBinding with WidgetsBindingObserver {
   bool get active => controller.editorLocked;
   bool get barExpanded => controller.barExpanded;
   bool get _visible => _kind != SpeechEngineKind.none;
+
+  void retarget(SmileyEditingController editor) {
+    if (identical(editor, _editor)) return;
+    _editor.editingGuard = null;
+    _editor = editor;
+    editor.editingGuard = controller.editingGuard;
+    controller.retarget(editor);
+  }
 
   Future<void> _load() async {
     final availability = await queryVoiceAvailability();

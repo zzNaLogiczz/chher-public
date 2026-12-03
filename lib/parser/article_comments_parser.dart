@@ -44,7 +44,7 @@ ArticleDiscussion parseArticleDiscussion(
                 : ChhUrls.avatar(author.uid!, size: 'small')),
         timeRaw: rawTime.isEmpty ? null : rawTime,
         time: ChhUrls.parseTime(rawTime),
-        content: parseContentBlocks(body),
+        content: parseContentBlocks(body, richText: false),
         text: cleanText(body.text),
       ),
     );
@@ -56,7 +56,7 @@ ArticleDiscussion parseArticleDiscussion(
         RegExp(r'评论\s*[（(]\s*(\d+)').firstMatch(totalText)?.group(1) ?? '',
       ) ??
       int.tryParse(cleanText(doc.querySelector('#_commentnum')?.text));
-  final reply = parseArticleCommentForm(html, aid: aid);
+  final reply = _parseArticleCommentForm(doc, aid: aid);
   if (header == null && comments.isEmpty && reply.form == null) {
     throw const PageMessage(PageMessageKind.message, '未找到文章评论');
   }
@@ -169,7 +169,13 @@ String? _commentAvatar(dom.Element area) {
   String html, {
   required int aid,
 }) {
-  final doc = html_parser.parse(html);
+  return _parseArticleCommentForm(html_parser.parse(html), aid: aid);
+}
+
+({PostForm? form, PostResult? issue}) _parseArticleCommentForm(
+  dom.Document doc, {
+  required int aid,
+}) {
   final pageMessage = detectPageMessage(doc);
   if (pageMessage != null) {
     return (
@@ -258,9 +264,33 @@ String? _commentAvatar(dom.Element area) {
 
 /// Only explicit article-to-thread metadata or the actual redirected thread
 /// qualifies. Arbitrary forum links inside an article are not associations.
-ArticleThreadLink? parseArticleThreadLink(String html) {
+ArticleThreadLink? parseArticleThreadLink(String html) =>
+    inspectArticleDiscussionSource(html).thread;
+
+({
+  ArticleThreadLink? thread,
+  String? redirectTitle,
+  String? authorUid,
+  Set<String> authorNames,
+})
+inspectArticleDiscussionSource(String html) {
   final doc = html_parser.parse(html);
-  final redirectedTid = threadBehindArticle(html);
+  final redirectedTid = threadBehindArticleDocument(doc, html);
+  final authors = redirectedTid == null
+      ? parseArticleDocumentAuthors(doc)
+      : (uid: null, names: const <String>{});
+  return (
+    thread: _parseArticleThreadLink(doc, redirectedTid),
+    redirectTitle: redirectedTid == null ? null : titleOfDocument(doc),
+    authorUid: authors.uid,
+    authorNames: authors.names,
+  );
+}
+
+ArticleThreadLink? _parseArticleThreadLink(
+  dom.Document doc,
+  int? redirectedTid,
+) {
   if (redirectedTid != null) {
     int? fid;
     for (final a in doc.querySelectorAll('#pt a[href]')) {

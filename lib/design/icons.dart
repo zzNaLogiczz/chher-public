@@ -53,6 +53,7 @@ abstract final class AppIcons {
   static const copy = SolarIconsOutline.copy;
   static const tag = SolarIconsOutline.hashtag;
   static const image = SolarIconsOutline.gallery;
+  static const camera = SolarIconsOutline.cameraMinimalistic;
   static const smile = SolarIconsOutline.smileCircle;
   static const backspace = SolarIconsOutline.backspace;
   static const imageBold = SolarIconsBold.gallery;

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:chh_app/widgets/pixel_budget_image.dart';
+import 'package:chh_app/widgets/net_image.dart';
 import 'package:chh_app/widgets/cached_net_image.dart';
 import 'package:chh_app/data/image_disk_cache.dart';
 import 'package:flutter/painting.dart';
@@ -92,6 +93,72 @@ void main() {
           expect(output.width! / output.height!, closeTo(width / height, .002));
         }
       }
+    },
+  );
+
+  test('inline images decode at their physical display width', () async {
+    final bytes = await _png(1920, 1080);
+    imageHttpClientFactory = () => _ImageClient(bytes);
+    final decoded = await _resolve(
+      boundedNetworkImage(
+        'https://example.test/display.png',
+        boundedImageDecodeWidth(320, 3),
+      ),
+    );
+    expect((decoded.image.width, decoded.image.height), (960, 540));
+    decoded.dispose();
+  });
+
+  testWidgets(
+    'decoded cache evicts older images and keeps a live return frame',
+    (tester) async {
+      final cache = ImageCache();
+      configureDecodedImageCache(cache);
+      expect(cache.maximumSizeBytes, 48 << 20);
+      final image = await tester.runAsync(() async {
+        final bytes = await _png(2048, 2048);
+        final codec = await ui.instantiateImageCodec(bytes);
+        final frame = await codec.getNextFrame();
+        codec.dispose();
+        return ImageInfo(image: frame.image);
+      });
+      addTearDown(() {
+        cache.clear();
+        cache.clearLiveImages();
+        image!.dispose();
+      });
+      final active = cache.putIfAbsent(
+        'visible',
+        () => OneFrameImageStreamCompleter(Future.value(image!.clone())),
+      )!;
+      final listener = ImageStreamListener((frame, _) => frame.dispose());
+      active.addListener(listener);
+      for (var i = 1; i <= 3; i++) {
+        cache.putIfAbsent(
+          'visited-$i',
+          () => OneFrameImageStreamCompleter(Future.value(image!.clone())),
+        );
+        await tester.pump();
+      }
+      expect(cache.currentSizeBytes, 48 << 20);
+      expect(cache.statusForKey('visible').keepAlive, isFalse);
+      expect(cache.statusForKey('visible').live, isTrue);
+
+      final restored = cache.putIfAbsent(
+        'visible',
+        () => throw StateError('return should reuse the live decoded image'),
+      );
+      expect(restored, same(active));
+      var synchronous = false;
+      final check = ImageStreamListener((frame, sync) {
+        synchronous = sync;
+        frame.dispose();
+      });
+      restored!.addListener(check);
+      expect(synchronous, isTrue);
+      restored.removeListener(check);
+      restored.removeListener(listener);
+      expect(cache.statusForKey('visible').live, isFalse);
     },
   );
 

@@ -87,7 +87,7 @@ class CurrentAccountAvatar extends StatelessWidget {
   );
 }
 
-/// Shows the existing profile level when its cached UID matches this row.
+/// Shows the level recorded for this account.
 class AccountLevel extends StatelessWidget {
   const AccountLevel({super.key, required this.uid});
 
@@ -95,11 +95,10 @@ class AccountLevel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cache = spaceRepo.meCache;
     return ListenableBuilder(
-      listenable: cache,
+      listenable: accountLevels,
       builder: (_, _) {
-        final gid = cache.forUser(uid)?.groupId;
+        final gid = accountLevels.forUser(uid)?.gid;
         return gid == null ? const SizedBox.shrink() : LevelBadge(gid: gid);
       },
     );

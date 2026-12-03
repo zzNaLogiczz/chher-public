@@ -3,8 +3,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _TapTestBinding extends AutomatedTestWidgetsFlutterBinding
+    with ImmediateTapBinding {}
+
 void main() {
-  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = _TapTestBinding();
   TouchSampling? sampling;
   late bool previousEnabled;
   late Duration previousOffset;
@@ -146,4 +149,79 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  for (final gesture in ['tap', 'disabled', 'drag', 'hold', 'two touches']) {
+    testWidgets(
+      '$gesture uses the expected touch delivery path',
+      (tester) async {
+        final delivered = <int>[];
+        await tester.pumpWidget(
+          Center(
+            child: ImmediateTapTarget(
+              enabled: gesture != 'disabled',
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerUp: (event) => delivered.add(event.pointer),
+                child: const SizedBox.square(dimension: 200),
+              ),
+            ),
+          ),
+        );
+        tester.view.display.refreshRate = 60;
+        await tester.pumpAndSettle();
+        // The framework resampler survives between test cases. Drop any clock
+        // state that belongs to the previous test's FakeAsync zone.
+        binding.handlePointerEvent(
+          const PointerAddedEvent(kind: PointerDeviceKind.mouse),
+        );
+        sampling = TouchSampling(frames: 2);
+        final point = tester.getCenter(find.byType(ImmediateTapTarget));
+        Duration now() =>
+            Duration(microseconds: binding.clock.now().microsecondsSinceEpoch);
+        void down(int pointer, Offset position) => binding.handlePointerEvent(
+          PointerDownEvent(
+            pointer: pointer,
+            device: pointer,
+            timeStamp: now(),
+            position: position,
+          ),
+        );
+        void up(int pointer, Offset position) => binding.handlePointerEvent(
+          PointerUpEvent(
+            pointer: pointer,
+            device: pointer,
+            timeStamp: now(),
+            position: position,
+          ),
+        );
+        down(1, point);
+        final end = gesture == 'drag' ? point + const Offset(0, 36) : point;
+        if (gesture == 'drag') {
+          await tester.pump(const Duration(milliseconds: 20));
+          binding.handlePointerEvent(
+            PointerMoveEvent(
+              pointer: 1,
+              device: 1,
+              timeStamp: now(),
+              position: end,
+              delta: end - point,
+            ),
+          );
+        }
+        if (gesture == 'hold') await tester.pump(kLongPressTimeout);
+        final second = point + const Offset(20, 0);
+        if (gesture == 'two touches') down(2, second);
+        up(1, end);
+        if (gesture == 'two touches') up(2, second);
+        expect(delivered, gesture == 'tap' ? [1] : isEmpty);
+        expect(binding.resamplingEnabled, isTrue);
+        expect(binding.samplingOffset, const Duration(microseconds: -33333));
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(microseconds: 8333));
+        }
+        expect(delivered, gesture == 'two touches' ? [1, 2] : [1]);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
 }

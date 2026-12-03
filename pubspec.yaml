@@ -18,7 +18,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.20+10020
+version: 1.0.21+10021
 
 environment:
   sdk: ^3.12.2
@@ -53,6 +53,10 @@ dependencies:
   # 升级 AGP 时去掉这一行。
   url_launcher_android: 6.3.25
   record: 7.2.0
+  camera: 0.11.2+1
+  # 这两个平台包锁在兼容项目 AGP 8.7.3 的版本。
+  camera_android_camerax: 0.6.17+1
+  flutter_plugin_android_lifecycle: 2.0.29
   crypto: 3.0.7
 
 dev_dependencies:
@@ -85,6 +89,14 @@ flutter:
   assets:
     - assets/brand/chhers-logo.png
     - assets/support/
+    - assets/fonts/ChhersKai-OFL.txt
+    - third_party/jpegli/LICENSE
+    - third_party/highway/LICENSE
+    - third_party/libjpeg-turbo/LICENSE.md
+    - third_party/libjpeg-turbo/README.ijg
+    - third_party/giflib/LICENSE
+    - third_party/camera-android/LICENSE
+    - third_party/camera-android/checker-qual-LICENSE.txt
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
@@ -92,22 +104,7 @@ flutter:
   # For details regarding adding assets from package dependencies, see
   # https://flutter.dev/to/asset-from-package
 
-  # To add custom fonts to your application, add a fonts section here,
-  # in this "flutter" section. Each entry in this list should have a
-  # "family" key with the font family name, and a "fonts" key with a
-  # list giving the asset and other descriptors for the font. For
-  # example:
-  # fonts:
-  #   - family: Schyler
-  #     fonts:
-  #       - asset: fonts/Schyler-Regular.ttf
-  #       - asset: fonts/Schyler-Italic.ttf
-  #         style: italic
-  #   - family: Trajan Pro
-  #     fonts:
-  #       - asset: fonts/TrajanPro.ttf
-  #       - asset: fonts/TrajanPro_Bold.ttf
-  #         weight: 700
-  #
-  # For details regarding fonts from package dependencies,
-  # see https://flutter.dev/to/font-from-package
+  fonts:
+    - family: ChhersKai
+      fonts:
+        - asset: assets/fonts/ChhersKai-Regular.ttf

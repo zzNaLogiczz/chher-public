@@ -57,10 +57,10 @@ class _PmRepository extends MessageRepository {
   String? sent;
 
   @override
-  Future<List<PmMessage>> conversation(
+  Future<PmHistoryPage> conversation(
     String viewUrl, {
     bool refresh = false,
-  }) async => [
+  }) async => PmHistoryPage([
     if (sent != null)
       PmMessage(
         author: '您',
@@ -70,7 +70,7 @@ class _PmRepository extends MessageRepository {
         pmid: 'new',
         nodes: [InlineSmiley(_catalog.byCode[':)']!.url)],
       ),
-  ];
+  ]);
 
   @override
   Future<PostResult> reply({

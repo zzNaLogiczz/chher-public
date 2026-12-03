@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../design/chat_tokens.dart';
@@ -29,6 +30,12 @@ class ComposerPanel extends StatefulWidget {
   final Widget? voiceStatus;
   final DictationController? dictation;
   final bool inputDocked;
+  final Widget? editorDock;
+  final ValueListenable<double?>? outgoingDockHeight;
+  final Widget Function(Widget)? wrapHeader;
+  final bool forceFullHeight;
+  final bool keepExpandedForKeyboard;
+  final bool draggingObject;
 
   const ComposerPanel({
     super.key,
@@ -44,6 +51,12 @@ class ComposerPanel extends StatefulWidget {
     this.voiceStatus,
     this.dictation,
     this.inputDocked = false,
+    this.editorDock,
+    this.outgoingDockHeight,
+    this.wrapHeader,
+    this.forceFullHeight = false,
+    this.keepExpandedForKeyboard = false,
+    this.draggingObject = false,
   });
 
   const ComposerPanel.docked({
@@ -59,7 +72,13 @@ class ComposerPanel extends StatefulWidget {
        onClose = null,
        attachments = null,
        status = null,
-       voiceStatus = null;
+       voiceStatus = null,
+       editorDock = null,
+       outgoingDockHeight = null,
+       wrapHeader = null,
+       forceFullHeight = false,
+       keepExpandedForKeyboard = false,
+       draggingObject = false;
 
   @override
   State<ComposerPanel> createState() => _ComposerPanelState();
@@ -71,20 +90,24 @@ class _ComposerPanelState extends State<ComposerPanel>
   late final _offset = AnimationController.unbounded(vsync: this);
   bool _fullLayout = false;
   bool _expanded = false;
+  bool _expandedForKeyboard = false;
   bool _dragging = false;
   bool _draggedPastDock = false;
   double _available = 0;
   double _motionGap = 0;
   double _dragDistance = 0;
   double _dockHeight = 0;
+  Text? _titleText;
 
   bool get _reduced => MediaQuery.disableAnimationsOf(context);
+  bool get _isExpanded => _expanded || _expandedForKeyboard;
+  bool get _targetExpanded => _isExpanded || widget.forceFullHeight;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (widget.title != null && _reduced && _offset.isAnimating) {
-      _fullLayout = _expanded;
+      _fullLayout = _targetExpanded;
       _draggedPastDock = false;
       _offset.value = 0;
     }
@@ -93,11 +116,39 @@ class _ComposerPanelState extends State<ComposerPanel>
   @override
   void didUpdateWidget(covariant ComposerPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final wasExpanded = _isExpanded || oldWidget.forceFullHeight;
+    if (widget.keepExpandedForKeyboard != oldWidget.keepExpandedForKeyboard) {
+      _expandedForKeyboard = widget.keepExpandedForKeyboard;
+    }
     if (widget.onClose == null && _dragging) {
       _dragging = false;
       _draggedPastDock = false;
-      _fullLayout = _expanded;
+      _fullLayout = _targetExpanded;
       _offset.value = 0;
+    }
+    if (wasExpanded == _targetExpanded &&
+        widget.forceFullHeight == oldWidget.forceFullHeight) {
+      return;
+    }
+    _dragging = false;
+    _draggedPastDock = false;
+    if (widget.draggingObject || _reduced) {
+      _offset.stop();
+      _fullLayout = _targetExpanded;
+      _offset.value = 0;
+    } else if (wasExpanded != _targetExpanded) {
+      if (!_targetExpanded) {
+        // Measure the writing layout after the formatting dock or IME inset
+        // has been removed and the footer has reclaimed its safe area.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _targetExpanded || _dragging) return;
+          _prepareMotion();
+          _settle(expand: false, automatic: true);
+        });
+        return;
+      }
+      _prepareMotion();
+      _settle(expand: true, automatic: true);
     }
   }
 
@@ -108,7 +159,10 @@ class _ComposerPanelState extends State<ComposerPanel>
   }
 
   void _prepareMotion() {
-    final naturalHeight = _content.currentContext!.size!.height;
+    final content = _content.currentContext?.findRenderObject();
+    final naturalHeight = content is RenderBox && content.hasSize
+        ? content.size.height
+        : _available;
     _motionGap = math.max(0.0, _available - naturalHeight);
     if (!_fullLayout) {
       _offset.value = _motionGap;
@@ -116,8 +170,15 @@ class _ComposerPanelState extends State<ComposerPanel>
     }
   }
 
-  void _settle({required bool expand, double? velocity}) {
-    _expanded = expand;
+  void _settle({
+    required bool expand,
+    double? velocity,
+    bool automatic = false,
+  }) {
+    if (!automatic) {
+      _expanded = expand;
+      _expandedForKeyboard = false;
+    }
     AppMotion.settle(
       _offset,
       target: expand ? 0 : _motionGap,
@@ -127,7 +188,7 @@ class _ComposerPanelState extends State<ComposerPanel>
     ).whenComplete(() {
       if (!mounted) return;
       _draggedPastDock = false;
-      if (_expanded) return;
+      if (_targetExpanded) return;
       setState(() => _fullLayout = false);
       _offset.value = 0;
     });
@@ -135,7 +196,7 @@ class _ComposerPanelState extends State<ComposerPanel>
 
   void _toggle() {
     _prepareMotion();
-    _settle(expand: !_expanded);
+    _settle(expand: !_isExpanded);
   }
 
   void _startDrag() {
@@ -150,7 +211,7 @@ class _ComposerPanelState extends State<ComposerPanel>
     if (!_dragging || widget.onClose == null) return;
     final delta = details.primaryDelta!;
     _dragDistance += delta;
-    final limit = _motionGap + (_expanded ? 0 : _dockHeight);
+    final limit = _motionGap + (_isExpanded ? 0 : _dockHeight);
     final next = (_offset.value + delta).clamp(0.0, limit);
     if (next > _motionGap) _draggedPastDock = true;
     _offset.value = next;
@@ -161,14 +222,14 @@ class _ComposerPanelState extends State<ComposerPanel>
     _dragging = false;
     final velocity = details.primaryVelocity ?? 0;
     final pastDock = _offset.value - _motionGap;
-    if (!_expanded &&
+    if (!_isExpanded &&
         pastDock > 0 &&
         (velocity > AppSheetTokens.dismissVelocity ||
             pastDock > _dockHeight * AppSheetTokens.dismissFraction)) {
       widget.onClose?.call();
       return;
     }
-    final expand = _expanded
+    final expand = _isExpanded
         ? _dragDistance <= 0 && velocity <= 0
         : _offset.value < _motionGap && (_dragDistance < 0 || velocity < 0);
     _settle(expand: expand, velocity: velocity);
@@ -177,7 +238,7 @@ class _ComposerPanelState extends State<ComposerPanel>
   void _cancelDrag() {
     if (!_dragging) return;
     _dragging = false;
-    _settle(expand: _expanded);
+    _settle(expand: _isExpanded, automatic: true);
   }
 
   @override
@@ -187,9 +248,8 @@ class _ComposerPanelState extends State<ComposerPanel>
       top: Radius.circular(ComposerTokens.panelRadius),
     );
     if (widget.title == null) return _docked(t, radius);
-    final canMove = widget.onClose != null;
-    final body = Column(
-      key: _content,
+    final canMove = widget.onClose != null && !widget.forceFullHeight;
+    final header = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -226,9 +286,58 @@ class _ComposerPanelState extends State<ComposerPanel>
         _heading(t),
         if (widget.contextLine case final line? when line.isNotEmpty)
           _contextLine(t, line),
+      ],
+    );
+    final body = Column(
+      key: _content,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        widget.wrapHeader?.call(header) ?? header,
         Flexible(child: widget.editor),
       ],
     );
+    // Reuse the painted body and footer contents as IME constraints change.
+    final panelBody = ClipRect(
+      clipper: widget.dictation == null ? null : const _RimPanelClipper(),
+      child: AnimatedBuilder(
+        animation: _offset,
+        builder: (context, child) => Transform.translate(
+          offset: Offset(0, _offset.value.clamp(0, _motionGap)),
+          child: child,
+        ),
+        child: _withRim(
+          AppClip.borderRadius(
+            borderRadius: radius,
+            child: ColoredBox(
+              color: t.surface,
+              child: Align(
+                alignment: Alignment.topCenter,
+                heightFactor: 1,
+                child: body,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final details =
+        widget.attachments != null ||
+            widget.status != null ||
+            widget.voiceStatus != null
+        ? SingleChildScrollView(
+            primary: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ?widget.attachments,
+                ?widget.status,
+                ?widget.voiceStatus,
+              ],
+            ),
+          )
+        : null;
 
     return Material(
       type: MaterialType.transparency,
@@ -253,35 +362,13 @@ class _ComposerPanelState extends State<ComposerPanel>
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     _available = constraints.maxHeight;
-                    return ClipRect(
-                      clipper: widget.dictation == null
-                          ? null
-                          : const _RimPanelClipper(),
-                      child: AnimatedBuilder(
-                        animation: _offset,
-                        builder: (context, child) => Transform.translate(
-                          offset: Offset(0, _offset.value.clamp(0, _motionGap)),
-                          child: child,
-                        ),
-                        child: _withRim(
-                          AppClip.borderRadius(
-                            borderRadius: radius,
-                            child: ColoredBox(
-                              color: t.surface,
-                              child: Align(
-                                alignment: Alignment.topCenter,
-                                heightFactor: 1,
-                                child: body,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
+                    return panelBody;
                   },
                 ),
               ),
-              _footer(t, constraints.maxHeight),
+              _footer(t, constraints.maxHeight, details),
+              if (widget.editorDock case final dock?)
+                ColoredBox(color: t.surface, child: dock),
             ],
           ),
         ),
@@ -337,10 +424,38 @@ class _ComposerPanelState extends State<ComposerPanel>
     );
   }
 
-  Widget _footer(AppTokens t, double panelLimit) {
-    final media = MediaQuery.of(context);
-    final safeBottom = !widget.inputDocked && media.viewInsets.bottom == 0
-        ? media.padding.bottom
+  Widget _footer(AppTokens t, double panelLimit, Widget? details) {
+    final outgoing = widget.outgoingDockHeight;
+    if (outgoing == null) {
+      return _buildFooter(
+        context,
+        t,
+        panelLimit,
+        details,
+        docked: widget.inputDocked,
+      );
+    }
+    return ValueListenableBuilder<double?>(
+      valueListenable: outgoing,
+      builder: (context, height, _) => _buildFooter(
+        context,
+        t,
+        panelLimit,
+        details,
+        docked: widget.inputDocked || height != null,
+      ),
+    );
+  }
+
+  Widget _buildFooter(
+    BuildContext context,
+    AppTokens t,
+    double panelLimit,
+    Widget? details, {
+    required bool docked,
+  }) {
+    final safeBottom = !docked && MediaQuery.viewInsetsOf(context).bottom == 0
+        ? MediaQuery.paddingOf(context).bottom
         : 0.0;
     // Keep long notices and accessibility text from pushing the editor or send
     // off screen, even when a keyboard takes up most of the available height.
@@ -356,23 +471,10 @@ class _ComposerPanelState extends State<ComposerPanel>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.attachments != null ||
-                widget.status != null ||
-                widget.voiceStatus != null)
+            if (details != null)
               ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: detailsLimit),
-                child: SingleChildScrollView(
-                  primary: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ?widget.attachments,
-                      ?widget.status,
-                      ?widget.voiceStatus,
-                    ],
-                  ),
-                ),
+                child: details,
               ),
             widget.toolbar,
           ],
@@ -392,14 +494,7 @@ class _ComposerPanelState extends State<ComposerPanel>
           Icon(AppIcons.reply, size: ComposerTokens.replyIcon, color: t.text3),
           const SizedBox(width: ComposerTokens.headerGap),
         ],
-        Expanded(
-          child: Text(
-            widget.title!,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: ComposerTokens.title.copyWith(color: t.text),
-          ),
-        ),
+        Expanded(child: _headingTitle(t)),
         PressHighlight(
           onTap: widget.onClose,
           borderRadius: BorderRadius.circular(ComposerTokens.cancelRadius),
@@ -427,6 +522,21 @@ class _ComposerPanelState extends State<ComposerPanel>
       ],
     ),
   );
+
+  Text _headingTitle(AppTokens t) {
+    final cached = _titleText;
+    if (cached != null &&
+        cached.data == widget.title &&
+        cached.style?.color == t.text) {
+      return cached;
+    }
+    return _titleText = Text(
+      widget.title!,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: ComposerTokens.title.copyWith(color: t.text),
+    );
+  }
 
   Widget _contextLine(AppTokens t, String line) {
     final text = Text(

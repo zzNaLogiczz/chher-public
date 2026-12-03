@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../design/display_text.dart';
 import '../core/display_time.dart';
@@ -257,6 +258,7 @@ class _MessagesBodyState extends State<MessagesBody> {
                   ? chhSession.badges.messages
                   : 0,
               groupByDate: false,
+              retainOnRefresh: true,
               empty: _pm == 0 ? '还没有私人消息' : '暂时没有公共消息',
               identity: (c) => c.id,
               date: (c) => c.timeRaw,
@@ -267,6 +269,8 @@ class _MessagesBodyState extends State<MessagesBody> {
                 page: page,
                 refresh: refresh,
               ),
+              next: (previous) =>
+                  _repository.conversationsNext(previous, filter: pmFilter),
               onLoading: (page) {
                 final readRevision = _pmReadRevision;
                 return (result) {
@@ -691,6 +695,7 @@ class _MessageFeed<T> extends StatefulWidget {
     this.buildScroll,
     this.compactMisty = false,
     this.groupByDate = true,
+    this.retainOnRefresh = false,
     this.updateCount = 0,
     this.onLoading,
   });
@@ -710,6 +715,7 @@ class _MessageFeed<T> extends StatefulWidget {
   final TabScrollBuilder? buildScroll;
   final Object revision;
   final bool groupByDate;
+  final bool retainOnRefresh;
   final bool compactMisty;
   final int updateCount;
   @override
@@ -726,7 +732,7 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
   final _items = <T>[];
   ScrollController get _scroll => widget.scroll;
   final _inserted = <String>{};
-  Paged<T>? _last, _pending;
+  Paged<T>? _last, _pending, _latest;
   bool _busy = false, _started = false, _hasNext = false, _failedMore = false;
   bool _refreshQueued = false;
   int? _loadedUpdateCount;
@@ -756,6 +762,7 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
       _refreshQueued = false;
       _busy = false;
       _pending = null;
+      _latest = null;
       if (!widget.groupByDate) {
         _items.clear();
         _last = null;
@@ -809,8 +816,13 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
       _pending = null;
       setState(() => _apply(result, false));
     }
+    _loadMoreIfNearEnd();
+  }
+
+  void _loadMoreIfNearEnd() {
     if (widget.active &&
         _scroll.hasClients &&
+        _scroll.position.hasContentDimensions &&
         _scroll.position.extentAfter < 260 &&
         _hasNext &&
         !_busy &&
@@ -833,6 +845,30 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
               .take(24),
         );
       }
+    }
+    final latest = _latest;
+    final retainCursor =
+        !more &&
+        widget.retainOnRefresh &&
+        result.page.hasNext &&
+        latest != null &&
+        latest.nextUrl == result.nextUrl &&
+        listEquals(
+          latest.items.map(widget.identity).toList(),
+          result.items.map(widget.identity).toList(),
+        );
+    if (!more && widget.retainOnRefresh) {
+      final merged = <String, T>{
+        for (final item in result.items) widget.identity(item): item,
+      };
+      for (final item in _items) {
+        merged.putIfAbsent(widget.identity(item), () => item);
+      }
+      _items
+        ..clear()
+        ..addAll(merged.values);
+      _latest = result;
+    } else if (!more) {
       _items.clear();
     }
     final ids = _items.map(widget.identity).toSet();
@@ -860,12 +896,14 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
             : order[widget.identity(a)]!.compareTo(order[widget.identity(b)]!);
       });
     }
-    _hasNext =
-        result.page.hasNext &&
-        (!more ||
-            (fresh.isNotEmpty &&
-                result.page.current > (previous?.page.current ?? 0)));
-    _last = result;
+    if (!retainCursor) {
+      final advanced = result.page.current > (previous?.page.current ?? 0);
+      final hasOlder = widget.retainOnRefresh
+          ? result.nextUrl == null || result.nextUrl != previous?.nextUrl
+          : fresh.isNotEmpty;
+      _hasNext = result.page.hasNext && (!more || (advanced && hasOlder));
+      _last = result;
+    }
   }
 
   Future<void> _fetch({
@@ -877,6 +915,7 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
     if (_busy) return;
     if (more && !_hasNext) return;
     if (!more) _refreshQueued = false;
+    final initial = !_started;
     final generation = _generation;
     setState(() {
       _busy = true;
@@ -922,6 +961,7 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
                 e.kind == PageMessageKind.permissionDenied)) {
           _items.clear();
           _last = null;
+          _latest = null;
           _hasNext = false;
           _pending = null;
         }
@@ -932,6 +972,11 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
           _busy = false;
           _started = true;
         });
+        if (widget.retainOnRefresh && (initial || more)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && generation == _generation) _loadMoreIfNearEnd();
+          });
+        }
         await _refreshWhenVisible();
       }
     }

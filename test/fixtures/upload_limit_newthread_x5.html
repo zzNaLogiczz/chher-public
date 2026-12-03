@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- Extracted from the X5 newthread sample. User and session data are placeholders. -->
+<html lang="zh">
+<body>
+<div id="um"><strong class="vwmy"><a href="space-uid-42.html">样例账号</a></strong></div>
+<form id="postform" action="forum.php?mod=post&amp;action=newthread&amp;fid=7&amp;topicsubmit=yes">
+  <input type="hidden" name="formhash" value="fixture-post-token">
+  <textarea name="message"></textarea>
+</form>
+<div id="imgattachbtnhidden">
+  <form name="imgattachform" id="imgattachform" method="post">
+    <input type="hidden" name="uid" value="42">
+    <input type="hidden" name="hash" value="fixture-upload-token">
+    <input type="file" name="Filedata">
+  </form>
+</div>
+<script>
+var discuz_uid = '42', attachurl = 'data/attachment/';
+var allowpostimg = parseInt('1');
+var imgexts = 'jpg, jpeg, gif, png';
+</script>
+<script>
+var imgUpload = new SWFUpload({
+file_size_limit : "1536",
+file_types : "*.jpg;*.jpeg;*.gif;*.png",
+custom_settings: { uploadSource: 'forum', uploadType: 'image' },
+debug: false
+});
+</script>
+</body>
+</html>

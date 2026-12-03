@@ -1,8 +1,14 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart'
     show RenderSliver, ScrollCacheExtent, SliverConstraints;
 import 'package:flutter/widgets.dart';
+
+typedef ReadingViewportLayout = ({
+  int? rowCount,
+  ScrollCacheExtent? cacheExtent,
+});
 
 class AnchoredReadingScrollController extends ScrollController {
   AnchoredReadingScrollController({super.onAttach});
@@ -63,7 +69,7 @@ class AnchoredReadingList extends StatelessWidget {
   final int centerIndex;
   final int itemCount;
   final bool unknownItemCount;
-  final int? initialItemLimit;
+  final ValueListenable<ReadingViewportLayout>? initialLayout;
   final NullableIndexedWidgetBuilder itemBuilder;
   final ChildIndexGetter findChildIndexCallback;
   final ScrollCacheExtent? scrollCacheExtent;
@@ -77,20 +83,58 @@ class AnchoredReadingList extends StatelessWidget {
     required this.findChildIndexCallback,
     this.scrollCacheExtent,
     this.unknownItemCount = false,
-    this.initialItemLimit,
+    this.initialLayout,
   });
 
   @override
-  Widget build(BuildContext context) => CustomScrollView(
+  Widget build(BuildContext context) {
+    final layout =
+        initialLayout ??
+        AlwaysStoppedAnimation<ReadingViewportLayout>((
+          rowCount: unknownItemCount ? null : itemCount,
+          cacheExtent: scrollCacheExtent,
+        ));
+    // Only layout changes during the handoff. Retain the visible row widgets
+    // as the delegate grows, with a fresh cache on any ordinary reader update.
+    final rows = initialLayout == null ? null : <int, Widget>{};
+    Widget? buildRow(BuildContext context, int index) {
+      final cache = rows!;
+      final row = cache[index] ?? itemBuilder(context, index);
+      if (row != null) cache[index] = row;
+      return row;
+    }
+
+    return ValueListenableBuilder(
+      valueListenable: layout,
+      builder: (context, layout, _) {
+        if (rows != null && layout.cacheExtent == null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => rows.clear());
+        }
+        return _viewport(
+          rowCount: layout.rowCount,
+          cacheExtent: layout.cacheExtent,
+          buildRow: rows != null && layout.cacheExtent != null
+              ? buildRow
+              : (context, index) => rows?[index] ?? itemBuilder(context, index),
+        );
+      },
+    );
+  }
+
+  Widget _viewport({
+    required int? rowCount,
+    required ScrollCacheExtent? cacheExtent,
+    required NullableIndexedWidgetBuilder buildRow,
+  }) => CustomScrollView(
     controller: controller,
-    scrollCacheExtent: scrollCacheExtent,
+    scrollCacheExtent: cacheExtent,
     center: controller._center,
     physics: const AlwaysScrollableScrollPhysics(),
     slivers: [
       if (centerIndex > 0)
         SliverList(
           delegate: SliverChildBuilderDelegate(
-            (context, index) => itemBuilder(context, centerIndex - index - 1),
+            (context, index) => buildRow(context, centerIndex - index - 1),
             childCount: centerIndex,
             findChildIndexCallback: (key) {
               final index = findChildIndexCallback(key);
@@ -103,10 +147,8 @@ class AnchoredReadingList extends StatelessWidget {
       _ReadingSliver(
         key: controller._center,
         delegate: SliverChildBuilderDelegate(
-          (context, index) => itemBuilder(context, centerIndex + index),
-          childCount:
-              initialItemLimit ??
-              (unknownItemCount ? null : itemCount - centerIndex),
+          (context, index) => buildRow(context, centerIndex + index),
+          childCount: rowCount == null ? null : rowCount - centerIndex,
           findChildIndexCallback: (key) {
             final index = findChildIndexCallback(key);
             return index == null || index < centerIndex

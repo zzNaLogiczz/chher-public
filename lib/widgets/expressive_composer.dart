@@ -6,6 +6,12 @@ import '../data/smiley_store.dart';
 import '../design/composer_tokens.dart';
 import '../design/motion.dart';
 import '../design/sheet_tokens.dart';
+import '../editor/editor_camera_page.dart' show EditorGifEncoder;
+import '../editor/editor_camera_source.dart';
+import '../editor/editor_document.dart';
+import '../editor/editor_draft.dart';
+import '../editor/formatting_tutorial.dart';
+import '../editor/rich_editor_host.dart';
 import '../ui/sheet_scaffold.dart';
 
 import 'package:flutter/material.dart';
@@ -48,6 +54,28 @@ Future<PostResult?> showExpressiveComposerRoute(
 
 enum _ComposePhase { idle, sending, success, failure }
 
+enum _FormattingIme { inactive, restoring, shown }
+
+class RichComposerReply {
+  const RichComposerReply({
+    required this.draft,
+    required this.onChanged,
+    required this.onSubmit,
+    required this.onSent,
+    this.createCamera,
+    this.encodeCameraGif,
+    this.tutorial,
+  });
+
+  final EditorDraft draft;
+  final ValueChanged<EditorDocument> onChanged;
+  final Future<PostResult> Function(String, List<String>) onSubmit;
+  final Future<void> Function() onSent;
+  final EditorCameraSource Function()? createCamera;
+  final EditorGifEncoder? encodeCameraGif;
+  final FormattingTutorial? tutorial;
+}
+
 class ExpressiveComposer extends StatefulWidget {
   final String title;
   final String hintText;
@@ -58,18 +86,19 @@ class ExpressiveComposer extends StatefulWidget {
   final bool emojiAvailable;
   final SmileyStore? smilies;
   final String unknownActionLabel;
-  final Future<PostResult> Function(String) onSubmit;
+  final Future<PostResult> Function(String)? onSubmit;
   final ValueChanged<String>? onDraftChanged;
   final Future<void> Function()? onLogin;
 
   /// 可上传图片时提供;为 null 时不显示图片栏
   final AttachmentController? attachments;
+  final RichComposerReply? richReply;
 
   const ExpressiveComposer({
     super.key,
     required this.title,
     required this.hintText,
-    required this.onSubmit,
+    this.onSubmit,
     this.initialText = '',
     this.expandableQuote = false,
     this.contextLine,
@@ -80,19 +109,82 @@ class ExpressiveComposer extends StatefulWidget {
     this.onDraftChanged,
     this.onLogin,
     this.attachments,
-  });
+    this.richReply,
+  }) : assert((onSubmit == null) != (richReply == null));
 
   @override
   State<ExpressiveComposer> createState() => _ExpressiveComposerState();
 }
 
 class _ExpressiveComposerState extends State<ExpressiveComposer>
-    with SingleTickerProviderStateMixin {
-  final _focus = FocusNode();
+    with SingleTickerProviderStateMixin, RichEditorHost<ExpressiveComposer> {
+  late final _plainFocus = FocusNode();
   final _hasText = ValueNotifier<bool>(false);
   late final _input = SmileyEditingController(text: widget.initialText);
-  ComposerEmojiInput? _emoji;
-  late final ComposerDictationBinding _dictation;
+  ComposerEmojiInput? _plainEmoji;
+  late final ComposerDictationBinding _plainDictation;
+  RichComposerReply? get _rich => widget.richReply;
+  bool get _isRich => _rich != null;
+  FocusNode get _focus => _isRich ? richFocus : _plainFocus;
+  ComposerEmojiInput? get _emoji => _isRich ? richEmoji : _plainEmoji;
+  ComposerDictationBinding get _dictation =>
+      _isRich ? richDictation : _plainDictation;
+
+  @override
+  AttachmentController get richAttachments => _rich!.draft.images;
+  @override
+  bool get richReadOnly => _busy;
+  @override
+  bool get compactRichEditor => true;
+  // Insets can keep rising after the outgoing dock has been released.
+  @override
+  bool get richUsingRestoredFormattingIme =>
+      _formattingIme != _FormattingIme.inactive;
+  @override
+  bool get richImagesEnabled => richAttachments.limit > 0;
+  @override
+  EditorCameraSource Function()? get richCreateCamera => _rich?.createCamera;
+  @override
+  EditorGifEncoder? get richEncodeCameraGif => _rich?.encodeCameraGif;
+  @override
+  UploadContext? get richUploadContext => richAttachments.uploadContext;
+  @override
+  SmileyStore get richSmilies => widget.smilies ?? super.richSmilies;
+  @override
+  FormattingTutorial get richTutorial => _rich?.tutorial ?? super.richTutorial;
+  @override
+  void onRichDocumentChanged(EditorDocument document) =>
+      _rich!.onChanged(document);
+  @override
+  void onRichFocusChanged() {
+    _syncCurrentNativeBack();
+    if (richFormatting ||
+        _formattingIme == _FormattingIme.inactive ||
+        richFocus.hasFocus) {
+      return;
+    }
+    // Retargeting the caret can switch focus between editor paragraphs.
+    scheduleMicrotask(() {
+      if (mounted &&
+          _formattingIme != _FormattingIme.inactive &&
+          richFocus.parent != null &&
+          !richFocus.hasFocus) {
+        setState(() {
+          _formattingIme = _keyboardVisible
+              ? _FormattingIme.shown
+              : _FormattingIme.inactive;
+        });
+      }
+    });
+  }
+
+  @override
+  void onRichFormattingClosed({required bool restoreKeyboard}) {
+    _formattingIme = restoreKeyboard
+        ? _FormattingIme.restoring
+        : _FormattingIme.inactive;
+  }
+
   late String _lastText = widget.initialText;
   _ComposePhase _phase = _ComposePhase.idle;
   PostResult? _failure;
@@ -102,7 +194,9 @@ class _ExpressiveComposerState extends State<ExpressiveComposer>
   static _ExpressiveComposerState? _nativeBackOwner;
   bool get _android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-  bool _keyboardVisible = false;
+  double _keyboardInset = 0;
+  bool get _keyboardVisible => _keyboardInset > 0;
+  _FormattingIme _formattingIme = _FormattingIme.inactive;
 
   /// 成功后对勾的停留:用动画计时而不是裸定时器,停留期间按帧推进
   late final AnimationController _successHold;
@@ -113,6 +207,7 @@ class _ExpressiveComposerState extends State<ExpressiveComposer>
 
   /// 有字或有已上传的图都可以发;图片还在处理或有失败未处理时先不发
   bool get _canSend {
+    if (_isRich) return !richPicking && !richDragging && richHasContent;
     final images = widget.attachments;
     if (images != null && (images.busy || images.hasFailed)) return false;
     return _hasText.value || (images?.aids.isNotEmpty ?? false);
@@ -123,15 +218,25 @@ class _ExpressiveComposerState extends State<ExpressiveComposer>
     super.initState();
     // 在 initState 创建:若留到 dispose 才惰性创建,会在已失效的元素上找 TickerMode
     _successHold = AnimationController(vsync: this);
+    if (_rich case final reply?) {
+      initializeRichEditor(reply.draft.document);
+      unawaited(richTutorial.load());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.isCurrentOf(context) != false) {
+          richRestoreKeyboard();
+        }
+      });
+      return;
+    }
     _hasText.value = _input.text.trim().isNotEmpty;
     _input.addListener(_textChanged);
-    _dictation = ComposerDictationBinding(
+    _plainDictation = ComposerDictationBinding(
       editor: _input,
       onChanged: () => setState(() {}),
     );
     _focus.addListener(_syncCurrentNativeBack);
     if (widget.emojiAvailable) {
-      _emoji = ComposerEmojiInput(
+      _plainEmoji = ComposerEmojiInput(
         input: _input,
         focus: _focus,
         store: widget.smilies ?? smileyStore,
@@ -142,11 +247,21 @@ class _ExpressiveComposerState extends State<ExpressiveComposer>
 
   void _emojiChanged() => setState(() {});
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-    _emoji?.updateMedia(context);
+  void _updateKeyboardMedia(BuildContext context) {
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    // If Aa was closed mid-hide, a zero from the previous keyboard can arrive
+    // before the restored keyboard begins to rise.
+    if (_formattingIme == _FormattingIme.restoring && inset > _keyboardInset) {
+      _formattingIme = _FormattingIme.shown;
+    } else if (_formattingIme == _FormattingIme.shown && inset == 0) {
+      _formattingIme = _FormattingIme.inactive;
+    }
+    _keyboardInset = inset;
+    if (_isRich) {
+      richUpdateMedia(context);
+    } else {
+      _emoji?.updateMedia(context);
+    }
   }
 
   void _syncCurrentNativeBack() {
@@ -199,12 +314,13 @@ class _ExpressiveComposerState extends State<ExpressiveComposer>
   }
 
   void _close([PostResult? result]) {
-    if (_busy || ModalRoute.of(context)?.isCurrent != true) return;
+    if (_busy || richDragging || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     Navigator.of(context).pop(result);
   }
 
   Future<void> _send() async {
-    final text = _input.text.trim();
     if (_busy || _dictation.active || _uncertain || !_canSend) return;
     _dictation.controller.dismissReview();
     setState(() {
@@ -212,14 +328,19 @@ class _ExpressiveComposerState extends State<ExpressiveComposer>
       _failure = null;
     });
     try {
-      var result = await widget.onSubmit(text);
+      var result = await _submitBody();
       if (!mounted) return;
       // 站点要求人机验证:转到站点页面完成,结果照常处理
       result = await completeOnWeb(context, result);
       if (!mounted) return;
       if (result.isSuccess) {
         // This state is entered only after a confirmed response from onSubmit.
-        widget.onDraftChanged?.call('');
+        if (_rich case final reply?) {
+          await reply.onSent();
+          if (!mounted) return;
+        } else {
+          widget.onDraftChanged?.call('');
+        }
         HapticFeedback.lightImpact();
         setState(() => _phase = _ComposePhase.success);
         // 对勾停留片刻再收起,让"已发送"被看见(规格 §6.3)
@@ -249,6 +370,17 @@ class _ExpressiveComposerState extends State<ExpressiveComposer>
     }
   }
 
+  Future<PostResult> _submitBody() async {
+    final reply = _rich;
+    if (reply == null) return widget.onSubmit!(_input.text.trim());
+    if (richEditingCaption) FocusManager.instance.primaryFocus?.unfocus();
+    return reply.draft.imageSubmission.submit(
+      richDocument,
+      active: () => mounted,
+      send: reply.onSubmit,
+    );
+  }
+
   String _failureMessage(PostResult result) => switch (result.kind) {
     PostResultKind.loginRequired => '请先登录，内容已保留',
     PostResultKind.permissionDenied => '没有发布权限，内容已保留',
@@ -259,42 +391,108 @@ class _ExpressiveComposerState extends State<ExpressiveComposer>
   @override
   void dispose() {
     _syncNativeBack(false);
-    _focus.removeListener(_syncCurrentNativeBack);
     _successHold.dispose();
-    _emoji?.dispose();
-    _dictation.dispose();
-    _input.dispose();
-    _focus.dispose();
+    if (_isRich) {
+      disposeRichEditor();
+    } else {
+      _focus.removeListener(_syncCurrentNativeBack);
+      _emoji?.dispose();
+      _dictation.dispose();
+      _input.dispose();
+      _focus.dispose();
+    }
     _hasText.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    _syncCurrentNativeBack();
-    final t = AppTokens.of(context);
     final hasViewport =
         context.findAncestorWidgetOfExactType<SheetViewport>() != null;
+    (bool, bool)? previous;
+    Widget? content;
+    return Builder(
+      builder: (mediaContext) {
+        _updateKeyboardMedia(mediaContext);
+        _syncCurrentNativeBack();
+        final writingImeVisible =
+            _android &&
+            _keyboardVisible &&
+            (_isRich ? richWriting : _focus.hasFocus);
+        final state = (
+          _isRich ? richInputDocked : _emoji?.reservesSpace ?? false,
+          _formattingIme != _FormattingIme.inactive && !richFormatting,
+        );
+        // Pixel-by-pixel inset updates belong to the viewport and dock.
+        // Keep the panel widgets stable while their interaction state is stable.
+        if (!_isRich || state != previous) {
+          previous = state;
+          content = _buildSheet(context);
+        }
+        final sheet = _withBackHandling(content!, writingImeVisible);
+        if (hasViewport) return sheet;
+        return SheetViewport(
+          padding: EdgeInsets.only(
+            top:
+                MediaQuery.viewPaddingOf(mediaContext).top +
+                AppSheetTokens.inset,
+            bottom: MediaQuery.viewInsetsOf(mediaContext).bottom,
+          ),
+          child: sheet,
+        );
+      },
+    );
+  }
+
+  Widget _buildSheet(BuildContext context) {
+    final t = AppTokens.of(context);
     final emoji = _emoji;
+    final rich = _isRich;
     final panel = ComposerPanel(
       title: widget.title,
       showReplyIcon: widget.showReplyIcon,
       contextLine: widget.contextLine,
       onOpenContext: !_busy && widget.expandableQuote ? _openContext : null,
-      onClose: _busy ? null : _close,
-      inputDocked: emoji?.reservesSpace ?? false,
-      editor: ComposerEditor(
-        fieldKey: const ValueKey('composer-canvas'),
-        controller: _input,
-        dictation: _dictation.controller,
-        focusNode: _focus,
-        hintText: widget.hintText,
-        notifyOnUserEntry: true,
-        autofocus: true,
-        readOnly: _busy,
-        onTap: _dictation.active ? null : emoji?.showKeyboard,
-        textCapitalization: TextCapitalization.sentences,
-      ),
+      onClose: _busy || richDragging ? null : _close,
+      inputDocked: rich ? richInputDocked : emoji?.reservesSpace ?? false,
+      forceFullHeight: rich && (richFormatting || richDragging),
+      keepExpandedForKeyboard:
+          _formattingIme != _FormattingIme.inactive && !richFormatting,
+      draggingObject: richDragging,
+      wrapHeader: !rich
+          ? null
+          : (header) => CompositedTransformTarget(
+              link: richDragStatusLink,
+              child: richDragFade(context, header),
+            ),
+      editor: rich
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (richWriting) richDragFade(context, richFormatUndo()),
+                Flexible(
+                  child: Visibility(
+                    visible: !richDragging,
+                    maintainState: true,
+                    maintainAnimation: true,
+                    maintainSize: true,
+                    child: richEditorScroll(context, hintText: widget.hintText),
+                  ),
+                ),
+              ],
+            )
+          : ComposerEditor(
+              fieldKey: const ValueKey('composer-canvas'),
+              controller: _input,
+              dictation: _dictation.controller,
+              focusNode: _focus,
+              hintText: widget.hintText,
+              notifyOnUserEntry: true,
+              autofocus: true,
+              readOnly: _busy,
+              onTap: _dictation.active ? null : emoji?.showKeyboard,
+              textCapitalization: TextCapitalization.sentences,
+            ),
       attachments: widget.attachments == null
           ? null
           : AttachmentBar(
@@ -302,45 +500,69 @@ class _ExpressiveComposerState extends State<ExpressiveComposer>
               enabled: !_busy && !_dictation.active,
               showAdd: false,
             ),
-      status: _footer(t),
-      voiceStatus: _dictation.status(enabled: !_busy),
+      status: rich && richDragging ? null : _footer(t),
+      voiceStatus: rich
+          ? richDragFade(context, _dictation.status(enabled: richVoiceEnabled))
+          : _dictation.status(enabled: !_busy),
       dictation: _dictation.controller,
-      toolbar: _toolStrip(),
+      toolbar: rich
+          ? richDragFade(
+              context,
+              TextFieldTapRegion(
+                child: richToolbar(context, send: _sendButton()),
+              ),
+            )
+          : _toolStrip(),
+      editorDock: rich ? richDock(context) : null,
+      outgoingDockHeight: rich ? richOutgoingDockHeight : null,
     );
-    final sheet = PopScope<PostResult>(
-      canPop: !_busy && emoji?.isOpen != true,
+    return Sheet(
+      dragConfiguration: SheetDragConfiguration.disabled,
+      child: _dictation.scope(
+        enabled: !_busy,
+        rich
+            ? richDragRegion(title: '', content: panel)
+            : emoji == null
+            ? panel
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Flexible(child: panel),
+                  emoji.dock(context, enabled: !_busy && !_dictation.active),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _withBackHandling(Widget sheet, bool writingImeVisible) {
+    final emoji = _emoji;
+    final canDismiss =
+        !_busy && !richDragging && !richFormatting && emoji?.isOpen != true;
+    if (ModalRoute.of(context) case final AppSheetRoute<PostResult> route) {
+      // The scrim is an explicit dismissal, like the Cancel button.
+      route.onBarrierDismiss = canDismiss && writingImeVisible ? _close : null;
+    }
+    return PopScope<PostResult>(
+      canPop: canDismiss && !writingImeVisible,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
           _syncNativeBack(false);
         } else if (!_busy && emoji?.isOpen == true) {
           emoji!.dismiss();
+        } else if (!_busy && richFormatting && !richDragging) {
+          closeRichFormatting(keyboard: false);
+        } else if (canDismiss && writingImeVisible) {
+          if (_formattingIme == _FormattingIme.restoring) {
+            _formattingIme = _FormattingIme.shown;
+          }
+          // Android can forward Back to Flutter as it hides the IME.
+          unawaited(
+            SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
+          );
         }
       },
-      child: Sheet(
-        dragConfiguration: SheetDragConfiguration.disabled,
-        child: _dictation.scope(
-          enabled: !_busy,
-          emoji == null
-              ? panel
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Flexible(child: panel),
-                    emoji.dock(context, enabled: !_busy && !_dictation.active),
-                  ],
-                ),
-        ),
-      ),
-    );
-    if (hasViewport) return sheet;
-    // A Scaffold embedding this editor already consumes the keyboard inset.
-    final media = MediaQuery.of(context);
-    return SheetViewport(
-      padding: EdgeInsets.only(
-        top: media.viewPadding.top + AppSheetTokens.inset,
-        bottom: media.viewInsets.bottom,
-      ),
       child: sheet,
     );
   }

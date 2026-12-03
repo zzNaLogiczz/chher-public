@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:chh_app/attachments/attachment_controller.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
-import 'package:chh_app/models/models.dart';
+import 'package:chh_app/editor/block_editor.dart';
+import 'package:chh_app/editor/editor_document.dart';
+import 'package:chh_app/models/models.dart' hide ImageBlock;
 import 'package:chh_app/pages/new_thread_page.dart';
 import 'package:chh_app/widgets/composer_sheet.dart';
 import 'package:chh_app/ui/app_button.dart';
@@ -10,10 +13,44 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+final _body = find.descendant(
+  of: find.byType(BlockEditor),
+  matching: find.byType(TextField),
+);
+
+class _DraftImages extends AttachmentController {
+  _DraftImages()
+    : super(
+        currentUid: () => '42',
+        loadContext: () => throw StateError('Draft test must stay offline'),
+        upload: (_, _) => throw StateError('Draft test must stay offline'),
+      );
+
+  final _images = <ComposeImage>[];
+
+  @override
+  List<ComposeImage> get items => List.unmodifiable(_images);
+
+  @override
+  List<String> get aids => [for (final item in items) item.aid!];
+
+  @override
+  Future<void> pick() async {
+    _images.addAll([
+      for (final (index, aid) in ['9', '7'].indexed)
+        ComposeImage(index, 'fixture-$aid')
+          ..aid = aid
+          ..state = AttachmentState.done,
+    ]);
+    notifyListeners();
+  }
+}
+
 Future<void> _composer(
   WidgetTester tester,
   Future<PostResult> Function(String) submit, {
   String? draftKey,
+  String? Function()? currentUid,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -25,6 +62,7 @@ Future<void> _composer(
               context,
               onSubmit: submit,
               draftKey: draftKey,
+              currentUid: currentUid ?? () => '42',
             ),
             child: const Text('打开回复'),
           ),
@@ -57,7 +95,7 @@ void main() {
     expect(find.byType(ComposerSheet), findsOneWidget);
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '要保留的回复草稿',
+      '\u200b要保留的回复草稿',
     );
     expect(find.text('暂时无法回复'), findsOneWidget);
   });
@@ -84,22 +122,36 @@ void main() {
     expect(submits, 1);
   });
 
-  testWidgets('closing and reopening the same reply restores its own draft', (
+  testWidgets('reply drafts restore only for the account that wrote them', (
     tester,
   ) async {
+    String? uid = '42';
     await _composer(
       tester,
       (_) async => const PostResult(PostResultKind.success, ''),
       draftKey: 'test-draft-isolation',
+      currentUid: () => uid,
     );
     await tester.enterText(find.byType(TextField), '关掉后继续写');
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
+    for (final other in ['43', null]) {
+      uid = other;
+      await tester.tap(find.text('打开回复'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '\u200b',
+      );
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+    }
+    uid = '42';
     await tester.tap(find.text('打开回复'));
     await tester.pumpAndSettle();
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '关掉后继续写',
+      '\u200b关掉后继续写',
     );
   });
 
@@ -175,10 +227,12 @@ void main() {
     expect(fields[0].style!.fontWeight, FontWeight.w600);
     expect(fields[1].style!.fontSize, 17);
     expect(fields[1].style!.fontWeight, FontWeight.w400);
-    for (final field in fields) {
-      expect(field.decoration!.hintStyle!.fontSize, field.style!.fontSize);
-      expect(field.decoration!.hintStyle!.fontWeight, field.style!.fontWeight);
-    }
+    final titleHint = fields[0].decoration!.hintStyle!;
+    final bodyHint = tester.widget<Text>(find.text('从这里开始分享')).style!;
+    expect(titleHint.fontSize, fields[0].style!.fontSize);
+    expect(titleHint.fontWeight, fields[0].style!.fontWeight);
+    expect(bodyHint.fontSize, fields[1].style!.fontSize);
+    expect(bodyHint.fontWeight, fields[1].style!.fontWeight);
   });
 
   testWidgets('system back and Cancel both preserve the topic draft', (
@@ -194,6 +248,7 @@ void main() {
                 MaterialPageRoute<void>(
                   builder: (_) => NewThreadPage(
                     fid: 99993,
+                    currentUid: () => '42',
                     forumName: '离线测试版块',
                     loadForm: () async =>
                         const PostForm(action: 'unused', formhash: 'fake'),
@@ -218,7 +273,7 @@ void main() {
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(find.text('保留标题'), findsOneWidget);
-    expect(find.text('保留正文'), findsOneWidget);
+    expect(tester.widget<TextField>(_body).controller!.text, '\u200B保留正文');
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.byType(NewThreadPage), findsNothing);
@@ -258,7 +313,7 @@ void main() {
           .widgetList<TextField>(find.byType(TextField))
           .toList();
       expect(fields[0].controller!.text, '保留的标题');
-      expect(fields[1].controller!.text, '保留的正文');
+      expect(fields[1].controller!.text, '\u200B保留的正文');
       // 失败说明在正文和图片栏之后,列表按需构建,先滚过去
       await tester.scrollUntilVisible(
         find.text('暂时无法发表'),
@@ -284,6 +339,110 @@ void main() {
               as ShapeDecoration;
       final shape = failure.shape as RoundedSuperellipseBorder;
       expect(shape.borderRadius.resolve(TextDirection.ltr).topLeft.x, 12);
+    },
+  );
+
+  testWidgets(
+    'topic draft restores paragraph styling, category and image IDs',
+    (tester) async {
+      var creations = 0;
+      late _DraftImages attachments;
+      final submissions = <(String, String, int?)>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => NewThreadPage(
+                      fid: 99995,
+                      currentUid: () => '42',
+                      forumName: '离线版块',
+                      loadForm: () async => const PostForm(
+                        action: 'unused',
+                        formhash: 'fake',
+                        types: [
+                          ThreadType(typeid: 1, name: '装机', active: true),
+                        ],
+                      ),
+                      createAttachments: () {
+                        creations++;
+                        return attachments = _DraftImages();
+                      },
+                      onSubmit: (title, bbcode, type) async {
+                        submissions.add((title, bbcode, type));
+                        return const PostResult(PostResultKind.success, '已发表');
+                      },
+                    ),
+                  ),
+                ),
+                child: const Text('打开发帖页'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> open() async {
+        await tester.tap(find.text('打开发帖页'));
+        await tester.pumpAndSettle();
+      }
+
+      final canvas = find.byType(BlockEditor);
+      BlockEditorController controller() =>
+          tester.widget<BlockEditor>(canvas).controller;
+      List<int> photoIds() => controller().document.blocks
+          .whereType<ImageBlock>()
+          .expand((block) => block.photos)
+          .map((photo) => photo.id)
+          .toList();
+
+      await open();
+      await tester.enterText(find.byType(TextField).first, '硬件记录');
+      await tester.enterText(_body, '## 规格');
+      await tester.pump();
+      controller().setAlignment(ParagraphAlignment.center);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('attachment-add')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('attachment-gallery')));
+      await tester.pumpAndSettle();
+      expect(attachments.aids, ['9', '7']);
+      expect(photoIds(), [0, 1]);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+
+      await open();
+      expect(creations, 1);
+      expect(attachments.aids, ['9', '7']);
+      expect(photoIds(), [0, 1]);
+      final block = controller().document.blocks.first as ParagraphBlock;
+      expect(block.text, '规格');
+      expect(block.type, ParagraphType.smallHeading);
+      expect(block.alignment, ParagraphAlignment.center);
+      await tester.tap(find.text('发表'));
+      await tester.pumpAndSettle();
+      expect(submissions, [
+        (
+          '硬件记录',
+          '[align=center][size=4][b]规格[/b][/size][/align]'
+              '[attachimg]9[/attachimg]\n[attachimg]7[/attachimg]',
+          1,
+        ),
+      ]);
+
+      await open();
+      expect(creations, 2);
+      expect(attachments.aids, isEmpty);
+      expect(
+        (controller().document.blocks.single as ParagraphBlock).text,
+        isEmpty,
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        isEmpty,
+      );
     },
   );
 }

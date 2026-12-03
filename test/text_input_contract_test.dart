@@ -38,10 +38,10 @@ Future<void> _check(WidgetTester tester, Finder field) async {
 class _Messages extends MessageRepository {
   _Messages() : super(ChhClient(fetchers: []));
   @override
-  Future<List<PmMessage>> conversation(
+  Future<PmHistoryPage> conversation(
     String viewUrl, {
     bool refresh = true,
-  }) async => [];
+  }) async => const PmHistoryPage([]);
   @override
   Future<PostResult> reply({
     required String viewUrl,

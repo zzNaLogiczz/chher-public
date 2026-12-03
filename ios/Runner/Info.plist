@@ -33,6 +33,8 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>仅在你使用语音输入时使用麦克风</string>
+	<key>NSCameraUsageDescription</key>
+	<string>在发帖编辑器中拍摄照片和动图时使用相机</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>保存帖子图片到相册时使用</string>
 	<key>UIApplicationSceneManifest</key>

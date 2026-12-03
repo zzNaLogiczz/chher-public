@@ -1,17 +1,22 @@
 /// 当前楼层的操作；在菜单内预检评分权限，服务器最终裁决。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/account_levels.dart';
 import '../data/follow_index.dart';
 import '../data/post_interaction_repository.dart';
 import '../data/user_block_index.dart';
+import '../data/user_group_levels.dart';
 import '../design/loading_tokens.dart';
 import '../design/icons.dart';
 import '../design/motion.dart';
 import '../design/tokens.dart';
 import '../design/typography.dart';
+import '../di.dart' show accountLevels, userGroupLevels;
 import '../models/models.dart';
 import '../models/post_interaction.dart';
 import '../ui/press.dart';
@@ -44,14 +49,33 @@ Future<PostMenuAction?> showPostActionMenu(
   String? Function()? sessionIdentity,
   int Function()? sessionRevision,
   FollowIndex? follows,
+  AccountLevels? levels,
+  UserGroupLevels? groups,
 }) async {
   final index = follows ?? followIndex;
   final epoch = index.epoch;
   final revision = sessionRevision?.call();
+  final identity = sessionIdentity?.call();
   bool isCurrent() =>
-      epoch == index.epoch && revision == sessionRevision?.call();
+      epoch == index.epoch &&
+      revision == sessionRevision?.call() &&
+      identity == sessionIdentity?.call();
   if (!index.accountReady) await index.load();
   if (!context.mounted || !isCurrent()) return null;
+
+  final viewerUid = loggedIn ? identity : null;
+  final accountCache = levels ?? accountLevels;
+  final groupCache = groups ?? userGroupLevels;
+  final gid = viewerUid == null ? null : accountCache.forUser(viewerUid)?.gid;
+  final permissions = gid == null ? null : groupCache.fresh(gid);
+  if (viewerUid != null && permissions == null) {
+    unawaited(() async {
+      final target = gid ?? (await accountCache.load(viewerUid))?.gid;
+      if (target != null && isCurrent()) {
+        await groupCache.lookup(target);
+      }
+    }());
+  }
   final action = await showAppSheet<PostMenuAction>(
     context,
     builder: (context) => _PostActionMenu(
@@ -60,6 +84,8 @@ Future<PostMenuAction?> showPostActionMenu(
       loggedIn: loggedIn,
       blocked: blocked,
       isSelf: isSelf,
+      showComment: permissions?.canComment != false,
+      showRating: permissions?.canRate != false,
       checkRating: checkRating,
       sessionChanges: sessionChanges,
       sessionIdentity: sessionIdentity,
@@ -85,6 +111,7 @@ Future<PostMenuAction?> showPostActionMenu(
 class _PostActionMenu extends StatefulWidget {
   final Post post;
   final bool opening, loggedIn, blocked, isSelf;
+  final bool showComment, showRating;
   final FollowIndex follows;
   final Future<PostRateForm> Function()? checkRating;
   final Listenable? sessionChanges;
@@ -96,6 +123,8 @@ class _PostActionMenu extends StatefulWidget {
     required this.loggedIn,
     required this.blocked,
     required this.isSelf,
+    required this.showComment,
+    required this.showRating,
     required this.follows,
     this.checkRating,
     this.sessionChanges,
@@ -128,7 +157,7 @@ class _PostActionMenuState extends State<_PostActionMenu> {
         : widget.isSelf
         ? _RatingState.self
         : _RatingState.checking;
-    if (_rating == _RatingState.checking) _checkRating();
+    if (widget.showRating && _rating == _RatingState.checking) _checkRating();
   }
 
   void _sessionChanged() {
@@ -240,43 +269,45 @@ class _PostActionMenuState extends State<_PostActionMenu> {
             action('回复', AppIcons.reply, PostMenuAction.reply),
             if (widget.loggedIn && widget.isSelf)
               action('补充', AppIcons.compose, PostMenuAction.supplement),
-            action(
-              '点评',
-              AppIcons.comments,
-              PostMenuAction.comment,
-              subtitle: hint(post.actions.comment, '点评'),
-              enabled:
-                  !widget.loggedIn ||
-                  post.actions.comment != PostActionPermission.denied,
-            ),
-            action(
-              '评分',
-              AppIcons.crownStar,
-              _rating == _RatingState.login
-                  ? PostMenuAction.login
-                  : PostMenuAction.rating,
-              subtitle: ratingHint,
-              trailing: _rating == _RatingState.checking
-                  ? ChhersSpinner(size: LoadingTokens.input, color: t.accent)
-                  : _rating == _RatingState.login
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '去登录',
-                          style: AppType.footnote.copyWith(
-                            color: t.accent,
-                            fontWeight: FontWeight.w600,
+            if (widget.showComment)
+              action(
+                '点评',
+                AppIcons.comments,
+                PostMenuAction.comment,
+                subtitle: hint(post.actions.comment, '点评'),
+                enabled:
+                    !widget.loggedIn ||
+                    post.actions.comment != PostActionPermission.denied,
+              ),
+            if (widget.showRating)
+              action(
+                '评分',
+                AppIcons.crownStar,
+                _rating == _RatingState.login
+                    ? PostMenuAction.login
+                    : PostMenuAction.rating,
+                subtitle: ratingHint,
+                trailing: _rating == _RatingState.checking
+                    ? ChhersSpinner(size: LoadingTokens.input, color: t.accent)
+                    : _rating == _RatingState.login
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '去登录',
+                            style: AppType.footnote.copyWith(
+                              color: t.accent,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                        Icon(AppIcons.forward, size: 14, color: t.accent),
-                      ],
-                    )
-                  : null,
-              enabled:
-                  _rating == _RatingState.allowed ||
-                  _rating == _RatingState.login,
-            ),
+                          Icon(AppIcons.forward, size: 14, color: t.accent),
+                        ],
+                      )
+                    : null,
+                enabled:
+                    _rating == _RatingState.allowed ||
+                    _rating == _RatingState.login,
+              ),
             _ActionRow(
               title: '复制文字',
               icon: AppIcons.copy,

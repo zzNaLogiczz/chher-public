@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -21,10 +22,12 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterSurfaceView
+import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.text.ProcessTextPlugin
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /** A per-window preference. Battery saver, user settings and OEM policy still win. */
 class MainActivity : FlutterActivity() {
@@ -34,6 +37,7 @@ class MainActivity : FlutterActivity() {
     private var flutterSurface: FlutterSurfaceView? = null
     private var channel: MethodChannel? = null
     private var sessionChannel: MethodChannel? = null
+    private var formattingGestureChannel: MethodChannel? = null
     private var editorTouchBridge: EditorTouchBridge? = null
     private var composerBackBridge: ComposerBackBridge? = null
     private var updateBridge: UpdateBridge? = null
@@ -147,6 +151,19 @@ class MainActivity : FlutterActivity() {
         }
         supportBridge?.dispose()
         supportBridge = SupportBridge(this, flutterEngine)
+        formattingGestureChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "chh/formatting_edge_gestures"
+        ).apply {
+            setMethodCallHandler { call, result ->
+                if (call.method != "setExclusionRects") {
+                    result.notImplemented()
+                } else if (setFormattingGestureExclusion(call.arguments)) {
+                    result.success(null)
+                } else {
+                    result.error("invalid_rectangles", "Expected up to two editor edge rectangles", null)
+                }
+            }
+        }
         sessionChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "chh/session")
         sessionChannel?.setMethodCallHandler { call, result ->
             if (call.method != "flushCookies") {
@@ -183,6 +200,34 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         notificationBridge?.onNewIntent(intent)
+    }
+
+    private fun setFormattingGestureExclusion(arguments: Any?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
+        val view = findViewById<FlutterView>(FLUTTER_VIEW_ID) ?: return true
+        val rectangles = arguments as? List<*> ?: return false
+        if (rectangles.size > 2) return false
+        val density = view.resources.displayMetrics.density
+        val pixels = rectangles.mapNotNull { entry ->
+            val coordinates = entry as? List<*> ?: return false
+            if (coordinates.size != 4) return false
+            val bounds = coordinates.map {
+                val logical = (it as? Number)?.toDouble() ?: return false
+                if (!logical.isFinite()) return false
+                (logical * density).roundToInt()
+            }
+            Rect(bounds[0], bounds[1], bounds[2], bounds[3])
+                .takeIf { it.intersect(0, 0, view.width, view.height) }
+        }
+        view.systemGestureExclusionRects = pixels
+        return true
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        setFormattingGestureExclusion(emptyList<Any>())
+        formattingGestureChannel?.setMethodCallHandler(null)
+        formattingGestureChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

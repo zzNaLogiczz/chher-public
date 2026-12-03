@@ -98,6 +98,7 @@ class ArticleReaderController extends ChangeNotifier {
           QuoteBlock(:final children) => 'q:${_signature(children)}',
           SiteLinkBlock(:final target) => 's:${target.key}',
           BilibiliBlock(:final video) => 'v:${video.key}',
+          DividerBlock() => 'd',
         },
       )
       .join('\n');

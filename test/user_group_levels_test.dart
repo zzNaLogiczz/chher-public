@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:chh_app/data/user_group_levels.dart';
 import 'package:chh_app/network/chh_client.dart';
+import 'package:chh_app/parser/space_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String _groupHtml(int lower) =>
@@ -36,6 +37,9 @@ class _Client extends ChhClient {
   }
 }
 
+String _fixture(int gid) =>
+    File('test/fixtures/user_groups/gid-$gid.html').readAsStringSync();
+
 void main() {
   late Directory directory;
   late _Client client;
@@ -62,15 +66,17 @@ void main() {
       'gid': '41',
     });
     final stored = jsonDecode(
-      await File('${directory.path}/levels-v1.json').readAsString(),
+      await File('${directory.path}/levels-v2.json').readAsString(),
     );
-    expect(stored['version'], 1);
-    expect(stored['groups']['41'], {
-      'name': '能天使',
-      'lowerCredits': 2500,
-      'fetchedAt': now.millisecondsSinceEpoch,
-    });
-    expect(File('${directory.path}/levels-v1.json.tmp').existsSync(), isFalse);
+    expect(stored['version'], 2);
+    expect(stored['groups']['41'], containsPair('name', '能天使'));
+    expect(stored['groups']['41'], containsPair('type', 'member'));
+    expect(stored['groups']['41'], containsPair('lowerCredits', 2500));
+    expect(
+      stored['groups']['41'],
+      containsPair('fetchedAt', now.millisecondsSinceEpoch),
+    );
+    expect(File('${directory.path}/levels-v2.json.tmp').existsSync(), isFalse);
   });
 
   test('重启后七天内命中磁盘缓存而不请求', () async {
@@ -125,14 +131,14 @@ void main() {
       [2500, 2500],
     );
     final stored = jsonDecode(
-      await File('${directory.path}/levels-v1.json').readAsString(),
+      await File('${directory.path}/levels-v2.json').readAsString(),
     );
     expect((stored['groups'] as Map).keys.toSet(), {'41', '42'});
     expect(client.requests, 2);
   });
 
   test('损坏文件当空字典，成功后修复', () async {
-    await File('${directory.path}/levels-v1.json').writeAsString('{oops');
+    await File('${directory.path}/levels-v2.json').writeAsString('{oops');
     expect(await make().lowerCredits(41), 2500);
     expect(client.requests, 1);
     expect(await make().lowerCredits(41), 2500);
@@ -168,7 +174,7 @@ void main() {
     client.gate!.complete();
     expect(await request, 2500);
     final stored = jsonDecode(
-      await File('${directory.path}/levels-v1.json').readAsString(),
+      await File('${directory.path}/levels-v2.json').readAsString(),
     );
     expect((stored['groups'] as Map).keys.toSet(), {'41', '42'});
   });
@@ -200,6 +206,216 @@ void main() {
     expect(await levels.lowerCredits(0), isNull);
     expect(await levels.lowerCredits(-1), isNull);
     expect(client.requests, 0);
+  });
+
+  test('迁移旧门槛，权限按需拉取并持久化', () async {
+    await File('${directory.path}/levels-v1.json').writeAsString(
+      jsonEncode({
+        'version': 1,
+        'groups': {
+          '41': {
+            'name': '能天使',
+            'lowerCredits': 2500,
+            'fetchedAt': now.millisecondsSinceEpoch,
+          },
+        },
+      }),
+    );
+    final levels = make();
+    expect(await levels.lowerCredits(41), 2500);
+    expect(levels.fresh(41), isNull);
+    expect(client.requests, 0);
+    expect(File('${directory.path}/levels-v2.json').existsSync(), isTrue);
+
+    client.html = _fixture(41);
+    final group = await levels.lookup(41);
+    expect(group?.maxAttachmentBytes, 1572864);
+    expect(group?.canRate, isFalse);
+    expect(group?.canUploadImages, isTrue);
+    expect(levels.fresh(41), same(group));
+    final restored = make();
+    expect((await restored.lookup(41))?.maxAttachmentBytes, 1572864);
+    expect(restored.fresh(41)?.canRate, isFalse);
+    expect(client.requests, 1);
+  });
+
+  test('刷新失败一周内不再请求，过期权限不用于菜单', () async {
+    client.html = _fixture(41);
+    final levels = make();
+    await levels.lookup(41);
+    now = now.add(const Duration(days: 7));
+    client.fail = true;
+    expect((await levels.lookup(41))?.canRate, isFalse);
+    expect(levels.fresh(41), isNull);
+    expect(client.requests, 2);
+
+    final restored = make();
+    expect((await restored.lookup(41))?.canRate, isFalse);
+    expect(restored.fresh(41), isNull);
+    expect(client.requests, 2);
+    now = now.add(const Duration(days: 7));
+    client.fail = false;
+    expect((await restored.lookup(41))?.canRate, isFalse);
+    expect(restored.fresh(41), isNotNull);
+    expect(client.requests, 3);
+  });
+
+  group('用户组权限', () {
+    const samples = [
+      (
+        41,
+        '能天使',
+        UserGroupType.member,
+        2500,
+        1572864,
+        false,
+        false,
+        true,
+        false,
+      ),
+      (
+        48,
+        '小恶魔',
+        UserGroupType.member,
+        20000,
+        3145728,
+        true,
+        true,
+        true,
+        false,
+      ),
+      (
+        59,
+        '亡灵',
+        UserGroupType.member,
+        -999999999,
+        204800,
+        false,
+        false,
+        true,
+        false,
+      ),
+      (
+        55,
+        '大恶魔',
+        UserGroupType.special,
+        null,
+        5242880,
+        true,
+        true,
+        true,
+        false,
+      ),
+      (
+        63,
+        '影子恶魔',
+        UserGroupType.special,
+        null,
+        20971520,
+        true,
+        true,
+        true,
+        false,
+      ),
+      (
+        54,
+        '认证商家',
+        UserGroupType.special,
+        null,
+        1048576,
+        false,
+        false,
+        true,
+        false,
+      ),
+      (
+        1,
+        '圣魔王- "傻蛋"',
+        UserGroupType.admin,
+        null,
+        52428800,
+        true,
+        true,
+        true,
+        true,
+      ),
+      (
+        62,
+        '被盗禁言',
+        UserGroupType.special,
+        null,
+        204800,
+        false,
+        true,
+        false,
+        false,
+      ),
+      (7, '游客', UserGroupType.special, null, null, false, false, false, false),
+    ];
+    for (final (gid, name, type, credits, size, rate, comment, image, attach)
+        in samples) {
+      test('只读 gid $gid 的目标列', () {
+        final group = parseUserGroupPermissions(_fixture(gid), gid: gid);
+        expect(group?.name, name);
+        expect(group?.type, type);
+        expect(group?.lowerCredits, credits);
+        expect(group?.upperCredits, isNull);
+        expect(group?.canRate, rate);
+        expect(group?.canComment, comment);
+        expect(group?.canUploadImages, image);
+        expect(group?.canUploadAttachments, attach);
+        expect(group?.hasAttachmentSizeInfo, isTrue);
+        expect(group?.maxAttachmentBytes, size);
+        expect(group?.maxDailyAttachmentBytes, isNull);
+        expect(group?.maxDailyAttachmentCount, isNull);
+      });
+    }
+
+    test('新标题兼容两种积分格式', () {
+      expect(parseUserGroupLevel(_fixture(41)), (
+        name: '能天使',
+        lowerCredits: 2500,
+      ));
+      expect(parseUserGroupLevel(_fixture(48)), (
+        name: '小恶魔',
+        lowerCredits: 20000,
+      ));
+    });
+
+    test('积分上限和每日限制取目标列，缺少尺寸与无限制有区别', () {
+      final html = _fixture(
+        41,
+      ).replaceFirst('<span>积分</span> 2500', '积分 2500 积分上限 4,000');
+      final target = html.indexOf('<div class="tscr">');
+      final changed =
+          html.substring(0, target) +
+          html
+              .substring(target)
+              .replaceFirst('1.5 MB', '?')
+              .replaceFirst('没有限制', '2.25 MB')
+              .replaceFirst('没有限制', '15');
+      final group = parseUserGroupPermissions(changed);
+      expect(group?.upperCredits, 4000);
+      expect(group?.hasAttachmentSizeInfo, isFalse);
+      expect(group?.maxAttachmentBytes, isNull);
+      expect(group?.maxDailyAttachmentBytes, 2359296);
+      expect(group?.maxDailyAttachmentCount, 15);
+    });
+
+    test('gid 不符或表格错位不给缓存填值', () {
+      final html = _fixture(48);
+      expect(parseUserGroupPermissions(html, gid: 41), isNull);
+      final target = html.indexOf('<div class="tscr">');
+      final misaligned =
+          html.substring(0, target) +
+          html
+              .substring(target)
+              .replaceFirst(
+                RegExp(r'<tr[^>]*>\s*<td>\s*没有限制</td>\s*</tr>'),
+                '',
+              );
+      expect(parseUserGroupPermissions(misaligned), isNull);
+    });
   });
 
   group('升级进度', () {

@@ -12,10 +12,16 @@
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
+		794C170036BF23D320FCB31A /* ImageUploadBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 794C170136BF23D320FCB31A /* ImageUploadBridge.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		C6888C3B4D5546FBB1CAE100 /* camera_gif.c in Sources */ = {isa = PBXBuildFile; fileRef = C6888C3B4D5546FBB1CAE200 /* camera_gif.c */; settings = {COMPILER_FLAGS = "-O3 -fvisibility=hidden -I\"$(SRCROOT)/../third_party/giflib\""; }; };
+		C6888C3B4D5546FBB1CAE101 /* egif_lib.c in Sources */ = {isa = PBXBuildFile; fileRef = C6888C3B4D5546FBB1CAE201 /* egif_lib.c */; settings = {COMPILER_FLAGS = "-fvisibility=hidden"; }; };
+		C6888C3B4D5546FBB1CAE102 /* gifalloc.c in Sources */ = {isa = PBXBuildFile; fileRef = C6888C3B4D5546FBB1CAE202 /* gifalloc.c */; settings = {COMPILER_FLAGS = "-fvisibility=hidden"; }; };
+		C6888C3B4D5546FBB1CAE103 /* gif_hash.c in Sources */ = {isa = PBXBuildFile; fileRef = C6888C3B4D5546FBB1CAE203 /* gif_hash.c */; settings = {COMPILER_FLAGS = "-fvisibility=hidden"; }; };
+		C6888C3B4D5546FBB1CAE104 /* openbsd-reallocarray.c in Sources */ = {isa = PBXBuildFile; fileRef = C6888C3B4D5546FBB1CAE204 /* openbsd-reallocarray.c */; settings = {COMPILER_FLAGS = "-fvisibility=hidden"; }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -50,6 +56,7 @@
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		794C170136BF23D320FCB31A /* ImageUploadBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageUploadBridge.swift; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
@@ -59,6 +66,11 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C6888C3B4D5546FBB1CAE200 /* camera_gif.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = camera_gif.c; path = "../native/camera_gif/camera_gif.c"; sourceTree = SOURCE_ROOT; };
+		C6888C3B4D5546FBB1CAE201 /* egif_lib.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = egif_lib.c; path = "../third_party/giflib/egif_lib.c"; sourceTree = SOURCE_ROOT; };
+		C6888C3B4D5546FBB1CAE202 /* gifalloc.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = gifalloc.c; path = "../third_party/giflib/gifalloc.c"; sourceTree = SOURCE_ROOT; };
+		C6888C3B4D5546FBB1CAE203 /* gif_hash.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = gif_hash.c; path = "../third_party/giflib/gif_hash.c"; sourceTree = SOURCE_ROOT; };
+		C6888C3B4D5546FBB1CAE204 /* openbsd-reallocarray.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = openbsd-reallocarray.c; path = "../third_party/giflib/openbsd-reallocarray.c"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -123,6 +135,12 @@
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
+				794C170136BF23D320FCB31A /* ImageUploadBridge.swift */,
+				C6888C3B4D5546FBB1CAE200 /* camera_gif.c */,
+				C6888C3B4D5546FBB1CAE201 /* egif_lib.c */,
+				C6888C3B4D5546FBB1CAE202 /* gifalloc.c */,
+				C6888C3B4D5546FBB1CAE203 /* gif_hash.c */,
+				C6888C3B4D5546FBB1CAE204 /* openbsd-reallocarray.c */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -284,6 +302,12 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
+				794C170036BF23D320FCB31A /* ImageUploadBridge.swift in Sources */,
+				C6888C3B4D5546FBB1CAE100 /* camera_gif.c in Sources */,
+				C6888C3B4D5546FBB1CAE101 /* egif_lib.c in Sources */,
+				C6888C3B4D5546FBB1CAE102 /* gifalloc.c in Sources */,
+				C6888C3B4D5546FBB1CAE103 /* gif_hash.c in Sources */,
+				C6888C3B4D5546FBB1CAE104 /* openbsd-reallocarray.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -384,6 +408,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.chhreader.chhApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRIP_STYLE = "non-global";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -563,6 +588,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.chhreader.chhApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRIP_STYLE = "non-global";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -585,6 +611,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.chhreader.chhApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRIP_STYLE = "non-global";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";

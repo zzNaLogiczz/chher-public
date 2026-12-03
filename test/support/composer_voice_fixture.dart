@@ -5,6 +5,7 @@ import 'package:chh_app/design/composer_tokens.dart';
 import 'package:chh_app/di.dart';
 import 'package:chh_app/voice/fake_speech_engine.dart';
 import 'package:chh_app/voice/speech_engine.dart';
+import 'package:chh_app/widgets/composer/composer_tool_strip.dart';
 import 'package:chh_app/widgets/composer/dictation_controller.dart';
 import 'package:chh_app/widgets/composer/voice_bar.dart';
 import 'package:flutter/material.dart';
@@ -26,12 +27,15 @@ FakeSpeechEngine installVoiceFixture({FakeSpeechEngine? engine}) {
 Future<void> expectHostDictation(
   WidgetTester tester,
   FakeSpeechEngine engine,
-  Finder field,
-) async {
+  Finder field, {
+  bool blockEditor = false,
+}) async {
   TextField editor() => tester.widget<TextField>(field);
   final controller = editor().controller!;
   await tester.enterText(field, '前后');
-  controller.selection = const TextSelection.collapsed(offset: 1);
+  final prefix = blockEditor ? '\u200b' : '';
+  final selection = TextSelection.collapsed(offset: prefix.length + 1);
+  controller.selection = selection;
   await tester.pump();
 
   final press = await tester.startGesture(
@@ -43,27 +47,46 @@ Future<void> expectHostDictation(
 
   engine.emitText(const SpeechText(finalized: '', interim: '听写'));
   await tester.pump(const Duration(milliseconds: 300));
-  expect(controller.text, '前听写后');
+  expect(controller.text, '$prefix前听写后');
   await press.up();
   await tester.pumpAndSettle();
   expect(editor().readOnly, isFalse);
-  expect(controller.text, '前听写后');
+  expect(controller.text, '$prefix前听写后');
 
   await tester.tap(find.text('撤销'));
   await tester.pumpAndSettle();
-  expect(controller.text, '前后');
-  expect(controller.selection, const TextSelection.collapsed(offset: 1));
+  expect(controller.text, '$prefix前后');
+  expect(controller.selection, selection);
   expect(find.text('撤销'), findsNothing);
 }
 
 void hostDictationKeyboardTests(
   String hostName,
-  Future<Finder> Function(WidgetTester) open,
-) {
+  Future<Finder> Function(WidgetTester) open, {
+  bool blockEditor = false,
+}) {
+  final prefix = blockEditor ? '\u200b' : '';
+  final offset = prefix.length;
+  TextSelection caret(int position) =>
+      TextSelection.collapsed(offset: position + offset);
+  TextRange range(int start, int end) =>
+      TextRange(start: start + offset, end: end + offset);
   final bar = find.byType(VoiceBar);
 
   DictationController dictation(WidgetTester tester) =>
       tester.widget<VoiceBar>(bar).controller;
+
+  void checkBarPosition(WidgetTester tester, Offset idleCenter) {
+    final rect = tester.getRect(bar);
+    expect(rect.center.dy, idleCenter.dy);
+    if (dictation(tester).barExpanded) {
+      final strip = tester.getRect(find.byType(ComposerToolStrip));
+      expect(rect.center.dx, strip.center.dx);
+      expect(rect.width, strip.width - 2 * ComposerTokens.stripInset);
+    } else {
+      expect(rect.center.dx, idleCenter.dx);
+    }
+  }
 
   testWidgets('$hostName dictation does not focus an unfocused editor', (
     tester,
@@ -84,13 +107,13 @@ void hostDictationKeyboardTests(
     await tester.pump();
     engine.emitText(const SpeechText(finalized: '听写', interim: ''));
     await tester.pump(ComposerTokens.voiceHoldDelay);
-    expect(tester.getCenter(bar), origin);
+    checkBarPosition(tester, origin);
     expect(focus.hasFocus, isFalse);
     await press.up();
     await tester.pumpAndSettle();
 
     expect(dictation(tester).value.phase, DictationPhase.review);
-    expect(editor.controller!.text, '听写');
+    expect(editor.controller!.text, '$prefix听写');
     expect(tester.getCenter(bar), origin);
     expect(focus.hasFocus, isFalse);
     expect(ime.isVisible, isFalse);
@@ -112,7 +135,7 @@ void hostDictationKeyboardTests(
       final text = editor.controller!;
       final focus = editor.focusNode!;
       final input = tester.testTextInput;
-      await tester.enterText(field, '原文');
+      await tester.enterText(field, '$prefix原文');
       if (keyboardOpen) {
         tester.view.viewInsets = const FakeViewPadding(bottom: 300);
         addTearDown(tester.view.resetViewInsets);
@@ -128,7 +151,7 @@ void hostDictationKeyboardTests(
       final controller = dictation(tester);
 
       void checkKeyboardAndBar() {
-        expect(tester.getCenter(bar), origin);
+        checkBarPosition(tester, origin);
         expect(tester.widget<TextField>(field).readOnly, isFalse);
         expect(focus.hasFocus, isTrue);
         expect(input.hasAnyClients, isTrue);
@@ -160,7 +183,7 @@ void hostDictationKeyboardTests(
       engine.emitText(const SpeechText(finalized: '听写', interim: ''));
       await tester.pump(ComposerTokens.voiceHoldDelay);
       expect(controller.value.phase, DictationPhase.hold);
-      expect(text.text, '原文听写');
+      expect(text.text, '$prefix原文听写');
       checkKeyboardAndBar();
 
       await press.moveTo(origin - const Offset(0, 60));
@@ -178,7 +201,7 @@ void hostDictationKeyboardTests(
       await tester.pump();
       expect(controller.value.phase, DictationPhase.canceling);
       expect(controller.editorLocked, isTrue);
-      expect(text.text, '原文');
+      expect(text.text, '$prefix原文');
       checkKeyboardAndBar();
       final beforeEdit = text.value;
       input.enterText('原文误触');
@@ -208,7 +231,7 @@ void hostDictationKeyboardTests(
       checkKeyboardAndBar();
       input.enterText('原文继续');
       await tester.pump();
-      expect(text.text, '原文继续');
+      expect(text.text, '$prefix原文继续');
       expect(tester.binding.transientCallbackCount, 0);
     });
   }
@@ -240,13 +263,18 @@ void hostDictationKeyboardTests(
         );
         ime.updateEditingValue(draft);
         await tester.pumpAndSettle();
-        expect(text.value, draft);
+        final prefixedDraft = draft.copyWith(
+          text: '$prefix${draft.text}',
+          selection: caret(3),
+          composing: range(1, 3),
+        );
+        expect(text.value, prefixedDraft);
         ime.log.clear();
 
         final origin = tester.getCenter(bar);
         final press = await tester.startGesture(origin);
         await tester.pump();
-        expect(text.value, draft.copyWith(composing: TextRange.empty));
+        expect(text.value, prefixedDraft.copyWith(composing: TextRange.empty));
         expect(ime.editingState, text.value.toJSON());
         expect(
           ime.log.where((call) => call.method == 'TextInput.setEditingState'),
@@ -263,7 +291,7 @@ void hostDictationKeyboardTests(
           // A caret move alone is allowed during listening.
           await tester.tapAt(tester.getTopLeft(field) + const Offset(2, 8));
           await tester.pump();
-          expect(text.selection, const TextSelection.collapsed(offset: 0));
+          expect(text.selection, caret(0));
           expect(controller.value.phase, DictationPhase.hold);
         }
         engine.emitText(const SpeechText(finalized: '定稿', interim: '听写'));
@@ -273,24 +301,18 @@ void hostDictationKeyboardTests(
           await tester.pump();
         }
         expect(controller.value.phase, phase);
-        expect(
-          controller.value.insertedRange,
-          const TextRange(start: 3, end: 7),
-        );
+        expect(controller.value.insertedRange, range(3, 7));
         final stopCalls = phase == DictationPhase.finalizing ? 1 : 0;
         expect(engine.stopCalls, stopCalls);
 
         final recognized = text.value;
-        expect(recognized.text, '原ni定稿听写a文');
-        expect(recognized.selection, const TextSelection.collapsed(offset: 7));
+        expect(recognized.text, '$prefix原ni定稿听写a文');
+        expect(recognized.selection, caret(7));
         final edit = composingOnly
             // The text already contains the inline pinyin. Only mark its range.
-            ? recognized.copyWith(
-                selection: const TextSelection.collapsed(offset: 8),
-                composing: const TextRange(start: 7, end: 8),
-              )
-            : const TextEditingValue(
-                text: '原ni定稿听写啊a文',
+            ? recognized.copyWith(selection: caret(8), composing: range(7, 8))
+            : TextEditingValue(
+                text: '$prefix原ni定稿听写啊a文',
                 selection: TextSelection.collapsed(offset: 8),
               );
         ime.log.clear();

@@ -63,6 +63,7 @@ class ChhSession extends ChangeNotifier {
       messages: ids.length,
       userName: _headerBadges.userName,
       uid: _headerBadges.uid,
+      group: _headerBadges.group,
       avatarSrc: _headerBadges.avatarSrc,
       headerSample: _headerBadges.headerSample,
     );

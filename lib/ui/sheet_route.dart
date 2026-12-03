@@ -31,6 +31,7 @@ class AppSheetRoute<T> extends ModalSheetRoute<T> {
   final bool fadeWhenReduced;
   final bool holdViewInsetsOnExit;
   final bool docked;
+  VoidCallback? onBarrierDismiss;
   MediaQueryData? _lastViewportMedia;
   double? _dragStart;
   bool _closingSheet = false;
@@ -181,7 +182,13 @@ class AppSheetRoute<T> extends ModalSheetRoute<T> {
     child: ModalBarrier(
       dismissible: barrierDismissible,
       semanticsLabel: barrierLabel,
-      onDismiss: () => navigator?.maybePop(),
+      onDismiss: () {
+        if (onBarrierDismiss case final dismiss?) {
+          dismiss();
+        } else {
+          navigator?.maybePop();
+        }
+      },
     ),
   );
 }

@@ -1,0 +1,19 @@
+[size=5][b]大标题：装机记录[/b][/size]
+[size=4][b]小标题：硬件清单[/b][/size]
+这次装机用的是华硕 [b]ROG MAXIMUS Z890 HERO[/b]，供电做工[b]非常扎实[/b]，散热片也很厚。
+显卡是 [color=#CE2C31]RTX 5090[/color]，满载温度只有 [backcolor=#FFE770]68 度[/backcolor]，风扇声音比上一代小了不少。
+[i]斜体[/i] [u]下划线[/u] [s]删除线[/s] [size=2]小字[/size] [size=4]大字[/size] [font=宋体,Songti SC,serif]宋体字[/font] [font=monospace]等宽 9800X3D[/font]
+[color=#CC4E00]橙[/color][color=#218358]绿[/color][color=#0D74CE]蓝[/color][color=#8145B5]紫[/color][color=#60646C]灰[/color]
+[align=center]居中的一段[/align]
+[list]
+[*]无序一
+[*]无序二
+[/list]
+[list=1]
+[*]有序一
+[*]有序二
+[/list]
+[quote]引用的一段[/quote]
+[hr]
+[align=center][size=2][color=#8B8D98]图片说明文字[/color][/size][/align]
+[b][color=#CE2C31]加粗红色[/color][/b] 嵌套 [backcolor=#FFE770][b]高亮加粗[/b][/backcolor]

@@ -19,14 +19,15 @@ class UpdateBuildConfigTest(unittest.TestCase):
             path = Path(tmp) / 'private.json'
             for value in [[], {}, {'CHH_UPDATE_ENDPOINTS': 3},
                           {'CHH_UPDATE_ENDPOINTS': 'https://user:password@example.invalid'},
-                          {'CHH_UPDATE_ENDPOINTS': 'https://example.invalid/path'},
                           {'CHH_UPDATE_ENDPOINTS': 'https://example.invalid:99999'},
                           {'CHH_UPDATE_ENDPOINTS': 'https://example.invalid,ftp://bad.invalid'},
                           {'CHH_UPDATE_ENDPOINTS': 'https://example.invalid', 'app_version': '99'}]:
                 path.write_text(json.dumps(value))
                 with self.assertRaises(ValueError):
                     config.validate(path)
-            for value in ['', 'https://example.invalid', 'http://[::1]:8080,https://other.invalid/']:
+            for value in ['', 'https://example.invalid',
+                          'http://[::1]:8080,https://other.invalid/',
+                          'https://update.example.invalid/prefix,http://fallback.invalid:8080']:
                 path.write_text(json.dumps({'CHH_UPDATE_ENDPOINTS': value}))
                 self.assertEqual(config.validate(path), value)
 

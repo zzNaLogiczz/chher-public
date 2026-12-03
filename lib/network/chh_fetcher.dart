@@ -1,6 +1,8 @@
 /// 页面获取器抽象:直连 / 隐藏 WebView / 本地文件 三种实现统一接口
 library;
 
+import 'dart:typed_data';
+
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
@@ -18,11 +20,17 @@ class ChhResponse {
   /// 否则登录态只存在于 dio 这一侧,其余页面仍是游客。
   final List<String> setCookies;
 
+  /// 首次提交跳转的目标及最终落地地址，用于识别结果楼层。
+  final Uri? redirectTarget;
+  final Uri? landedAt;
+
   const ChhResponse(
     this.status,
     this.body, {
     this.error,
     this.setCookies = const [],
+    this.redirectTarget,
+    this.landedAt,
   });
 
   /// 超时的统一形态
@@ -135,6 +143,12 @@ abstract class ChhFetcher {
 /// existing navigation semantics; rating explicitly selects this capability.
 abstract interface class AjaxFormFetcher {
   Future<ChhResponse> postAjaxForm(Uri url, Map<String, String> form);
+}
+
+abstract interface class ImagePrefixFetcher {
+  static const maxBytes = 64 * 1024;
+
+  Future<Uint8List?> readImagePrefix(Uri url);
 }
 
 /// Forms whose names repeat, such as multiple pollanswers[] inputs.

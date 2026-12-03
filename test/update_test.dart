@@ -208,17 +208,21 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  test('endpoints keep only http(s) host:port bases, in order', () {
+  test('endpoints keep only http(s) bases with optional path, in order', () {
     expect(
       normalizeEndpoints([
         ' http://1.2.3.4:8080/ ',
         'ftp://x',
         'http://1.2.3.4:8080',
         'https://u.example.com',
-        'http://h:1/path',
+        'https://update.example.com/prefix/',
         '',
       ]),
-      ['http://1.2.3.4:8080', 'https://u.example.com'],
+      [
+        'http://1.2.3.4:8080',
+        'https://u.example.com',
+        'https://update.example.com/prefix',
+      ],
     );
   });
 

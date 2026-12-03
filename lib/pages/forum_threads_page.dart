@@ -3,9 +3,11 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:motor/motor.dart';
+import '../core/touch_sampling.dart';
 import '../design/display_text.dart';
 import '../design/scroll_progress.dart';
 import '../design/forum_tokens.dart';
+import '../design/theme.dart';
 import '../design/tokens.dart';
 import '../design/typography.dart';
 import '../ui/press.dart';
@@ -70,12 +72,6 @@ class _ForumThreadsPageState extends State<ForumThreadsPage>
     } else {
       _loadTypes();
     }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _entryGate.update(ModalRoute.of(context));
   }
 
   Future<void> _loadTypes() async {
@@ -159,7 +155,7 @@ class _ForumThreadsPageState extends State<ForumThreadsPage>
 
   Future<void> _openNewThread() async {
     final posted = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
+      AppEdgeGesturePageRoute(
         builder: (_) => NewThreadPage(fid: widget.fid, forumName: widget.title),
       ),
     );
@@ -174,7 +170,7 @@ class _ForumThreadsPageState extends State<ForumThreadsPage>
     final selectedType = _typeid == 0
         ? null
         : _types.value.where((type) => type.typeid == _typeid).firstOrNull;
-    return NotificationListener<ScrollNotification>(
+    final page = NotificationListener<ScrollNotification>(
       onNotification: _trackScroll,
       child: BrowseScaffold(
         surface: AppSurface.grouped,
@@ -375,21 +371,25 @@ class _ForumThreadsPageState extends State<ForumThreadsPage>
           itemBuilder: (context, thread) => ReadStateBuilder(
             tid: thread.tid,
             replies: thread.replies,
-            builder: (context, state) => ThreadRow(
-              thread: thread,
-              forumStyle: true,
-              readState: state,
-              showCategory: false,
-              timeLabel: ThreadListTime.of(thread, sort, now: now).label ?? '',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ThreadDetailPage(
-                    tid: thread.tid,
-                    seenReplies: thread.replies,
-                    observedReplies: thread.observedReplies,
-                    title: thread.title,
-                    fid: widget.fid,
+            builder: (context, state) => ImmediateTapTarget(
+              child: ThreadRow(
+                thread: thread,
+                forumStyle: true,
+                readState: state,
+                showCategory: false,
+                timeLabel:
+                    ThreadListTime.of(thread, sort, now: now).label ?? '',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ThreadDetailPage(
+                      tid: thread.tid,
+                      seenReplies: thread.replies,
+                      observedReplies: thread.observedReplies,
+                      title: thread.title,
+                      fid: widget.fid,
+                      repository: _repository,
+                    ),
                   ),
                 ),
               ),
@@ -397,6 +397,12 @@ class _ForumThreadsPageState extends State<ForumThreadsPage>
           ),
         ),
       ),
+    );
+    return Builder(
+      builder: (context) {
+        _entryGate.update(ModalRoute.of(context));
+        return page;
+      },
     );
   }
 

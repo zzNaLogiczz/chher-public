@@ -56,7 +56,9 @@ void main() {
   testWidgets('图片上传中不能发送;传完后只有图片也能发', (tester) async {
     final gate = Completer<UploadOutcome>();
     final images = AttachmentController(
-      loadContext: () async => const UploadContext(uid: '1', hash: 'h'),
+      currentUid: () => '1',
+      loadContext: () async =>
+          const UploadContext(uid: '1', hash: 'h', maxBytes: 1024 * 1024),
       pipeline: const ImagePipeline(_Platform(selected: ['content://photo'])),
       upload: (context, image) => gate.future,
     );
@@ -120,6 +122,7 @@ void main() {
 
     AttachmentController images({Future<UploadContext?> Function()? load}) {
       final c = AttachmentController(
+        currentUid: () => '1',
         loadContext: load ?? () async => null,
         pipeline: const ImagePipeline(_Platform()),
         upload: (context, image) async => const UploadSucceeded('1'),
@@ -188,7 +191,7 @@ void main() {
       expect(tester.getBottomLeft(strip).dy, 844 - keyboard);
     });
 
-    testWidgets('发主题', (tester) async {
+    testWidgets('发主题工具条贴在键盘上方，正文图片不使用横栏', (tester) async {
       withKeyboard(tester);
       await tester.pumpWidget(
         MaterialApp(
@@ -204,10 +207,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        tester.getBottomLeft(find.byType(AttachmentBar)).dy,
-        844 - keyboard,
-      );
+      final strip = find.byType(ComposerToolStrip);
+      final tray = find.byType(AttachmentBar);
+      expect(tester.getBottomLeft(strip).dy, 844 - keyboard);
+      expect(tray, findsNothing);
     });
   });
 }

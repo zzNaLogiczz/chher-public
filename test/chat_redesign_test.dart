@@ -27,26 +27,26 @@ PmMessage message(String time, {bool mine = false}) => PmMessage(
 
 class _GroupedMessages extends FakeMessages {
   @override
-  Future<List<PmMessage>> conversation(
+  Future<PmHistoryPage> conversation(
     String viewUrl, {
     bool refresh = true,
-  }) async => [
+  }) async => PmHistoryPage([
     message('2026-11-15 10:00'),
     message('2026-11-15 10:10'),
     message('2026-11-15 10:21'),
     message('2026-11-15 10:22', mine: true),
-  ];
+  ]);
 }
 
 class _ReconcilingMessages extends FakeMessages {
   List<PmMessage> server = [];
   @override
-  Future<List<PmMessage>> conversation(
+  Future<PmHistoryPage> conversation(
     String viewUrl, {
     bool refresh = true,
   }) async {
     reads++;
-    return server;
+    return PmHistoryPage(server);
   }
 }
 
@@ -54,8 +54,10 @@ class _PendingMessages extends FakeMessages {
   final result = Completer<List<PmMessage>>();
 
   @override
-  Future<List<PmMessage>> conversation(String viewUrl, {bool refresh = true}) =>
-      result.future;
+  Future<PmHistoryPage> conversation(
+    String viewUrl, {
+    bool refresh = true,
+  }) async => PmHistoryPage(await result.future);
 }
 
 void main() {
@@ -130,7 +132,7 @@ void main() {
     ]);
     await tester.pumpAndSettle();
     expect(find.text('本地私信 23').hitTestable(), findsOneWidget);
-    final list = tester.widget<ListView>(find.byType(ListView));
+    final list = tester.widget<CustomScrollView>(find.byType(CustomScrollView));
     expect(list.controller!.offset, greaterThan(100));
   });
 
@@ -157,9 +159,9 @@ void main() {
     final panel = find.byKey(const ValueKey('pm-composer'));
     final field = find.byKey(const ValueKey('pm-input'));
     final strip = find.byType(ComposerToolStrip);
-    final list = find.byType(ListView);
+    final list = find.byType(CustomScrollView);
     final latest = find.text('本地私信 29');
-    final position = tester.widget<ListView>(list).controller!.position;
+    final position = tester.widget<CustomScrollView>(list).controller!.position;
     final docked = tester.getRect(panel);
     final editor = tester.getRect(field);
     final toolbar = tester.getRect(strip);

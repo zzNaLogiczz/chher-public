@@ -18,6 +18,7 @@ class QuoteView extends StatefulWidget {
   final bool collapsible;
   final VoidCallback? onOpenReference;
   final TextStyle? bodyStyle;
+  final TextSpan? styledText;
 
   /// Preserve selectable text and inline actions inside the clipped paragraph.
   final Widget? content;
@@ -33,6 +34,7 @@ class QuoteView extends StatefulWidget {
     this.collapsible = true,
     this.onOpenReference,
     this.bodyStyle,
+    this.styledText,
     this.content,
     this.expandedContent,
   });
@@ -143,8 +145,11 @@ class _QuoteViewState extends State<QuoteView>
             const SizedBox(height: QuoteTokens.gap),
             LayoutBuilder(
               builder: (context, constraints) {
+                final styledText = widget.styledText;
                 final preview = TextPainter(
-                  text: TextSpan(text: widget.text, style: body),
+                  text: styledText == null
+                      ? TextSpan(text: widget.text, style: body)
+                      : TextSpan(style: body, children: [styledText]),
                   textDirection: Directionality.of(context),
                   textScaler: MediaQuery.textScalerOf(context),
                   maxLines: widget.collapsedLines,
@@ -155,7 +160,11 @@ class _QuoteViewState extends State<QuoteView>
                         widget.expandedContent != null);
                 final collapsedHeight = preview.height;
                 preview.dispose();
-                final text = widget.content ?? Text(widget.text, style: body);
+                final text =
+                    widget.content ??
+                    (styledText == null
+                        ? Text(widget.text, style: body)
+                        : Text.rich(styledText, style: body));
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,

@@ -23,17 +23,13 @@ PostForm? parseFastReplyForm(String html) {
 
   final form = doc.querySelector('#fastpostform');
   if (form == null) return null;
-  return _formOf(
-    form,
-    requiresSubject: false,
-    upload: parseUploadContext(doc, html),
-  );
+  return _formOf(form, requiresSubject: false, upload: parseUploadContext(doc));
 }
 
 /// 高级发帖 / 引用回复表单
 ///
 /// 同一个 #postform 既可能是发主题也可能是回复,由 action 里的 submit 参数区分。
-PostForm? parseAdvancedPostForm(String html) {
+PostForm? parseAdvancedPostForm(String html, {Uri? page}) {
   // 全 document 查:#postform 实测可能在 #ct 外层
   final doc = html_parser.parse(html);
   throwIfMessagePage(doc);
@@ -47,8 +43,24 @@ PostForm? parseAdvancedPostForm(String html) {
     form,
     requiresSubject: isNewThread,
     types: isNewThread ? _types(form) : const [],
-    upload: parseUploadContext(doc, html),
+    upload: parseUploadContext(doc, page: page),
+    unusedAttachmentAids: _unusedAttachmentAids(doc),
   );
+}
+
+Set<String>? _unusedAttachmentAids(dom.Document doc) {
+  final scripts = doc.querySelectorAll('script');
+  final marker = RegExp(
+    r'''\bATTACHNUM\[\s*(['"])attachused\1\s*\]\s*=\s*\d+\s*;''',
+  );
+  if (!scripts.any((script) => marker.hasMatch(script.text))) return null;
+  final assignment = RegExp(
+    r'''\b(?:IMG|ATTACH)UNUSEDAID\[\s*(\d+)\s*\]\s*=\s*(['"])\1\2\s*;''',
+  );
+  return Set.unmodifiable({
+    for (final script in scripts)
+      for (final match in assignment.allMatches(script.text)) match.group(1)!,
+  });
 }
 
 PostForm? _formOf(
@@ -56,6 +68,7 @@ PostForm? _formOf(
   required bool requiresSubject,
   List<ThreadType> types = const [],
   UploadContext? upload,
+  Set<String>? unusedAttachmentAids,
 }) {
   final action = form.attributes['action'];
   if (action == null || action.isEmpty) return null;
@@ -91,6 +104,7 @@ PostForm? _formOf(
     requiresSubject: requiresSubject,
     hasCaptcha: _hasCaptcha(form),
     upload: upload,
+    unusedAttachmentAids: unusedAttachmentAids,
   );
 }
 
@@ -99,29 +113,84 @@ PostForm? _formOf(
 /// hash 取表单页的 input[name=hash];uid 取页头当前用户,页头缺失时退回页面脚本里的
 /// discuz_uid。大小上限与扩展名来自上传控件的脚本配置(file_size_limit 单位为 KB)。
 /// 游客页或缺任一凭据时返回 null,不拿半套参数去上传。
-UploadContext? parseUploadContext(dom.Document doc, String html) {
-  final hash = doc.querySelector('input[name="hash"]')?.attributes['value'];
+UploadContext? parseUploadContext(dom.Document doc, {Uri? page}) {
+  final scripts = doc.querySelectorAll('script').map((e) => e.text).join('\n');
+  if (RegExp(
+    r'''\bvar\s+allowpostimg\s*=\s*parseInt\(\s*(['"])0?\1\s*\)''',
+  ).hasMatch(scripts)) {
+    return null;
+  }
+  final hash =
+      (doc.querySelector('#imgattachbtnhidden input[name="hash"]') ??
+              doc.querySelector('input[name="hash"]'))
+          ?.attributes['value'];
   if (hash == null || hash.isEmpty) return null;
   final link = doc.querySelector('#um strong.vwmy a')?.attributes['href'];
   final uid =
       (link == null ? null : ChhUrls.uidFromUrl(link)) ??
-      RegExp(r"discuz_uid\s*=\s*'(\d+)'").firstMatch(html)?.group(1);
+      RegExp(r"discuz_uid\s*=\s*'(\d+)'").firstMatch(scripts)?.group(1);
   if (uid == null || uid == '0') return null;
-  final limit = int.tryParse(
-    RegExp(r'file_size_limit\s*:\s*"(\d+)"').firstMatch(html)?.group(1) ?? '',
+  // HTML may include a second SWFUpload control for general attachments.
+  final imageSettings = RegExp(
+    r'\bvar\s+imgUpload\s*=\s*new\s+SWFUpload\s*\(\s*(\{[\s\S]*?\})\s*\)',
+  ).firstMatch(scripts)?.group(1);
+  final settings = imageSettings ?? scripts;
+  final limitKiB = double.tryParse(
+    RegExp(
+          r'''\bfile_size_limit\s*:\s*(['"]?)(\d+(?:\.\d+)?)\1(?=\s*[,}])''',
+        ).firstMatch(settings)?.group(2) ??
+        '',
   );
-  final exts = RegExp(
-    r"var\s+imgexts\s*=\s*'([^']+)'",
-  ).firstMatch(html)?.group(1);
+  final limitBytes = (limitKiB ?? 0) * 1024;
+  final fileTypes = imageSettings == null
+      ? null
+      : RegExp(
+          r'''\bfile_types\s*:\s*(['"])([^'"]*)\1''',
+        ).firstMatch(imageSettings)?.group(2);
+  final exts =
+      fileTypes?.replaceAll('*.', '').replaceAll(';', ',') ??
+      RegExp(
+        r'''\bvar\s+imgexts\s*=\s*(['"])([^'"]*)\1''',
+      ).firstMatch(scripts)?.group(2);
+  final filterType = RegExp(
+    r'\bfilterType\s*:\s*\{([^}]*)\}',
+  ).firstMatch(settings)?.group(1);
+  final extensionMaxBytes = <String, int>{};
+  for (final entry in RegExp(
+    r'''(['"])([a-zA-Z0-9]+)\1\s*:\s*(\d+)(?=\s*[,}]|\s*$)''',
+  ).allMatches(filterType ?? '')) {
+    final bytes = int.tryParse(entry.group(3)!);
+    if (bytes != null) extensionMaxBytes[entry.group(2)!.toLowerCase()] = bytes;
+  }
+  final attachmentBase = RegExp(
+    r'''\battachurl\s*=\s*(['"])([^'"]+)\1''',
+  ).firstMatch(scripts)?.group(2);
   return UploadContext(
     uid: uid,
     hash: hash,
-    maxBytes: limit == null || limit <= 0 ? null : limit * 1024,
+    page: page,
+    attachmentBase: attachmentBase ?? 'data/attachment/',
+    // Discuz divides an integer byte count by 1024 and may round its decimal.
+    maxBytes: limitBytes.isFinite && limitBytes >= 1
+        ? limitBytes.round()
+        : null,
+    extensionMaxBytes: Map.unmodifiable(extensionMaxBytes),
+    maxSizePerDay: _uploadQuota(settings, 'maxSizePerDay'),
+    maxAttachNum: _uploadQuota(settings, 'maxAttachNum'),
+    extensionsSpecified: exts != null,
     extensions: {
       for (final e in (exts ?? '').split(','))
         if (e.trim().isNotEmpty) e.trim().toLowerCase(),
     },
   );
+}
+
+int? _uploadQuota(String settings, String name) {
+  final value = RegExp(
+    '\\b$name\\s*:\\s*(-?\\d+)(?=\\s*[,}]|\\s*\$)',
+  ).firstMatch(settings)?.group(1);
+  final number = value == null ? null : int.tryParse(value);
+  return number != null && number >= -1 ? number : null;
 }
 
 /// 分类选项来自 #typeid;站点没给就是这个版块不分类
@@ -163,7 +232,15 @@ bool _hasCaptcha(dom.Element form) {
 ///
 /// 站点成功与失败的响应形态没做过受控验证,所以只在能确证时判成功,
 /// 其余保留原文交给用户,不编造结果。
-PostResult parsePostResult(String html, {int status = 200}) {
+PostResult parsePostResult(
+  String html, {
+  int status = 200,
+  Set<String> attachmentAids = const {},
+  Uri? redirectTarget,
+  Uri? landedAt,
+  int? replyTid,
+  String? subject,
+}) {
   // 写操作成功后站点常以 3xx 跳转收尾,空响应体本身就是受理信号
   if (html.trim().isEmpty && status >= 300 && status < 400) {
     return const PostResult(PostResultKind.success, '已发布');
@@ -176,6 +253,22 @@ PostResult parsePostResult(String html, {int status = 200}) {
   }
   final text = cleanText(doc.querySelector('#messagetext')?.text ?? '');
   final whole = cleanText(doc.body?.text ?? '');
+
+  if (status == 200 &&
+      attachmentAids.isNotEmpty &&
+      redirectTarget != null &&
+      landedAt != null &&
+      doc.querySelector('#messagetext, #messagelogin') == null) {
+    final warning = _checkResultAttachments(
+      doc,
+      attachmentAids,
+      redirectTarget,
+      landedAt,
+      replyTid: replyTid,
+      subject: subject,
+    );
+    if (warning != null) return warning;
+  }
 
   // Discuz 成功后用 script 跳回帖子页,这是最可靠的成功信号
   final jump = RegExp(
@@ -217,4 +310,69 @@ PostResult parsePostResult(String html, {int status = 200}) {
     return PostResult(PostResultKind.failed, text);
   }
   return PostResult(PostResultKind.unknown, body.isEmpty ? '响应无法判定' : body);
+}
+
+PostResult? _checkResultAttachments(
+  dom.Document doc,
+  Set<String> aids,
+  Uri target,
+  Uri landedAt, {
+  int? replyTid,
+  String? subject,
+}) {
+  final tid = _resultThreadId(target);
+  if (tid == null || _resultThreadId(landedAt) != tid) return null;
+  final postList = doc.querySelector('#postlist');
+  if (postList == null) return null;
+
+  int? pid;
+  if (replyTid != null) {
+    if (tid != replyTid) return null;
+    pid = int.tryParse(
+      target.queryParameters['pid'] ??
+          RegExp(r'^pid(\d+)$').firstMatch(target.fragment)?.group(1) ??
+          '',
+    );
+  } else {
+    if (subject == null ||
+        cleanText(doc.querySelector('#thread_subject')?.text) !=
+            cleanText(subject)) {
+      return null;
+    }
+    for (final floor in postList.querySelectorAll('a[id^="postnum"]')) {
+      if (const {'1#', '楼主', '樓主'}.contains(cleanText(floor.text))) {
+        pid = int.tryParse(floor.id.substring('postnum'.length));
+        if (pid != null) break;
+      }
+    }
+  }
+  if (pid == null) return null;
+  final post = postList.querySelector('#post_$pid');
+  if (post?.querySelector('#postmessage_$pid') == null) return null;
+
+  final rendered = <String>{};
+  for (final image in post!.querySelectorAll('img')) {
+    final aid = image.attributes['aid'];
+    if (aid != null) rendered.add(aid);
+    if (image.id.startsWith('aimg_')) rendered.add(image.id.substring(5));
+  }
+  final missing = aids.difference(rendered).length;
+  return missing == 0
+      ? null
+      : PostResult(
+          PostResultKind.success,
+          '已发布，但有 $missing 张图片没有附上',
+          tid: tid,
+          pid: pid,
+          unboundAttachmentCount: missing,
+        );
+}
+
+int? _resultThreadId(Uri url) {
+  if (!const {'www.chiphell.com', 'chiphell.com'}.contains(url.host) ||
+      (url.queryParameters['mod'] != 'viewthread' &&
+          !RegExp(r'^/thread-\d+-\d+-\d+\.html$').hasMatch(url.path))) {
+    return null;
+  }
+  return ChhUrls.tidFromUrl(url.toString());
 }

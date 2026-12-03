@@ -64,19 +64,32 @@ class MessageRepository {
       ChhUrls.pmList(filter: name, page: page),
       refresh: refresh,
     );
-    return parsePmList(html, filter: filter);
+    return parsePmList(html, filter: filter, fallbackPage: page);
   }
 
-  /// 会话详情。地址来自列表项的 viewUrl,因为 plid 与 pmid 不可互推。
-  ///
-  /// 新消息可能追加到已有会话,所以不能只按会话 ID 判断有无更新。
-  Future<List<PmMessage>> conversation(
+  Future<Paged<PmConversation>> conversationsNext(
+    Paged<PmConversation> previous, {
+    required PmFilter filter,
+  }) async {
+    final href = previous.nextUrl;
+    if (href == null) return previous;
+    final next = Uri.parse(href);
+    return parsePmList(
+      await client.getHtml(next, refresh: true),
+      filter: filter,
+      fallbackPage:
+          int.tryParse(next.queryParameters['page'] ?? '') ??
+          previous.page.current + 1,
+    );
+  }
+
+  /// Use the source's conversation ID and its backward pagination links.
+  Future<PmHistoryPage> conversation(
     String viewUrl, {
     bool refresh = true,
   }) async {
-    return parsePmThread(
-      await client.getHtml(Uri.parse(viewUrl), refresh: refresh),
-    );
+    final url = ChhUrls.pmHistory(viewUrl);
+    return parsePmHistory(await client.getHtml(url, refresh: refresh), url);
   }
 
   /// 回复会话
@@ -87,7 +100,10 @@ class MessageRepository {
     required String viewUrl,
     required String message,
   }) async {
-    final html = await client.getHtml(Uri.parse(viewUrl), refresh: true);
+    final html = await client.getHtml(
+      ChhUrls.pmHistory(viewUrl),
+      refresh: true,
+    );
     final form = parsePmReplyForm(html);
     if (form == null) {
       return const PostResult(PostResultKind.failed, '这个会话当前无法回复');

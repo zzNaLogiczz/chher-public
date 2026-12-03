@@ -3,8 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../../design/composer_tokens.dart';
@@ -130,9 +130,20 @@ class _VoiceBarState extends State<VoiceBar>
     final render = context.findRenderObject();
     final box = render is RenderBox && render.hasSize ? render : null;
     final barTop = box == null ? null : _barTop(box);
-    final finger = frame.pointer != null && box != null
-        ? box.globalToLocal(frame.pointer!) - barTop!
-        : null;
+    Offset? finger;
+    if (frame.pointer case final pointer? when box != null) {
+      // The idle capsule can sit off-center. Measure the touch in the
+      // full-width track's coordinates even before the strip lays it out.
+      final strip = context
+          .findAncestorRenderObjectOfType<RenderCustomMultiChildLayoutBox>();
+      finger = box.globalToLocal(pointer) - barTop!;
+      if (strip != null && strip.hasSize) {
+        finger = Offset(
+          strip.globalToLocal(pointer).dx - strip.size.width / 2,
+          finger.dy,
+        );
+      }
+    }
     final labelFloor = box == null
         ? null
         : VoiceGooTokens.labelScreenTop - box.localToGlobal(barTop!).dy;
@@ -837,8 +848,35 @@ class VoiceStatus extends StatelessWidget {
 class VoiceCapsule extends StatelessWidget {
   const VoiceCapsule({super.key, this.hovered = false, this.enabled = true});
 
+  static const label = '按住说话';
+  static final _waveWidth =
+      ComposerTokens.barHeights.length * ComposerTokens.barWidth +
+      (ComposerTokens.barHeights.length - 1) * ComposerTokens.barGap;
+
   final bool hovered;
   final bool enabled;
+
+  static double minimumWidthOf(BuildContext context) {
+    var style = DefaultTextStyle.of(
+      context,
+    ).style.merge(ComposerTokens.voiceLabel);
+    if (MediaQuery.boldTextOf(context)) {
+      style = style.copyWith(fontWeight: FontWeight.bold);
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      maxLines: 1,
+    )..layout();
+    final labelWidth = painter.width.ceilToDouble();
+    painter.dispose();
+    return _waveWidth +
+        ComposerTokens.capsuleGap +
+        labelWidth +
+        2 * ComposerTokens.capsuleInset;
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -849,10 +887,6 @@ class VoiceCapsule extends StatelessWidget {
   Widget _buildCapsule(BuildContext context, double width) {
     final t = AppTokens.of(context);
     final barColors = [t.ai1, t.ai1, t.ai3, t.ai2, t.ai2];
-    final barCount = ComposerTokens.barHeights.length;
-    final waveWidth =
-        barCount * ComposerTokens.barWidth +
-        (barCount - 1) * ComposerTokens.barGap;
     final gap = width.clamp(0.0, ComposerTokens.capsuleGap);
     return Semantics(
       label: '语音输入',
@@ -870,7 +904,7 @@ class VoiceCapsule extends StatelessWidget {
           spacing: gap,
           children: [
             SizedBox(
-              width: waveWidth.clamp(0.0, width - gap),
+              width: _waveWidth.clamp(0.0, width - gap),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Row(
@@ -895,7 +929,7 @@ class VoiceCapsule extends StatelessWidget {
             ),
             Flexible(
               child: Text(
-                '按住说话',
+                label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: ComposerTokens.voiceLabel.copyWith(

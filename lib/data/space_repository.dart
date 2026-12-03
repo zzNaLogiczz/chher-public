@@ -10,6 +10,7 @@ import '../models/models.dart';
 import '../network/chh_client.dart';
 import '../parser/misc_parser.dart';
 import '../parser/space_parser.dart';
+import 'account_levels.dart';
 import 'follow_index.dart';
 import 'me_profile_cache.dart';
 
@@ -19,9 +20,11 @@ UserProfile _parseProfile(({String html, String uid}) request) =>
 class SpaceRepository {
   final ChhClient client;
   final FollowIndex? follows;
-  const SpaceRepository(this.client, {this.follows});
+  final AccountLevels? accountLevels;
+  const SpaceRepository(this.client, {this.follows, this.accountLevels});
   static final _meCaches = Expando<MeProfileCache>();
-  MeProfileCache get meCache => _meCaches[this] ??= MeProfileCache();
+  MeProfileCache get meCache =>
+      _meCaches[this] ??= MeProfileCache(accountLevels: accountLevels);
 
   Future<UserProfile> profile(String uid, {bool refresh = false}) async {
     final html = await client.getHtml(ChhUrls.userSpace(uid), refresh: refresh);

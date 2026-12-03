@@ -361,7 +361,7 @@ class AccountListRow extends StatelessWidget {
                             fontWeight: FontWeight.w400,
                           ),
                         ),
-                        if (current) AccountLevel(uid: account.uid),
+                        if (!isExpired) AccountLevel(uid: account.uid),
                       ],
                     ),
                   ],

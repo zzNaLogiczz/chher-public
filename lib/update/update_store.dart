@@ -30,7 +30,7 @@ class UpdateState {
     required this.installId,
     this.endpoints = const [],
     this.endpointsIssuedAt = 0,
-    this.checkIntervalHours = 24,
+    this.checkIntervalHours = 3,
     this.lastCheckAt = 0,
     this.ignoredVersionCode = 0,
     this.lastSeenVersionCode = 0,
@@ -90,7 +90,7 @@ class UpdateState {
       endpointsIssuedAt: read('endpointsIssuedAt'),
       checkIntervalHours: read('checkIntervalHours') > 0
           ? read('checkIntervalHours')
-          : 24,
+          : 3,
       lastCheckAt: read('lastCheckAt'),
       ignoredVersionCode: read('ignoredVersionCode'),
       lastSeenVersionCode: read('lastSeenVersionCode'),

@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'data/account_levels.dart';
 import 'data/follow_index.dart';
 import 'data/follow_poller.dart';
 import 'data/forum_repository.dart';
@@ -46,8 +47,16 @@ import 'voice/voice_availability.dart';
 import 'voice/voice_service_client.dart';
 
 final ChhClient chhClient = ChhClient.createDefault();
-final AccountStore accountStore = AccountStore();
+final AccountStore accountStore = AccountStore(onRemoved: accountLevels.remove);
 final ChhSession chhSession = ChhSession(chhClient, accounts: accountStore);
+
+String? currentPostUid() =>
+    chhSession.loggedIn &&
+        !chhSession.currentExpired &&
+        !chhSession.accountOperationInProgress
+    ? chhSession.badges.uid
+    : null;
+
 final AppearanceController appearance = AppearanceController();
 final ReadingPrefsController readingPrefs = ReadingPrefsController();
 final MessageNotifications messageNotifications = MessageNotifications(
@@ -64,15 +73,44 @@ final MessageRepository messageRepo = MessageRepository(chhClient);
 final SpaceRepository spaceRepo = SpaceRepository(
   chhClient,
   follows: followIndex,
+  accountLevels: accountLevels,
+);
+final AccountLevels accountLevels = AccountLevels(
+  isActive: (uid) => currentPostUid() == uid,
+  fetchProfile: (uid) async {
+    final revision = chhSession.identityRevision;
+    final profile = await spaceRepo.profile(uid, refresh: true);
+    if (revision != chhSession.identityRevision || currentPostUid() != uid) {
+      throw StateError('Account changed during profile refresh');
+    }
+    return profile;
+  },
 );
 final UserGroupLevels userGroupLevels = UserGroupLevels(chhClient);
+
+Future<UserGroupPermissions?> loadUploadGroupPermissions(
+  String uid, {
+  AccountLevels? accounts,
+  UserGroupLevels? groups,
+}) async {
+  final accountCache = accounts ?? accountLevels;
+  final level = accountCache.forUser(uid) ?? await accountCache.load(uid);
+  final gid = level?.gid;
+  if (gid == null) return null;
+  final permissions = await (groups ?? userGroupLevels).lookup(gid);
+  return accountCache.forUser(uid)?.gid == gid ? permissions : null;
+}
+
 final PollRepository pollRepo = PollRepository(
   chhClient,
   uid: () =>
       chhSession.loggedIn ? int.tryParse(chhSession.badges.uid ?? '') : null,
   sessionRevision: () => chhSession.identityRevision,
 );
-final PostRepository postRepo = PostRepository(chhClient);
+final PostRepository postRepo = PostRepository(
+  chhClient,
+  sessionRevision: () => chhSession.identityRevision,
+);
 final RatingRepository ratingRepo = RatingRepository(
   chhClient,
   sessionRevision: () => chhSession.identityRevision,
@@ -297,12 +335,18 @@ void _syncMeCache() {
     spaceRepo.meCache.select(null);
   }
   _meWasLoggedIn = chhSession.loggedIn;
+  final uid = currentPostUid();
+  final group = chhSession.badges.group;
+  if (uid != null && group != null) accountLevels.observeHeader(uid, group);
 }
 
 Future<void> _attachMeCache() async {
   final dir = await AppPaths.instance.subdir('account');
   if (dir != null) {
-    await spaceRepo.meCache.attach(File('${dir.path}/me-v1.json'));
+    await Future.wait([
+      spaceRepo.meCache.attach(File('${dir.path}/me-v1.json')),
+      accountLevels.attach(File('${dir.path}/levels-v1.json')),
+    ]);
   }
 }
 
@@ -376,6 +420,7 @@ class LifecycleFlusher with WidgetsBindingObserver {
       unawaited(historyIndex.flush());
       unawaited(favoriteIndex.flush());
       unawaited(spaceRepo.meCache.flush());
+      unawaited(accountLevels.flush());
       unawaited(pollRepo.flush());
       unawaited(AppLog.flush());
     }

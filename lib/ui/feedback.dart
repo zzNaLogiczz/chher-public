@@ -15,22 +15,24 @@ import '../design/tokens.dart';
 import '../design/typography.dart';
 import 'press.dart';
 
-/// 深色胶囊提示条从顶部安全区下方弹入。新提示替换旧提示。
+/// 深色胶囊提示条默认从顶部安全区下方弹入。新提示替换旧提示。
 abstract final class AppToast {
   static const hold = Duration(milliseconds: 1600);
   static OverlayEntry? _current;
 
-  static void show(
+  static VoidCallback? show(
     BuildContext context,
     String message, {
     IconData? icon,
     String? actionLabel,
     VoidCallback? onAction,
     Color? actionColor,
+    Duration? duration,
+    bool bottom = false,
   }) {
     assert((actionLabel == null) == (onAction == null));
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
-    if (overlay == null) return;
+    if (overlay == null) return null;
     _current?.remove();
     late final OverlayEntry entry;
     void dismiss() {
@@ -45,6 +47,8 @@ abstract final class AppToast {
         icon: icon,
         actionLabel: onAction == null ? null : actionLabel,
         actionColor: actionColor,
+        duration: duration,
+        bottom: bottom,
         onAction: actionLabel == null || onAction == null
             ? null
             : () {
@@ -57,6 +61,7 @@ abstract final class AppToast {
     );
     _current = entry;
     overlay.insert(entry);
+    return dismiss;
   }
 }
 
@@ -66,6 +71,8 @@ class _ToastView extends StatefulWidget {
   final String? actionLabel;
   final Color? actionColor;
   final VoidCallback? onAction;
+  final Duration? duration;
+  final bool bottom;
   final VoidCallback onDone;
   const _ToastView({
     required this.message,
@@ -73,6 +80,8 @@ class _ToastView extends StatefulWidget {
     this.actionLabel,
     this.actionColor,
     this.onAction,
+    this.duration,
+    required this.bottom,
     required this.onDone,
   });
 
@@ -83,10 +92,14 @@ class _ToastView extends StatefulWidget {
 class _ToastViewState extends State<_ToastView> with TickerProviderStateMixin {
   late final SingleMotionController _pop;
   late final AnimationController _life;
-  late final _hold = widget.onAction == null
-      ? AppToast.hold
-      : const Duration(seconds: 6);
+  late final _hold =
+      widget.duration ??
+      (widget.onAction == null ? AppToast.hold : const Duration(seconds: 6));
   final _holdingPointers = <int>{};
+  Duration get _fade =>
+      widget.duration == null || !MediaQuery.disableAnimationsOf(context)
+      ? AppMotion.fade
+      : AppMotion.reducedFade;
 
   double get _fadeStart =>
       _hold.inMicroseconds / _life.duration!.inMicroseconds;
@@ -103,13 +116,13 @@ class _ToastViewState extends State<_ToastView> with TickerProviderStateMixin {
     _life =
         AnimationController(
           vsync: this,
-          duration: _hold + AppMotion.fade,
           animationBehavior: AnimationBehavior.preserve,
         )..addStatusListener((status) {
           if (status == AnimationStatus.completed) widget.onDone();
         });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _life.duration = widget.duration ?? (_hold + _fade);
       if (MediaQuery.disableAnimationsOf(context)) {
         _pop.value = 1;
       } else {
@@ -143,11 +156,16 @@ class _ToastViewState extends State<_ToastView> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top;
-    final fadeStart = _fadeStart;
+    final padding = MediaQuery.paddingOf(context);
+    final fadeStart = widget.duration == null
+        ? _hold.inMicroseconds / (_hold + _fade).inMicroseconds
+        : 1 - _fade.inMicroseconds / _hold.inMicroseconds;
     final actionLabel = widget.actionLabel;
     return Positioned(
-      top: top + 8,
+      top: widget.bottom ? null : padding.top + 8,
+      bottom: widget.bottom
+          ? padding.bottom + MediaQuery.viewInsetsOf(context).bottom + 56
+          : null,
       left: 16,
       right: 16,
       child: IgnorePointer(
@@ -163,14 +181,16 @@ class _ToastViewState extends State<_ToastView> with TickerProviderStateMixin {
               return Opacity(
                 opacity: (p.clamp(0.0, 1.0) * fade).clamp(0.0, 1.0),
                 child: Transform.translate(
-                  offset: Offset(0, -24 * (1 - p)),
+                  offset: Offset(0, (widget.bottom ? 24 : -24) * (1 - p)),
                   child: child,
                 ),
               );
             },
             child: Listener(
               behavior: HitTestBehavior.opaque,
-              onPointerDown: actionLabel == null ? null : _pause,
+              onPointerDown: actionLabel == null || widget.duration != null
+                  ? null
+                  : _pause,
               onPointerUp: _resume,
               onPointerCancel: _resume,
               child: DecoratedBox(

@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:chh_app/data/account_levels.dart';
 import 'package:chh_app/data/follow_index.dart';
 import 'package:chh_app/data/post_interaction_repository.dart';
+import 'package:chh_app/data/user_group_levels.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/models/models.dart';
 import 'package:chh_app/models/post_interaction.dart';
+import 'package:chh_app/network/chh_client.dart';
 import 'package:chh_app/parser/post_action_parser.dart';
 import 'package:chh_app/widgets/post_action_menu.dart';
 import 'package:chh_app/widgets/chhers_loader.dart';
@@ -13,6 +17,43 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:html/parser.dart' as html;
+
+class _GroupClient extends ChhClient {
+  final requests = <String?>[];
+  final String restrictedPage;
+  final String allowedPage;
+
+  _GroupClient(this.restrictedPage, this.allowedPage) : super(fetchers: []);
+
+  factory _GroupClient.fromFixtures() => _GroupClient(
+    File('test/fixtures/user_groups/gid-41.html').readAsStringSync(),
+    File('test/fixtures/user_groups/gid-48.html').readAsStringSync(),
+  );
+
+  @override
+  Future<String> getHtml(
+    Uri url, {
+    bool refresh = false,
+    bool fallback = true,
+    bool Function()? shouldContinue,
+  }) async {
+    final gid = url.queryParameters['gid'];
+    requests.add(gid);
+    return switch (gid) {
+      '41' => restrictedPage,
+      '48' => allowedPage,
+      _ => throw StateError('Unexpected gid $gid'),
+    };
+  }
+}
+
+UserProfile _profile(String uid, int gid) => UserProfile(
+  uid: uid,
+  sourceUid: uid,
+  name: '帐号 $uid',
+  group: gid == 41 ? '能天使' : '小恶魔',
+  groupId: gid,
+);
 
 Post menuPost() => Post(
   pid: 20,
@@ -62,6 +103,8 @@ Future<void> openMenu(
   String? Function()? identity,
   int Function()? revision,
   FollowIndex? follows,
+  AccountLevels? levels,
+  UserGroupLevels? groups,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -86,6 +129,8 @@ Future<void> openMenu(
                 sessionIdentity: identity,
                 sessionRevision: revision,
                 follows: follows,
+                levels: levels,
+                groups: groups,
               );
               selected?.call(result);
             },
@@ -101,6 +146,113 @@ Future<void> openMenu(
 }
 
 void main() {
+  testWidgets('评分和点评按各账号新鲜的组权限决定', (tester) async {
+    final client = _GroupClient.fromFixtures();
+    var now = DateTime.utc(2026, 12, 3);
+    final groups = UserGroupLevels(client, now: () => now);
+    unawaited(groups.lookup(41));
+    unawaited(groups.lookup(48));
+    await tester.pump();
+    final levels = AccountLevels(
+      fetchProfile: (_) async => throw StateError('已有账号等级'),
+      isActive: (_) => true,
+    )..put(_profile('9001', 41));
+    levels.put(_profile('9002', 48));
+    var uid = '9001';
+    var ratingChecks = 0;
+    await openMenu(
+      tester,
+      identity: () => uid,
+      levels: levels,
+      groups: groups,
+      post: const Post(
+        pid: 20,
+        floor: 2,
+        author: '测试作者',
+        timeRaw: '',
+        content: [],
+        actions: PostActionCapabilities(comment: PostActionPermission.denied),
+      ),
+      check: () async {
+        ratingChecks++;
+        return form();
+      },
+    );
+    expect(find.text('评分'), findsNothing);
+    expect(find.text('点评'), findsNothing);
+    expect(ratingChecks, 0);
+    expect(client.requests, ['41', '48']);
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    uid = '9002';
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.text('评分'), findsOneWidget);
+    expect(find.text('点评'), findsOneWidget);
+    expect(find.text('此楼层无法点评'), findsOneWidget);
+    expect(ratingChecks, 1);
+    expect(client.requests, ['41', '48']);
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    uid = '9001';
+    now = now.add(const Duration(days: 7));
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.text('评分'), findsOneWidget);
+    expect(find.text('点评'), findsOneWidget);
+    expect(ratingChecks, 2);
+    expect(client.requests, ['41', '48', '41']);
+  });
+
+  testWidgets('后台补到权限后，已打开的菜单保持原有行数', (tester) async {
+    final client = _GroupClient.fromFixtures();
+    final groups = UserGroupLevels(client);
+    final profile = Completer<UserProfile>();
+    final profileRequests = <String>[];
+    final levels = AccountLevels(
+      fetchProfile: (uid) {
+        profileRequests.add(uid);
+        return profile.future;
+      },
+      isActive: (uid) => uid == '9001',
+    );
+    var ratingChecks = 0;
+    await openMenu(
+      tester,
+      identity: () => '9001',
+      levels: levels,
+      groups: groups,
+      check: () async {
+        ratingChecks++;
+        return form();
+      },
+    );
+    expect(profileRequests, ['9001']);
+    expect(client.requests, isEmpty);
+    expect(find.text('评分'), findsOneWidget);
+    expect(find.text('点评'), findsOneWidget);
+    expect(ratingChecks, 1);
+
+    profile.complete(_profile('9001', 41));
+    await tester.pumpAndSettle();
+    expect(client.requests, ['41']);
+    expect(groups.fresh(41)?.canRate, isFalse);
+    expect(find.text('评分'), findsOneWidget);
+    expect(find.text('点评'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.text('评分'), findsNothing);
+    expect(find.text('点评'), findsNothing);
+    expect(ratingChecks, 1);
+    expect(profileRequests, ['9001']);
+    expect(client.requests, ['41']);
+  });
+
   testWidgets('关注行先于黑名单，切换后关闭菜单并反馈', (tester) async {
     final index = FollowIndex.forTesting(null);
     addTearDown(index.dispose);

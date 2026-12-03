@@ -18,9 +18,9 @@ import 'thread_parser.dart';
 /// 门户条目 article-{aid} 可能 302 到 thread-{tid}。落地页有楼层容器就是帖子,
 /// tid 优先取 canonical 链接,取不到再从正文里的帖子链接兜底。
 int? threadBehindArticle(String html) =>
-    _threadBehindArticle(html_parser.parse(html), html);
+    threadBehindArticleDocument(html_parser.parse(html), html);
 
-int? _threadBehindArticle(dom.Document doc, String html) {
+int? threadBehindArticleDocument(dom.Document doc, String html) {
   final isThread =
       doc.querySelector('#postlist') != null ||
       doc.querySelector('table[id^="pid"]') != null;
@@ -35,9 +35,9 @@ int? _threadBehindArticle(dom.Document doc, String html) {
 }
 
 /// 落地页的标题
-String titleOfPage(String html) => _titleOfPage(html_parser.parse(html));
+String titleOfPage(String html) => titleOfDocument(html_parser.parse(html));
 
-String _titleOfPage(dom.Document doc) {
+String titleOfDocument(dom.Document doc) {
   final subject = cleanText(doc.getElementById('thread_subject')?.text);
   if (subject.isNotEmpty) return subject;
   final t = cleanText(doc.querySelector('title')?.text);
@@ -52,12 +52,12 @@ ArticleDetail parseArticle(String html, {required int aid}) =>
 /// 分流、标题与正文共用落地页 DOM，避免文章打开时重复解析整页。
 PortalContent parsePortalContent(String html, {required int aid}) {
   final doc = html_parser.parse(html);
-  final tid = _threadBehindArticle(doc, html);
+  final tid = threadBehindArticleDocument(doc, html);
   return tid == null
       ? ArticleContent(_parseArticle(doc, aid: aid))
       : ThreadContent(
           tid,
-          _titleOfPage(doc),
+          titleOfDocument(doc),
           detail: parseThreadDocument(doc, html, tid: tid),
         );
 }
@@ -87,7 +87,9 @@ ArticleDetail _parseArticle(dom.Document doc, {required int aid}) {
     author: _bylineName(meta, '原作者') ?? _bylineName(meta, '发布者'),
     categoryName: category,
     // 门户文章图是直链 src,parseContentBlocks 的候选链已覆盖
-    content: body == null ? const [] : parseContentBlocks(body),
+    content: body == null
+        ? const []
+        : parseContentBlocks(body, richText: false),
     page: parsePager(doc),
   );
 }
@@ -106,8 +108,12 @@ String? _bylineName(String meta, String label) {
 ///   <p class="xg1">2026-01-01 12:00| 发布者: <a href="space-uid-1001.html">示例发布者</a>| 原作者: 示例原作者</p>
 /// ```
 /// 编辑常代发他人的评测,评论区里真正答疑的多是原作者,所以两者都算作者。
-({String? uid, Set<String> names}) parseArticleAuthors(String html) {
-  final doc = html_parser.parse(html);
+({String? uid, Set<String> names}) parseArticleAuthors(String html) =>
+    parseArticleDocumentAuthors(html_parser.parse(html));
+
+({String? uid, Set<String> names}) parseArticleDocumentAuthors(
+  dom.Document doc,
+) {
   final meta = doc.querySelector('.vw > .h > p.xg1');
   if (meta == null) return (uid: null, names: const <String>{});
   final publisher = findUserLink(meta);

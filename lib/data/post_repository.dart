@@ -4,7 +4,7 @@
 ///   1. POST 走传输层的统一通道:直连优先、WebView 兜底。安卓 WebView 会被站点
 ///      防护当成移动端机器人(Chromium 客户端提示改不掉),POST 体在挑战跳转中丢失。
 ///   2. formhash 每页刷新,所以每次提交前重新取表单,不缓存。
-///   3. 只做用户主动触发的单次提交,不自动重试、不批量操作。
+///   3. 正文提交由用户主动触发，每次只提交一次。
 library;
 
 import '../core/app_log.dart';
@@ -12,12 +12,19 @@ import '../core/chh_urls.dart';
 import '../models/models.dart';
 import '../network/chh_client.dart';
 import '../network/chh_fetcher.dart';
+import '../parser/image_dimensions.dart';
 import '../parser/post_form_parser.dart';
 import '../parser/upload_parser.dart';
 
 class PostRepository {
   final ChhClient client;
-  const PostRepository(this.client);
+  final int Function()? sessionRevision;
+  const PostRepository(this.client, {this.sessionRevision});
+
+  static const _sessionChanged = PostResult(
+    PostResultKind.failed,
+    '账号已切换，请重新打开编辑器',
+  );
 
   /// 取快速回复表单。拿不到表单说明这个帖子当前不可回复(权限、关闭、登录墙)。
   Future<PostForm?> replyForm(int tid, {int page = 1}) async {
@@ -32,6 +39,7 @@ class PostRepository {
   ///
   /// [quotePid] 非空即取该楼的高级引用表单，保留站点生成的引用和通知字段。
   /// [images] 是已上传图片的附件编号:快速回复表单没有附件字段,带图时同样走完整回复表单。
+  /// [imagesInMessage] 保留编辑器已写入正文的附件及段落位置。
   Future<PostResult> reply({
     required int tid,
     required int fid,
@@ -39,13 +47,19 @@ class PostRepository {
     int? quotePid,
     int page = 1,
     List<String> images = const [],
+    bool imagesInMessage = false,
   }) async {
+    final revision = sessionRevision?.call();
     // 引用回复与快速回复用的是两套表单,先按场景取对应的那一套
     final advanced = quotePid != null || images.isNotEmpty;
     final pageUrl = _replyPage(tid: tid, fid: fid, pid: quotePid, page: page);
     final form = advanced
-        ? parseAdvancedPostForm(await client.getHtml(pageUrl, refresh: true))
+        ? parseAdvancedPostForm(
+            await client.getHtml(pageUrl, refresh: true),
+            page: pageUrl,
+          )
         : await replyForm(tid, page: page);
+    if (revision != sessionRevision?.call()) return _sessionChanged;
     if (form == null) {
       return const PostResult(PostResultKind.failed, '当前无法回复这个帖子');
     }
@@ -65,12 +79,12 @@ class PostRepository {
       }
     }
 
-    return _submit(form, page: pageUrl, {
-      'message': withImages(body, images),
+    return _submit(form, page: pageUrl, images: images, replyTid: tid, {
+      'message': imagesInMessage ? body : withImages(body, images),
       'subject': form.hidden['subject'] ?? '',
       'usesig': form.hidden['usesig'] ?? '1',
       'replysubmit': 'yes',
-      if (advanced) ..._plainText,
+      if (advanced || imagesInMessage) ..._plainText,
       ...attachmentFields(images),
     });
   }
@@ -91,9 +105,15 @@ class PostRepository {
     required int tid,
     required int fid,
   }) async {
-    final html = await client.getHtml(_replyPage(tid: tid, fid: fid));
-    return parseAdvancedPostForm(html)?.upload;
+    final page = _replyPage(tid: tid, fid: fid);
+    final html = await client.getHtml(page, refresh: true);
+    return parseAdvancedPostForm(html, page: page)?.upload;
   }
+
+  static final _defaultUploadPage = Uri.parse('${ChhUrls.base}/');
+
+  int? imageLongEdgeLimit(UploadContext context) =>
+      client.imageLongEdgeLimit(context.page ?? _defaultUploadPage);
 
   /// 上传一张已处理好的图片,成功返回附件编号
   ///
@@ -104,10 +124,21 @@ class PostRepository {
     required String filename,
     required String contentType,
   }) async {
-    final url = Uri.parse(
-      '${ChhUrls.base}/misc.php?mod=swfupload&operation=upload'
-      '&uid=${context.uid}&hash=${context.hash}&simple=1&type=image',
-    );
+    final page = context.page ?? _defaultUploadPage;
+    final fid = page.queryParameters['fid'];
+    final url = page
+        .resolve('misc.php')
+        .replace(
+          queryParameters: {
+            'mod': 'swfupload',
+            'operation': 'upload',
+            'fid': ?fid,
+            'uid': context.uid,
+            'hash': context.hash,
+            'simple': '2',
+            'type': 'image',
+          },
+        );
     final resp = await client.postMultipart(
       url,
       {'uid': context.uid, 'hash': context.hash},
@@ -118,38 +149,86 @@ class PostRepository {
         bytes: bytes,
       ),
     );
-    if (resp.rejectedBeforeApp) {
+    if (resp.status != 413 && resp.rejectedBeforeApp) {
       return UploadFailed(resp.status <= 0 ? '网络不可用，图片没有上传' : '上传请求被拦截，请稍后重试');
     }
-    final outcome = parseUploadResponse(resp.body, status: resp.status);
-    if (outcome is UploadFailed) AppLog.w('UPLOAD', outcome.message);
+    final outcome = parseUploadResponse(
+      resp.body,
+      status: resp.status,
+      maxAttachNum: context.maxAttachNum,
+    );
+    switch (outcome) {
+      case UploadFailed(:final message):
+        AppLog.w('UPLOAD', message);
+      case UploadSucceeded(relativePath: final path?):
+        final attachment = _storedImageUrl(page, context.attachmentBase, path);
+        if (attachment == null) break;
+        final prefix = await client.readImagePrefix(attachment);
+        if (prefix == null) break;
+        final source = readImageDimensions(bytes);
+        final stored = readImageDimensions(prefix);
+        if (source != null &&
+            stored != null &&
+            stored.longEdge < source.longEdge) {
+          client.rememberImageLongEdgeLimit(page, stored.longEdge);
+        }
+      case UploadSucceeded():
+        break;
+    }
     return outcome;
+  }
+
+  Uri? _storedImageUrl(Uri page, String directory, String path) {
+    if (!RegExp(r'^[\w.-]+(?:/[\w.-]+)*$').hasMatch(path) ||
+        path.split('/').any((part) => part == '.' || part == '..')) {
+      return null;
+    }
+    final relative = Uri.tryParse(directory);
+    if (relative == null) return null;
+    final base = page.resolveUri(relative);
+    if (!{'http', 'https'}.contains(base.scheme) ||
+        base.host.isEmpty ||
+        base.userInfo.isNotEmpty ||
+        base.hasQuery ||
+        base.hasFragment ||
+        (base.scheme == 'http' && base.origin != page.origin)) {
+      return null;
+    }
+    final root = base.path.endsWith('/') ? base.path : '${base.path}/';
+    return base.replace(path: '${root}forum/$path');
   }
 
   Uri _newThreadPage(int fid) =>
       Uri.parse('${ChhUrls.base}/forum.php?mod=post&action=newthread&fid=$fid');
 
   /// 取发主题表单。顺带给出这个版块的分类选项。
-  Future<PostForm?> newThreadForm(int fid) async => parseAdvancedPostForm(
-    await client.getHtml(_newThreadPage(fid), refresh: true),
-  );
+  Future<PostForm?> newThreadForm(int fid) async {
+    final page = _newThreadPage(fid);
+    return parseAdvancedPostForm(
+      await client.getHtml(page, refresh: true),
+      page: page,
+    );
+  }
 
-  /// 发主题
+  /// 发主题。调用者已把附件标记写进 BBCode 时，通过 [imagesInMessage] 保留段落边界。
   Future<PostResult> createThread({
     required int fid,
     required String subject,
     required String message,
     int? typeid,
     List<String> images = const [],
+    bool imagesInMessage = false,
   }) async {
+    final revision = sessionRevision?.call();
     final form = await newThreadForm(fid);
+    if (revision != sessionRevision?.call()) return _sessionChanged;
     if (form == null) {
       return const PostResult(PostResultKind.failed, '当前版块无法发表主题');
     }
 
-    return _submit(form, page: _newThreadPage(fid), {
+    return _submit(form, page: _newThreadPage(fid), images: images, {
       'subject': subject,
-      'message': withImages(message, images),
+      'message': imagesInMessage ? message : withImages(message, images),
       if (typeid != null && typeid > 0) 'typeid': '$typeid',
       'topicsubmit': 'yes',
       ..._plainText,
@@ -169,7 +248,21 @@ class PostRepository {
     PostForm form,
     Map<String, String> entered, {
     required Uri page,
+    required List<String> images,
+    int? replyTid,
   }) async {
+    final unused = form.unusedAttachmentAids;
+    if (unused != null && images.isNotEmpty) {
+      final missing = images.toSet().difference(unused);
+      if (missing.isNotEmpty) {
+        return PostResult(
+          PostResultKind.failed,
+          '图片上传失败，请重试',
+          missingAttachmentAids: Set.unmodifiable(missing),
+          upload: form.upload,
+        );
+      }
+    }
     if (form.hasCaptcha) {
       return PostResult(
         PostResultKind.needCaptcha,
@@ -192,7 +285,22 @@ class PostRepository {
     }
 
     // 提交成功会改变帖子内容,清掉缓存避免用户看到旧页面
-    final result = parsePostResult(resp.body, status: resp.status);
+    final result = parsePostResult(
+      resp.body,
+      status: resp.status,
+      attachmentAids: images.toSet(),
+      redirectTarget: resp.redirectTarget,
+      landedAt: resp.landedAt,
+      replyTid: replyTid,
+      subject: entered['subject'],
+    );
+    if (result.unboundAttachmentCount > 0) {
+      AppLog.w(
+        'POST',
+        '已发布但缺少 ${result.unboundAttachmentCount} 张图片 '
+            'tid=${result.tid} pid=${result.pid}',
+      );
+    }
     AppLog.i('POST', '结果 ${result.kind.name} ${result.message}');
     if (result.isSuccess) client.clearCache();
     // 表单里没认出验证码、站点却要求验证:这次没有发出去,同样改到真实页面完成

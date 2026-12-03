@@ -22,7 +22,7 @@ class ComposerDictationText extends StatefulWidget {
     required this.field,
   });
 
-  final DictationController dictation;
+  final DictationController? dictation;
   final SmileyEditingController editor;
   final Widget Function({bool hideHint, bool listening}) field;
 
@@ -111,7 +111,8 @@ class _ComposerDictationTextState extends State<ComposerDictationText>
     _sync();
   }
 
-  void _listen(DictationController controller, bool attach) {
+  void _listen(DictationController? controller, bool attach) {
+    if (controller == null) return;
     if (attach) {
       controller.addListener(_sync);
       controller.visual.addListener(_visualChanged);
@@ -138,13 +139,26 @@ class _ComposerDictationTextState extends State<ComposerDictationText>
     _transcript = '';
     _rangeStart = _finishedEnd = -1;
     _listening = _cut = _canceling = false;
+    _hideHint = false;
     _flights = const [];
-    _flyOverlay.hide();
+    if (_flyOverlay.isShowing) {
+      final scheduler = SchedulerBinding.instance;
+      if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        scheduler.addPostFrameCallback((_) {
+          if (mounted && _flights.isEmpty && _flyOverlay.isShowing) {
+            _flyOverlay.hide();
+          }
+        });
+      } else {
+        _flyOverlay.hide();
+      }
+    }
     _clearInk();
   }
 
   void _sync() {
     final controller = widget.dictation;
+    if (controller == null) return;
     final frame = controller.value;
     final wasListening = _listening;
     final hadHiddenHint = _hideHint;
@@ -264,8 +278,9 @@ class _ComposerDictationTextState extends State<ComposerDictationText>
   }
 
   void _syncAppearance({bool notify = true}) {
+    if (widget.dictation == null) return;
     final ranges = <VoiceTextRange>[];
-    final review = switch (widget.dictation.value.phase) {
+    final review = switch (widget.dictation?.value.phase) {
       DictationPhase.review ||
       DictationPhase.errorNetwork ||
       DictationPhase.errorUnavailable => _tokens.accentFill,
@@ -524,7 +539,9 @@ class _ComposerDictationTextState extends State<ComposerDictationText>
         _T.cursorWidth,
         height,
       );
-      final volume = _reduced ? 0.0 : widget.dictation.visual.value.volume;
+      final volume = _reduced
+          ? 0.0
+          : widget.dictation?.visual.value.volume ?? 0;
       final alpha =
           _T.cursorOpacity +
           (1 - _T.cursorOpacity) * math.min(1, volume * _T.cursorVolumeGain);
@@ -539,7 +556,8 @@ class _ComposerDictationTextState extends State<ComposerDictationText>
   void _paintFly(Canvas canvas, Size size) {
     final box = _flyKey.currentContext?.findRenderObject();
     if (box is! RenderBox) return;
-    final frame = widget.dictation.visual.value;
+    final frame = widget.dictation?.visual.value;
+    if (frame == null) return;
     final center = frame.dropCenter;
     final elapsed = frame.flyElapsed;
     final shift = -box.localToGlobal(Offset.zero);
@@ -608,18 +626,19 @@ class _ComposerDictationTextState extends State<ComposerDictationText>
           key: _fieldKey,
           child: widget.field(hideHint: _hideHint, listening: _listening),
         ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: ExcludeSemantics(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  key: _textKey,
-                  painter: _TextPaint(_paintText, _repaint),
+        if (widget.dictation != null)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    key: _textKey,
+                    painter: _TextPaint(_paintText, _repaint),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     ),
   );

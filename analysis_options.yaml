@@ -13,6 +13,8 @@ analyzer:
   # 构建产物(含 build/qa 里留存的验收脚本副本)不是源码,不参与分析
   exclude:
     - build/**
+    # 独立的轮播设计实验使用自己的 pubspec 和分析配置。
+    - design-prototypes/swiper-components-2026-11-05/**
 
 linter:
   # The lint rules applied to this project can be customized in the

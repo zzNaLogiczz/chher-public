@@ -152,6 +152,14 @@ class ChhUrls {
   static Uri pmUsers() =>
       Uri.parse('$base/home.php?mod=spacecp&ac=pm&op=getpmuser&inajax=1');
 
+  /// Group PM links can open the live chat instead of the paged record.
+  static Uri pmHistory(String viewUrl) {
+    final uri = Uri.parse(viewUrl).removeFragment();
+    final query = uri.queryParameters;
+    if (query['subop'] != 'view' || !query.containsKey('daterange')) return uri;
+    return uri.replace(queryParameters: {...query}..remove('daterange'));
+  }
+
   /// 收藏:type = all / thread / forum / article
   static Uri favorite({String type = 'all', int page = 1}) =>
       Uri.parse('$base/home.php').replace(

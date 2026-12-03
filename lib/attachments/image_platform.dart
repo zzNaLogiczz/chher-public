@@ -36,10 +36,10 @@ abstract class ImagePlatform {
   /// 打开系统选图;取消时返回空列表
   Future<List<String>> pick(int max);
 
-  /// 读入并解码(按 EXIF 转正);动图只读不解码
+  /// 转为 sRGB 并按 EXIF 转正；动图只读不解码。
   Future<SourceImage> open(String uri);
 
-  /// 缩到最长边不超过 [maxSide] 后编码成文件;[png] 为 false 时编码为 JPEG
+  /// 缩到最长边不超过 [maxSide] 后去掉元数据，编码成 PNG 或 JPEG。
   Future<EncodedImage> encode(
     int handle, {
     required int maxSide,
@@ -71,6 +71,7 @@ class ChannelImagePlatform implements ImagePlatform {
   Future<SourceImage> open(String uri) async {
     final m = (await _channel.invokeMapMethod<String, Object?>('open', {
       'uri': uri,
+      'colorSpace': 'srgb',
     }))!;
     return SourceImage(
       handle: m['handle']! as int,
@@ -96,6 +97,7 @@ class ChannelImagePlatform implements ImagePlatform {
       'maxSide': maxSide,
       'quality': quality,
       'format': png ? 'png' : 'jpeg',
+      'stripMetadata': true,
     }),
   );
 

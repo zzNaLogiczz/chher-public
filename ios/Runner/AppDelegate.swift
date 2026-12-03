@@ -3,6 +3,7 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private lazy var imageUpload = ImageUploadBridge()
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -46,7 +47,11 @@ import UIKit
     FlutterMethodChannel(name: "chh/image", binaryMessenger: messenger)
       .setMethodCallHandler { [weak self] call, result in
         guard call.method == "save" else {
-          result(FlutterMethodNotImplemented)
+          if let self {
+            self.imageUpload.handle(call, result: result)
+          } else {
+            result(FlutterMethodNotImplemented)
+          }
           return
         }
         guard let self = self,

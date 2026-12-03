@@ -31,13 +31,15 @@ void main() {
     addTearDown(
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
-    final rig = await _mount(tester, create: () => engine);
+    final rig = await _mount(tester, create: () => engine, withImage: true);
     final touch = tester.getCenter(_voice) - const Offset(32, 0);
+    final stripCenter = tester.getCenter(find.byType(ComposerToolStrip));
+    expect(touch.dx - stripCenter.dx, lessThan(-32));
     final press = await tester.startGesture(touch);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
     final liquid = _liquidPainter(tester);
-    expect(liquid.motion.frame.origin, -32);
+    expect(liquid.motion.frame.origin, touch.dx - stripCenter.dx);
     expect(liquid.motion.frame.spread, allOf(greaterThan(0), lessThan(1)));
     for (var i = 0; i < 32; i++) {
       await tester.pump(const Duration(milliseconds: 16));
@@ -734,6 +736,7 @@ Future<_VoiceRig> _mount(
   WidgetTester tester, {
   bool supportsAnnounce = false,
   bool reducedMotion = false,
+  bool withImage = false,
   FakeSpeechEngine Function()? create,
 }) async {
   final rig = _VoiceRig(tester, create);
@@ -759,6 +762,9 @@ Future<_VoiceRig> _mount(
                       builder: (context, _) => ComposerToolStrip(
                         voice: VoiceBar(controller: rig.controller),
                         voiceActive: rig.controller.barExpanded,
+                        image: withImage
+                            ? const ComposerImageTool(onPressed: null)
+                            : null,
                         send: const SizedBox.shrink(),
                       ),
                     ),

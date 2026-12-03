@@ -29,6 +29,7 @@ class HeaderBadges {
   /// 当前登录账号。页头 `#um strong.vwmy a` 就是它(PAGE_SPEC §6.1)。
   final String? userName;
   final String? uid;
+  final String? group;
 
   /// 页头上的头像地址
   final String? avatarSrc;
@@ -42,6 +43,7 @@ class HeaderBadges {
     this.pmPrompt = false,
     this.userName,
     this.uid,
+    this.group,
     this.avatarSrc,
     this.headerSample,
   });
@@ -64,10 +66,12 @@ class HeaderBadges {
       other.messages == messages &&
       other.pmPrompt == pmPrompt &&
       other.userName == userName &&
-      other.uid == uid;
+      other.uid == uid &&
+      other.group == group;
 
   @override
-  int get hashCode => Object.hash(notices, messages, pmPrompt, userName, uid);
+  int get hashCode =>
+      Object.hash(notices, messages, pmPrompt, userName, uid, group);
 
   @override
   String toString() => '提醒 $notices 私信 $messages 账号 ${userName ?? '-'}';
@@ -87,6 +91,9 @@ HeaderBadges? parseHeaderDocument(dom.Document doc) {
   final um = doc.querySelector('#um') ?? _headerByLogout(doc);
   if (um == null) return null;
   final me = _currentUser(um);
+  final group = cleanText(
+    um.querySelector('a[href*="ac=usergroup"]')?.text,
+  ).replaceFirst(RegExp(r'^用户组\s*[:：]\s*'), '');
 
   // 页头自带头像。实测是 small 尺寸,只在取不到 uid 时用它兜底。
   final avatarEl =
@@ -100,6 +107,7 @@ HeaderBadges? parseHeaderDocument(dom.Document doc) {
     pmPrompt: pmPrompt,
     userName: me?.name,
     uid: me?.uid,
+    group: group.isEmpty ? null : group,
     avatarSrc: (avatar == null || avatar.isEmpty)
         ? null
         : ChhUrls.absolutize(avatar),

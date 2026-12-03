@@ -15,14 +15,17 @@ class ChhersLoadingTransition extends StatefulWidget {
     this.contentRevision,
     this.onContentReady,
     this.overlapExit = false,
-  }) : sliver = false;
+    this.waiting = false,
+  }) : assert(!waiting || overlapExit),
+       sliver = false;
 
   const ChhersLoadingTransition.sliver({
     super.key,
     required this.child,
     required this.placeholderBuilder,
     this.contentRevision,
-  }) : onContentReady = null,
+  }) : waiting = false,
+       onContentReady = null,
        overlapExit = false,
        sliver = true,
        size = ChhersLoaderSize.page,
@@ -35,6 +38,10 @@ class ChhersLoadingTransition extends StatefulWidget {
   final bool sliver;
   final bool animateOnMount;
   final bool overlapExit;
+
+  /// Keeps a viewport mounted under the loading mark until its result arrives.
+  final bool waiting;
+  bool get _waiting => waiting || child == null;
 
   final Object? contentRevision;
 
@@ -80,7 +87,7 @@ class _ChhersLoadingTransitionState extends State<ChhersLoadingTransition>
   @override
   void didUpdateWidget(covariant ChhersLoadingTransition oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.child == null && oldWidget.child != null) {
+    if (widget._waiting && !oldWidget._waiting) {
       _reveal = false;
       _contentReady = false;
       if (_showing) {
@@ -88,7 +95,7 @@ class _ChhersLoadingTransitionState extends State<ChhersLoadingTransition>
       } else {
         _exit.value = 1;
       }
-    } else if (widget.child != null && oldWidget.child == null) {
+    } else if (!widget._waiting && oldWidget._waiting) {
       if (_showing && _foreground && TickerMode.valuesOf(context).enabled) {
         if (widget.overlapExit) {
           _exit.reverse(from: 15 / 16);
@@ -114,7 +121,7 @@ class _ChhersLoadingTransitionState extends State<ChhersLoadingTransition>
   }
 
   void _skipExit() {
-    if (widget.child == null || !_showing) return;
+    if (widget._waiting || !_showing) return;
     _exit.stop();
     _showing = false;
   }
@@ -130,22 +137,22 @@ class _ChhersLoadingTransitionState extends State<ChhersLoadingTransition>
   Widget build(BuildContext context) {
     final child = widget.child;
     if (widget.overlapExit) {
-      if (child != null) _reportContentLayout();
+      if (!widget._waiting) _reportContentLayout();
       return Stack(
         fit: StackFit.expand,
         children: [
           if (child != null)
             ExpressivePageReveal(
-              active: true,
+              active: !widget._waiting,
               startOnFirstFrame: true,
               animateOnMount: _showing || widget.animateOnMount,
               revision: widget.contentRevision,
               child: child,
             ),
-          if (child == null || _showing)
+          if (widget._waiting || _showing)
             Positioned.fill(
               key: const ValueKey('loading-mark'),
-              child: _placeholder(waiting: child == null),
+              child: _placeholder(waiting: widget._waiting),
             ),
         ],
       );
@@ -187,9 +194,7 @@ class _ChhersLoadingTransitionState extends State<ChhersLoadingTransition>
     if (!_contentReady && widget.onContentReady != null) {
       _contentReady = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted &&
-            widget.child != null &&
-            (!_showing || widget.overlapExit)) {
+        if (mounted && !widget._waiting && (!_showing || widget.overlapExit)) {
           widget.onContentReady?.call();
         }
       });

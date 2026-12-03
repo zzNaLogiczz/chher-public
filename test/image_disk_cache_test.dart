@@ -12,7 +12,11 @@ void main() {
 
   setUp(() => dir = Directory.systemTemp.createTempSync('imgcache_test_'));
   tearDown(() {
-    if (dir.existsSync()) dir.deleteSync(recursive: true);
+    try {
+      dir.deleteSync(recursive: true);
+    } on PathNotFoundException {
+      // 并发清理已删掉时不再重复删除
+    }
   });
 
   test('written bytes read back and hit counter increments', () async {

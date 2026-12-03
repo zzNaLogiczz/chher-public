@@ -236,12 +236,6 @@ void main() {
       final now = chhClient.now().millisecondsSinceEpoch;
       final past = now - const Duration(minutes: 16).inMilliseconds;
       final fresh = now - const Duration(minutes: 2).inMilliseconds;
-      spaceRepo.meCache
-        ..select('1001')
-        ..put(
-          const UserProfile(uid: '1001', name: 'Account 1001', groupId: 38),
-        );
-      addTearDown(() => spaceRepo.meCache.select(null));
       final vault = await _open(tester, [
         _account(
           1003,
@@ -268,6 +262,30 @@ void main() {
         ),
         _account(1005, checkedAt: fresh, lastUsedAt: 40),
       ]);
+      final badges = chhSession.badges;
+      for (final (uid, gid, group) in [
+        ('1002', 41, '能天使'),
+        ('1001', 38, '天使'),
+      ]) {
+        chhSession.badges = HeaderBadges(
+          notices: 0,
+          messages: 0,
+          uid: uid,
+          userName: 'Account $uid',
+        );
+        accountLevels.put(
+          UserProfile(
+            uid: uid,
+            sourceUid: uid,
+            name: 'Account $uid',
+            group: group,
+            groupId: gid,
+          ),
+        );
+        addTearDown(() => accountLevels.remove(uid));
+      }
+      chhSession.badges = badges;
+      await tester.pumpAndSettle();
       expect(
         tester
             .widgetList<AccountListRow>(find.byType(AccountListRow))
@@ -300,6 +318,17 @@ void main() {
       expect(
         find.descendant(of: _row(1001), matching: find.byType(LevelBadge)),
         findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<LevelBadge>(
+              find.descendant(
+                of: _row(1002),
+                matching: find.byType(LevelBadge),
+              ),
+            )
+            .gid,
+        41,
       );
       expect(
         find.descendant(of: _row(1002), matching: find.text('5')),

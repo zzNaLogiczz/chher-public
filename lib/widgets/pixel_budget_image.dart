@@ -4,6 +4,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 import 'cached_net_image.dart';
 
+/// Bound the decoded LRU for images no longer in use. Live image streams and
+/// the encoded disk cache continue to serve the current route and return path.
+void configureDecodedImageCache(ImageCache cache) {
+  cache.maximumSizeBytes = 48 << 20;
+}
+
 /// Automatic previews have a pixel budget; explicit original viewing is separate.
 const previewImagePixelBudget = 4 * 1024 * 1024;
 

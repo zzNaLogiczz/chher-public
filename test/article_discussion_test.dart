@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:chh_app/core/chh_urls.dart';
 import 'package:chh_app/data/article_discussion_repository.dart';
@@ -10,6 +11,8 @@ import 'package:chh_app/models/models.dart';
 import 'package:chh_app/network/chh_client.dart';
 import 'package:chh_app/network/chh_fetcher.dart';
 import 'package:chh_app/parser/article_comments_parser.dart';
+import 'package:chh_app/parser/parser_worker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String fixture(String file) => File('test_data/$file').readAsStringSync();
@@ -52,6 +55,13 @@ class FakeDiscussionFetcher extends ChhFetcher {
     return result;
   }
 }
+
+Future<({String? isolate, R value})> _recordParserIsolate<M, R>(
+  ({ComputeCallback<M, R> callback, M message}) input,
+) async => (
+  isolate: Isolate.current.debugName,
+  value: await input.callback(input.message),
+);
 
 void main() {
   group('portal comment source contracts', () {
@@ -198,10 +208,28 @@ void main() {
           ),
           commentsUrl: fixture('article_comments_synthetic.html'),
         });
-        final client = ChhClient(fetchers: [transport]);
+        final parserIsolates = <String?>[];
+        Future<R> traceParser<M, R>(
+          ComputeCallback<M, R> callback,
+          M message,
+        ) async {
+          final parsed = await dispatchParserInWorker(
+            _recordParserIsolate<M, R>,
+            (callback: callback, message: message),
+          );
+          parserIsolates.add(parsed.isolate);
+          return parsed.value;
+        }
+
+        final client = ChhClient(
+          fetchers: [transport],
+          dispatchParser: traceParser,
+        );
         await client.getHtml(ChhUrls.article(50001));
         final result = await ArticleDiscussionRepository(client).load(50001);
         expect(result.items, hasLength(2));
+        expect(parserIsolates, ['forum-parser', 'forum-parser']);
+        expect(parserIsolates, isNot(contains(Isolate.current.debugName)));
         expect(
           transport.gets.where(
             (url) => url == ChhUrls.article(50001).toString(),

@@ -633,7 +633,7 @@ class ChhClient {
       try {
         final resp = await f.postMultipart(url, fields, file);
         last = resp;
-        if (!resp.rejectedBeforeApp) {
+        if (resp.status == 413 || !resp.rejectedBeforeApp) {
           AppLog.i(
             'UPLOAD',
             '${f.name} ${AppLog.response(resp.status, resp.body)}',
@@ -646,6 +646,29 @@ class ChhClient {
       }
     }
     return last ?? const ChhResponse(-1, '', error: '没有可用的上传通道');
+  }
+
+  Future<Uint8List?> readImagePrefix(Uri url) async {
+    try {
+      return await fetchers
+          .whereType<ImagePrefixFetcher>()
+          .firstOrNull
+          ?.readImagePrefix(url);
+    } catch (_) {
+      // The upload has already succeeded; a probe can only refine later encodes.
+      return null;
+    }
+  }
+
+  final _imageLongEdgeLimits = <String, int>{};
+
+  int? imageLongEdgeLimit(Uri site) => _imageLongEdgeLimits[site.origin];
+
+  void rememberImageLongEdgeLimit(Uri site, int limit) {
+    final previous = imageLongEdgeLimit(site);
+    if (previous == null || limit < previous) {
+      _imageLongEdgeLimits[site.origin] = limit;
+    }
   }
 
   void clearCache() {

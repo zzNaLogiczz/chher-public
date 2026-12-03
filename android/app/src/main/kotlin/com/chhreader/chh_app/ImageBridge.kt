@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
@@ -18,11 +19,11 @@ import android.provider.MediaStore
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -43,23 +44,28 @@ internal class ImageBridge(
     private val sources = HashMap<Int, Source>()
     private var nextHandle = 1
     private var pendingPick: MethodChannel.Result? = null
+    private var pendingPickLimit = 1
     private var pendingSave: MethodChannel.Result? = null
     private var saveSource: File? = null
 
-    private class Source(val bytes: ByteArray, val format: String, val bitmap: Bitmap?) {
+    private class Source(val gif: ByteArray?, val width: Int, val height: Int, val bitmap: Bitmap?) {
         var scaledSide = 0
         var scaled: Bitmap? = null
     }
 
     init {
         // 上次进程留下的临时文件此时已无人引用
-        worker.execute { dir.deleteRecursively(); dir.mkdirs() }
+        if (firstBridge.getAndSet(false)) worker.execute { dir.deleteRecursively(); dir.mkdirs() }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "save" -> save(call.argument<String>("path"), result)
                 "pick" -> pick(call.argument<Int>("max") ?: 1, result)
-                "open" -> work(result) { open(call.argument<String>("uri")!!) }
+                "open" -> work(result) {
+                    require((call.argument<String>("colorSpace") ?: "srgb") == "srgb")
+                    open(call.argument<String>("uri")!!)
+                }
                 "encode" -> work(result) {
+                    require(call.argument<Boolean>("stripMetadata") != false)
                     encode(
                         call.argument<Int>("handle")!!,
                         call.argument<Int>("maxSide")!!,
@@ -116,10 +122,11 @@ internal class ImageBridge(
             result.success(emptyList<String>())
             return true
         }
-        val uris = mutableListOf<String>()
-        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri.toString()) }
-        if (uris.isEmpty()) data.data?.let { uris.add(it.toString()) }
-        result.success(uris)
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
+        if (uris.isEmpty()) data.data?.let { uris.add(it) }
+        val selected = uris.take(pendingPickLimit)
+        work(result) { cachePickedImages(selected) }
         return true
     }
 
@@ -138,6 +145,7 @@ internal class ImageBridge(
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, max > 1)
             }
         }
+        pendingPickLimit = max.coerceAtLeast(1)
         pendingPick = result
         try {
             activity.startActivityForResult(intent, REQUEST_PICK)
@@ -175,11 +183,19 @@ internal class ImageBridge(
     }
 
     private fun open(uri: String): Map<String, Any> {
-        val bytes = activity.contentResolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() }
+        val sourceUri = Uri.parse(uri)
+        val local = sourceUri.path?.let { File(it) }
+        if (sourceUri.scheme == "file" &&
+            !isSaveSource(local, activity.cacheDir, activity.codeCacheDir) &&
+            !isDraftSource(local, activity.filesDir)
+        ) {
+            throw IllegalArgumentException("image unavailable")
+        }
+        val bytes = activity.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
             ?: throw IllegalStateException("unreadable")
         val format = sniff(bytes)
         // 动图不解码：保留原字节才能保留动画
-        val bitmap = if (format == "gif") null else decode(bytes) ?: throw IllegalStateException("undecodable")
+        val bitmap = if (format == "gif") null else decode(bytes, format) ?: throw IllegalStateException("undecodable")
         val width: Int
         val height: Int
         if (bitmap != null) {
@@ -192,48 +208,91 @@ internal class ImageBridge(
             height = bounds.outHeight
         }
         val handle = nextHandle++
-        sources[handle] = Source(bytes, format, bitmap)
+        if (width <= 0 || height <= 0) throw IllegalStateException("invalid image size")
+        sources[handle] = Source(bytes.takeIf { format == "gif" }, width, height, bitmap)
         return mapOf("handle" to handle, "width" to width, "height" to height, "format" to format, "size" to bytes.size)
     }
 
-    /** 解码并转正；超大图在解码时就缩到最长边不超过 [MAX_SIDE]，避免整张大图进内存 */
-    private fun decode(bytes: ByteArray): Bitmap? {
+    private fun cachePickedImages(uris: List<Uri>): List<String> {
+        dir.mkdirs()
+        val files = mutableListOf<File>()
         try {
-            // ImageDecoder 会按 EXIF 方向转正
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val longest = max(info.size.width, info.size.height)
-                if (longest > MAX_SIDE) {
-                    val f = MAX_SIDE.toFloat() / longest
-                    decoder.setTargetSize(
-                        max(1, (info.size.width * f).roundToInt()),
-                        max(1, (info.size.height * f).roundToInt()),
-                    )
+            for (uri in uris) {
+                val id = UUID.randomUUID()
+                val file = File(dir, "$id.img")
+                files.add(file)
+                val input = activity.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("unreadable")
+                input.use { source -> file.outputStream().use { source.copyTo(it) } }
+                val header = ByteArray(16)
+                val size = file.inputStream().use { it.read(header) }
+                val extension = when (val format = sniff(header.copyOf(size.coerceAtLeast(0)))) {
+                    "jpeg" -> "jpg"
+                    "unknown" -> continue
+                    else -> format
                 }
+                val named = File(dir, "$id.$extension")
+                if (file.renameTo(named)) files[files.lastIndex] = named
             }
-        } catch (_: OutOfMemoryError) {
-            return null
-        } catch (_: Exception) {
-            // 交给 BitmapFactory 再试一次
+            return files.map { Uri.fromFile(it).toString() }
+        } catch (error: Exception) {
+            files.forEach { it.delete() }
+            throw error
         }
+    }
+
+    /** 解码并转正；超大图在解码时就缩到最长边不超过 [MAX_SIDE]，避免整张大图进内存 */
+    private fun decode(bytes: ByteArray, format: String): Bitmap? {
+        val srgb = ColorSpace.get(ColorSpace.Named.SRGB)
+        if (format == "heif") decodeFallback(bytes, srgb)?.let { return it }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val longest = max(bounds.outWidth, bounds.outHeight)
         var sample = 1
-        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+        while (longest / (sample * 2) >= MAX_SIDE) sample *= 2
         // 内存不足时加大采样再试，宁可分辨率降一档也不让选图失败
         repeat(OOM_RETRIES) {
             try {
                 val options = BitmapFactory.Options().apply {
                     inSampleSize = sample
                     inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inPreferredColorSpace = srgb
+                    if (longest / sample > MAX_SIDE) {
+                        inDensity = longest / sample
+                        inTargetDensity = MAX_SIDE
+                    }
                 }
-                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    ?: return decodeFallback(bytes, srgb)
                 return upright(decoded, bytes)
             } catch (_: OutOfMemoryError) {
                 sample *= 2
             }
         }
         return null
+    }
+
+    private fun decodeFallback(bytes: ByteArray, srgb: ColorSpace): Bitmap? = try {
+        // ImageDecoder handles EXIF itself, including container orientation.
+        val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetColorSpace(srgb)
+            val longest = max(info.size.width, info.size.height)
+            if (longest > MAX_SIDE) {
+                val factor = MAX_SIDE.toFloat() / longest
+                decoder.setTargetSize(
+                    max(1, (info.size.width * factor).roundToInt()),
+                    max(1, (info.size.height * factor).roundToInt()),
+                )
+            }
+        }
+        if (decoded.config == Bitmap.Config.ARGB_8888) decoded else try {
+            decoded.copy(Bitmap.Config.ARGB_8888, false)
+        } finally {
+            decoded.recycle()
+        }
+    } catch (_: Exception) {
+        null
     }
 
     /** BitmapFactory 不处理 EXIF 方向，这里按标签旋转或翻转 */
@@ -263,18 +322,48 @@ internal class ImageBridge(
     private fun encode(handle: Int, maxSide: Int, quality: Int, format: String): Map<String, Any> {
         val source = sources[handle] ?: throw IllegalStateException("closed")
         val base = source.bitmap ?: throw IllegalStateException("not decodable")
-        val bitmap = scaled(source, base, maxSide)
-        val out = ByteArrayOutputStream()
-        if (format == "png") {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        } else {
-            // JPEG 没有透明通道：透明处铺白底，免得变成黑色
-            val opaque = if (bitmap.hasAlpha()) flatten(bitmap) else bitmap
-            opaque.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(1, 100), out)
-            if (opaque !== bitmap) opaque.recycle()
+        val bitmap = scaled(source, base, maxSide.coerceIn(1, MAX_SIDE))
+        val png = format == "png"
+        val jpegQuality = quality.coerceIn(1, 100)
+        dir.mkdirs()
+        val file = File(dir, "${UUID.randomUUID()}.${if (png) "png" else "jpg"}")
+        var success = false
+        try {
+            success = when {
+                png -> compressBitmap(bitmap, file, png = true, quality = 100)
+                jpegliAvailable -> encodeJpegli(bitmap, bitmap.hasAlpha(), jpegQuality, file.path)
+                else -> {
+                    val opaque = if (bitmap.hasAlpha()) flatten(bitmap) else bitmap
+                    try {
+                        compressBitmap(opaque, file, png = false, quality = jpegQuality)
+                    } finally {
+                        if (opaque !== bitmap) opaque.recycle()
+                    }
+                }
+            }
+            if (!success) throw IllegalStateException("image encoding failed")
+        } finally {
+            if (!success) file.delete()
         }
-        val file = write(out.toByteArray(), if (format == "png") "png" else "jpg")
         return mapOf("path" to file.path, "size" to file.length().toInt(), "width" to bitmap.width, "height" to bitmap.height)
+    }
+
+    private external fun encodeJpegli(bitmap: Bitmap, hasAlpha: Boolean, quality: Int, path: String): Boolean
+
+    private fun compressBitmap(bitmap: Bitmap, file: File, png: Boolean, quality: Int): Boolean {
+        val temporary = File.createTempFile("encode-", ".tmp", dir)
+        try {
+            val format = if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            if (!temporary.outputStream().use { bitmap.compress(format, quality, it) }) return false
+            temporary.inputStream().buffered().use { source ->
+                file.outputStream().buffered().use { target ->
+                    ImageOutputMetadata.strip(source, target, png)
+                }
+            }
+            return true
+        } finally {
+            temporary.delete()
+        }
     }
 
     /** 同一尺寸的多次质量尝试复用一张缩放图 */
@@ -305,8 +394,9 @@ internal class ImageBridge(
 
     private fun original(handle: Int): Map<String, Any> {
         val source = sources[handle] ?: throw IllegalStateException("closed")
-        val file = write(source.bytes, if (source.format == "gif") "gif" else "bin")
-        return mapOf("path" to file.path, "size" to file.length().toInt())
+        val gif = source.gif ?: throw IllegalStateException("not a GIF")
+        val file = write(gif, "gif")
+        return mapOf("path" to file.path, "size" to file.length().toInt(), "width" to source.width, "height" to source.height)
     }
 
     private fun close(handle: Int) {
@@ -321,7 +411,11 @@ internal class ImageBridge(
     private fun discard(path: String) {
         val file = File(path)
         // 只删自己目录里的文件
-        if (file.canonicalPath.startsWith(dir.canonicalPath + File.separator)) file.delete()
+        val canonical = file.canonicalFile
+        val cameraDirectories = listOf(activity.codeCacheDir, activity.cacheDir)
+        if (canonical.path.startsWith(dir.canonicalPath + File.separator) ||
+            cameraDirectories.any { canonical.parentFile == File(it, "chhers-camera").canonicalFile }
+        ) file.delete()
     }
 
     private fun write(bytes: ByteArray, ext: String): File {
@@ -349,12 +443,35 @@ internal class ImageBridge(
         private const val REQUEST_SAVE = 0x4349
         private const val MAX_SIDE = 4096
         private const val OOM_RETRIES = 3
+        private val firstBridge = AtomicBoolean(true)
+        private val jpegliAvailable by lazy {
+            try {
+                System.loadLibrary("chh_jpegli")
+                true
+            } catch (_: UnsatisfiedLinkError) {
+                false
+            }
+        }
 
         // Flutter uses codeCacheDir for Dart Directory.systemTemp leases.
         internal fun isSaveSource(file: File?, cache: File, codeCache: File): Boolean =
             file != null && file.isFile && listOf(cache, codeCache).any {
                 file.canonicalPath.startsWith(it.canonicalPath + File.separator)
             }
+
+        internal fun isDraftSource(file: File?, files: File): Boolean {
+            if (file?.isFile != true) return false
+            val base = File(files.canonicalFile, "thread-drafts-v1").path + File.separator
+            val path = file.canonicalPath
+            if (!path.startsWith(base)) return false
+            val parts = path.removePrefix(base).split(File.separatorChar)
+            if (parts.size != 3 || parts[1] != "photos") return false
+            val draft = parts[0]
+            return (draft.isNotEmpty() && draft.all { it in '0'..'9' }) ||
+                replyDraftName.matches(draft)
+        }
+
+        private val replyDraftName = Regex("reply-[0-9]+-[0-9]+")
 
         /** 按文件头识别格式，不看扩展名 */
         fun sniff(bytes: ByteArray): String {

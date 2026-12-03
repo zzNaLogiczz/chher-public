@@ -4,6 +4,7 @@ library;
 import 'package:flutter/painting.dart';
 
 abstract final class AppType {
+  static const kaiFontFamily = 'ChhersKai';
   static const titleOrphanMinLength = 3;
   static const titleBalancePrecision = .5;
 

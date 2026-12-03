@@ -32,6 +32,12 @@ class SmileyEditingController extends TextEditingController {
   Iterable<RegExpMatch> _matches(String source) =>
       catalog?.codePattern.allMatches(source) ?? const [];
 
+  /// Additional editor styling in ascending, non-overlapping source ranges.
+  Iterable<VoiceTextRange> styledRanges(
+    BuildContext context,
+    TextStyle? base,
+  ) => const [];
+
   @override
   set value(TextEditingValue next) {
     final before = value;
@@ -167,7 +173,9 @@ class SmileyEditingController extends TextEditingController {
     required bool withComposing,
   }) {
     final catalog = this.catalog;
-    if ((catalog == null && _voiceRanges.isEmpty) || text.isEmpty) {
+    final styles = styledRanges(context, style);
+    if ((catalog == null && _voiceRanges.isEmpty && styles.isEmpty) ||
+        text.isEmpty) {
       return super.buildTextSpan(
         context: context,
         style: style,
@@ -200,7 +208,10 @@ class SmileyEditingController extends TextEditingController {
         TextSpan(
           text: text.substring(from, to),
           style: (voiceStyle ?? const TextStyle()).copyWith(
-            decoration: TextDecoration.underline,
+            decoration: TextDecoration.combine([
+              TextDecoration.underline,
+              ?voiceStyle?.decoration,
+            ]),
           ),
         ),
       );
@@ -211,17 +222,29 @@ class SmileyEditingController extends TextEditingController {
       }
     }
 
-    void addText(int start, int end) {
+    void addVoiceText(int start, int end, [TextStyle? inlineStyle]) {
       for (final (:range, :style) in _voiceRanges) {
         if (range.end <= start) continue;
         if (range.start >= end) break;
         final from = range.start.clamp(start, end);
         final to = range.end.clamp(from, end);
-        addPlainText(start, from);
-        addPlainText(from, to, style);
+        addPlainText(start, from, inlineStyle);
+        addPlainText(from, to, inlineStyle?.merge(style) ?? style);
         start = to;
       }
-      addPlainText(start, end);
+      addPlainText(start, end, inlineStyle);
+    }
+
+    void addText(int start, int end) {
+      for (final (:range, :style) in styles) {
+        if (range.end <= start) continue;
+        if (range.start >= end) break;
+        addVoiceText(start, range.start.clamp(start, end));
+        final to = range.end.clamp(start, end);
+        addVoiceText(range.start.clamp(start, end), to, style);
+        start = to;
+      }
+      addVoiceText(start, end);
     }
 
     final size = style?.fontSize ?? AppType.sizeBody;

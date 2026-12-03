@@ -52,7 +52,8 @@ class DictationController extends ValueNotifier<DictationFrame> {
   static const _limit = Duration(seconds: VoiceTokens.secondsPerMinute);
   static const _silence = Duration(seconds: 4);
 
-  final TextEditingController editor;
+  TextEditingController _editor;
+  TextEditingController get editor => _editor;
   final SpeechEngine Function() createEngine;
   final SpeechClock _clock;
   final visual = ValueNotifier<DictationVisualFrame>((
@@ -93,10 +94,11 @@ class DictationController extends ValueNotifier<DictationFrame> {
   late TextEditingValue _lastEdit;
 
   DictationController({
-    required this.editor,
+    required TextEditingController editor,
     required this.createEngine,
     SpeechClock? clock,
-  }) : _clock = clock ?? SystemSpeechClock(),
+  }) : _editor = editor,
+       _clock = clock ?? SystemSpeechClock(),
        super((
          phase: DictationPhase.idle,
          pointer: null,
@@ -112,6 +114,19 @@ class DictationController extends ValueNotifier<DictationFrame> {
        )) {
     _lastEdit = editor.value;
     editor.addListener(_editorChanged);
+  }
+
+  /// Keep the transcript as ordinary text when the user moves to another field.
+  void retarget(TextEditingController next) {
+    if (identical(editor, next)) return;
+    final session = _session;
+    _endSession();
+    editor.removeListener(_editorChanged);
+    _editor = next;
+    _lastEdit = editor.value;
+    editor.addListener(_editorChanged);
+    _forgetText();
+    if (session != null) unawaited(session.engine.cancel());
   }
 
   bool get active => _session != null;

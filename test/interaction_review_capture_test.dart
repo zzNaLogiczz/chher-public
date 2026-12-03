@@ -270,8 +270,9 @@ void main() {
           );
           await _settle(tester);
           await capture('08-post-reply');
-          await tester.ensureVisible(find.text('发送').last);
-          await tester.tap(find.text('发送').last);
+          final postSend = find.byKey(const ValueKey('composer-send'));
+          await tester.ensureVisible(postSend);
+          await tester.tap(postSend);
           await _settle(tester, milliseconds: 1500);
           expect(find.text('示例发送失败，输入内容已保留'), findsOneWidget);
           expect(

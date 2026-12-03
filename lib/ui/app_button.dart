@@ -119,7 +119,7 @@ class AppButton extends StatelessWidget {
       ],
     );
 
-    final content = Stack(
+    Widget content(Widget label) => Stack(
       alignment: Alignment.center,
       children: [
         // 文字:空闲时可见,其余状态缩小淡出但保留宽度
@@ -127,7 +127,7 @@ class AppButton extends StatelessWidget {
           value: state == AppButtonState.idle ? 1.0 : 0.0,
           motion: AppMotion.tap,
           active: !reduced,
-          child: labelRow,
+          child: label,
           builder: (_, v, child) => Opacity(
             opacity: v.clamp(0.0, 1.0),
             child: Transform.scale(scale: .8 + .2 * v, child: child),
@@ -166,14 +166,26 @@ class AppButton extends StatelessWidget {
       child: SizedBox(
         height: height,
         child: composerSend
-            ? _composerSendContent(context, content, textStyle)
+            ? _composerSendContent(
+                context,
+                (compact) => content(
+                  compact
+                      ? Icon(
+                          icon ?? AppIcons.send,
+                          size: ComposerTokens.icon,
+                          color: foreground,
+                        )
+                      : labelRow,
+                ),
+                textStyle,
+              )
             : Padding(
                 padding: EdgeInsets.symmetric(
                   horizontal: !filled
                       ? AppSpace.textButtonInset
                       : (small ? 16 : 24),
                 ),
-                child: Center(widthFactor: 1, child: content),
+                child: Center(widthFactor: 1, child: content(labelRow)),
               ),
       ),
       builder: (_, v, child) {
@@ -230,35 +242,41 @@ class AppButton extends StatelessWidget {
 
   Widget _composerSendContent(
     BuildContext context,
-    Widget content,
+    Widget Function(bool compact) content,
     TextStyle style,
   ) {
+    var labelStyle = DefaultTextStyle.of(context).style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      labelStyle = labelStyle.merge(
+        const TextStyle(fontWeight: FontWeight.bold),
+      );
+    }
     final painter = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: DefaultTextStyle.of(context).style.merge(style),
-      ),
+      text: TextSpan(text: label, style: labelStyle),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
       locale: Localizations.maybeLocaleOf(context),
       maxLines: 1,
     )..layout();
-    final labelWidth = painter.width;
+    final labelWidth =
+        painter.width + (icon == null ? 0 : 28) + (trailingChevron ? 16 : 0);
     painter.dispose();
     return LayoutBuilder(
       builder: (_, constraints) {
         final width = constraints.constrainWidth(
           labelWidth + 2 * ComposerTokens.sendInset,
         );
-        final inset = ((width - labelWidth) / 2).clamp(
-          0.0,
-          ComposerTokens.sendInset,
-        );
+        if (width < labelWidth + 2 * ComposerTokens.sendMinInset) {
+          return SizedBox(
+            width: ComposerTokens.tool,
+            child: Center(child: content(true)),
+          );
+        }
         return SizedBox(
           width: width,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: inset),
-            child: Center(child: content),
+            padding: EdgeInsets.symmetric(horizontal: (width - labelWidth) / 2),
+            child: Center(child: content(false)),
           ),
         );
       },

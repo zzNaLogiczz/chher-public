@@ -462,7 +462,10 @@ void main() {
     }
     await tester.pump(_frame);
     final list = find.byType(AnchoredReadingList);
-    expect(tester.widget<AnchoredReadingList>(list).initialItemLimit, 3);
+    expect(
+      tester.widget<AnchoredReadingList>(list).initialLayout?.value.rowCount,
+      3,
+    );
     final body = find.byType(ChhersLoadingTransition);
     double bottomInset() => MediaQuery.paddingOf(tester.element(body)).bottom;
     final initialInset = bottomInset();
@@ -474,7 +477,10 @@ void main() {
     final opening = tester.element(_cards.first);
     final initialPosition = tester.getRect(_cards.first);
     await tester.pump(_frame);
-    expect(tester.widget<AnchoredReadingList>(list).initialItemLimit, isNull);
+    expect(
+      tester.widget<AnchoredReadingList>(list).initialLayout?.value.rowCount,
+      isNull,
+    );
     expect(bottomInset(), initialInset);
     expect(find.byType(ReadingBar), findsNothing);
     expect(tester.element(_cards.first), same(opening));

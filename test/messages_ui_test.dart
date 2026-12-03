@@ -56,20 +56,20 @@ class FakeMessages extends MessageRepository {
   bool emptyNotices = false;
   FakeMessages() : super(ChhClient(fetchers: []));
   @override
-  Future<List<PmMessage>> conversation(
+  Future<PmHistoryPage> conversation(
     String viewUrl, {
     bool refresh = true,
   }) async {
     reads++;
     if (readError != null) throw readError!;
-    return const [
+    return const PmHistoryPage([
       PmMessage(
         author: '对方',
         authorUid: '2',
         timeRaw: '2026-10-26 10:30',
         text: '你好，这个配置看起来不错。',
       ),
-    ];
+    ]);
   }
 
   @override
@@ -134,7 +134,7 @@ Future<void> showPm(WidgetTester tester, FakeMessages repository) async {
 
 Future<void> pullPmToRefresh(WidgetTester tester) async {
   expect(find.byTooltip('刷新会话'), findsNothing);
-  await tester.drag(find.byType(ListView), const Offset(0, 450));
+  await tester.drag(find.byType(CustomScrollView), const Offset(0, 450));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 200));
 }
@@ -362,7 +362,9 @@ void main() {
       expect(button.state, AppButtonState.busy);
       expect(button.label, '发送中');
       expect(
-        tester.widget<TextField>(find.byKey(const ValueKey('pm-input'))).enabled,
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('pm-input')))
+            .enabled,
         isFalse,
       );
       expect(
@@ -421,7 +423,7 @@ void main() {
         ..server = [for (var i = 0; i < 32; i++) _sent('$i', '已发送的私信 $i')];
       await showPm(tester, repository);
       final position = tester
-          .widget<ListView>(find.byType(ListView))
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
           .controller!
           .position;
       position.jumpTo(0);
@@ -601,7 +603,7 @@ void main() {
       expect(panel, const Rect.fromLTRB(0, 462, 390, 564));
       expect(label.left, 20);
       expect(label.center.dy, panel.top + 6 + 22);
-      expect(tester.getRect(find.byType(ListView)).bottom, panel.top);
+      expect(tester.getRect(find.byType(CustomScrollView)).bottom, panel.top);
     },
   );
 
@@ -769,17 +771,17 @@ void main() {
 /// 会话里自己那条:源站标成"您",没有可比对的会话 UID 时也要认出来
 class _SelfMarked extends FakeMessages {
   @override
-  Future<List<PmMessage>> conversation(
+  Future<PmHistoryPage> conversation(
     String viewUrl, {
     bool refresh = true,
-  }) async => const [
+  }) async => const PmHistoryPage([
     PmMessage(
       author: '您',
       timeRaw: '2026-6-30 10:53',
       text: '可以先看看实物',
       fromSelf: true,
     ),
-  ];
+  ]);
 }
 
 class _CountingMessages extends FakeMessages {
@@ -830,11 +832,11 @@ class _RefreshingMessages extends FakeMessages {
     response = const PostResult(PostResultKind.success, '发送成功');
   }
   @override
-  Future<List<PmMessage>> conversation(
+  Future<PmHistoryPage> conversation(
     String viewUrl, {
     bool refresh = true,
   }) async {
     reads++;
-    return this.refresh == null ? server : this.refresh!.future;
+    return PmHistoryPage(await this.refresh?.future ?? server);
   }
 }

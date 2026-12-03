@@ -43,7 +43,7 @@ class UpdateServerConfig {
           : const [],
       checkIntervalHours: hours is int && hours > 0 && hours <= 24 * 30
           ? hours
-          : 24,
+          : 3,
     );
   }
 }

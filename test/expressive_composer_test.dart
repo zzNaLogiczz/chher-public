@@ -65,6 +65,7 @@ Future<void> _open(
                     context,
                     onSubmit: onSubmit,
                     draftKey: draftKey,
+                    currentUid: () => '42',
                     threadTitle: '帖子标题',
                     quoteOf: quote == null ? null : '读者甲',
                     quoteText: quote,
@@ -82,6 +83,12 @@ Future<void> _open(
 Finder get _handle => find.byKey(const ValueKey('composer-drag-handle'));
 Finder get _send => find.byKey(const ValueKey('composer-send'));
 
+String _visibleDraft(WidgetTester tester) => tester
+    .widget<TextField>(find.byType(TextField))
+    .controller!
+    .text
+    .replaceFirst(RegExp(r'^\u200b'), '');
+
 void main() {
   composerRedesignTests();
   testWidgets('voice service failure keeps speech visible and words undoable', (
@@ -96,16 +103,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(VoiceBar), findsOneWidget);
     expect(find.text('语音识别暂不可用'), findsOneWidget);
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '保留文字',
-    );
+    expect(_visibleDraft(tester), '保留文字');
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      isEmpty,
-    );
+    expect(_visibleDraft(tester), isEmpty);
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
@@ -125,7 +126,9 @@ void main() {
     );
   });
   for (final sending in [false, true]) {
-    testWidgets('IME back closes composer once, busy=$sending', (tester) async {
+    testWidgets('native Back honors the keyboard and busy=$sending', (
+      tester,
+    ) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       const channel = MethodChannel('chh/composer_back');
@@ -201,11 +204,25 @@ void main() {
       if (sending) {
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.byType(ExpressiveComposer), findsOneWidget);
-        expect(find.text('保留草稿'), findsOneWidget);
+        expect(_visibleDraft(tester), '保留草稿');
         pending.complete(const PostResult(PostResultKind.failed, '离线测试'));
         await tester.pump();
         await tester.pumpAndSettle();
         await tester.tap(find.text('取消'));
+      } else {
+        await tester.pumpAndSettle();
+        expect(find.byType(ExpressiveComposer), findsOneWidget);
+        expect(tester.testTextInput.isVisible, isFalse);
+        expect(_visibleDraft(tester), '保留草稿');
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'chh/composer_back',
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('back'),
+          ),
+          (_) {},
+        );
       }
       await tester.pumpAndSettle();
       expect(find.byType(ExpressiveComposer), findsNothing);
@@ -213,12 +230,59 @@ void main() {
       tester.view.resetViewInsets();
       await tester.tap(find.text('打开写作画布'));
       await tester.pumpAndSettle();
-      expect(find.text('保留草稿'), findsOneWidget);
+      expect(_visibleDraft(tester), '保留草稿');
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       debugDefaultTargetPlatformOverride = null;
     });
   }
+
+  for (final article in [false, true]) {
+    testWidgets(
+      'forwarded Android Back hides the IME before closing, plain=$article',
+      (tester) async {
+        await _open(tester, article: article);
+        final field = find.byType(TextField);
+        await tester.enterText(field, '保留草稿');
+        tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+        await tester.pumpAndSettle();
+        final focus = tester.widget<TextField>(field).focusNode!;
+        expect(tester.testTextInput.isVisible, isTrue);
+        tester.testTextInput.log.clear();
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(ExpressiveComposer), findsOneWidget);
+        expect(tester.testTextInput.isVisible, isFalse);
+        expect(focus.hasFocus, isTrue);
+        expect(_visibleDraft(tester), '保留草稿');
+        expect(
+          tester.testTextInput.log.map((call) => call.method),
+          contains('TextInput.hide'),
+        );
+
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(ExpressiveComposer), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
+  testWidgets(
+    'the scrim still closes the reply with an Android keyboard visible',
+    (tester) async {
+      await _open(tester);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(18, 60));
+      await tester.pumpAndSettle();
+      expect(find.byType(ExpressiveComposer), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets('disposing an outgoing reply keeps the next IME back active', (
     tester,
@@ -236,9 +300,7 @@ void main() {
         .widget<TextButton>(find.widgetWithText(TextButton, '打开写作画布'))
         .onPressed!;
     final old = tester.state(find.byType(ExpressiveComposer));
-    final navigator = Navigator.of(old.context);
-
-    await navigator.maybePop();
+    await tester.tap(find.text('取消'));
     await tester.pump();
     open();
     await tester.pump();
@@ -247,6 +309,8 @@ void main() {
     expect(old.mounted, isFalse);
     expect(find.byType(ExpressiveComposer), findsOneWidget);
 
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
     await messenger.handlePlatformMessage(
       'chh/composer_back',
       const StandardMethodCodec().encodeMethodCall(const MethodCall('back')),
@@ -310,10 +374,7 @@ void main() {
       await drag.cancel();
       await tester.pumpAndSettle();
       expect(find.byType(ComposerSheet), findsOneWidget);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        '拖动中保留的内容',
-      );
+      expect(_visibleDraft(tester), '拖动中保留的内容');
       expect(tester.takeException(), isNull);
     },
   );
@@ -336,10 +397,7 @@ void main() {
     expect(find.byType(ComposerSheet), findsNothing);
     await tester.tap(find.text('打开写作画布'));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '收起后继续写',
-    );
+    expect(_visibleDraft(tester), '收起后继续写');
     expect(submissions, 0);
   });
 
@@ -443,10 +501,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(logins, 1);
       expect(submissions, 1);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        '登录后继续的草稿',
-      );
+      expect(_visibleDraft(tester), '登录后继续的草稿');
     },
   );
 
@@ -468,7 +523,7 @@ void composerRedesignTests() {
     hostDictationKeyboardTests(hostName, (tester) async {
       await _open(tester, article: article);
       return find.byType(TextField);
-    });
+    }, blockEditor: !article);
     testWidgets('dictation inserts and undoes text in $hostName', (
       tester,
     ) async {
@@ -478,7 +533,12 @@ void composerRedesignTests() {
         article: article,
         submit: (_) async => throw StateError('Unexpected submission'),
       );
-      await expectHostDictation(tester, engine, find.byType(TextField));
+      await expectHostDictation(
+        tester,
+        engine,
+        find.byType(TextField),
+        blockEditor: !article,
+      );
     });
 
     testWidgets(
@@ -501,7 +561,12 @@ void composerRedesignTests() {
         expect(compact.height - 18, closeTo(245, 0.5));
         expect(tester.widget<TextField>(editor).minLines, 1);
         expect(find.text(article ? '文章标题' : '帖子标题'), findsOneWidget);
-        expect(tester.getCenter(find.text('按住说话')).dx, greaterThan(195));
+        final voiceCenter = tester.getCenter(find.byType(VoiceBar));
+        expect(voiceCenter.dy, tester.getCenter(toolbar).dy);
+        expect(
+          tester.getCenter(find.text('按住说话')).dx,
+          greaterThan(voiceCenter.dx),
+        );
 
         final sendRect = tester.getRect(_send);
         await tester.tap(_handle);
@@ -517,14 +582,17 @@ void composerRedesignTests() {
         await tester.pumpAndSettle();
         expect(tester.getRect(panel), compact);
 
-        await tester.enterText(editor, '第一行\n第二行');
+        await tester.enterText(article ? editor : editor.first, '第一行\n第二行');
         await tester.pumpAndSettle();
         expect(tester.getRect(panel), compact);
 
-        await tester.enterText(editor, List.filled(6, '第几行').join('\n'));
+        await tester.enterText(
+          article ? editor : editor.last,
+          List.filled(article ? 6 : 5, '第几行').join('\n'),
+        );
         await tester.pumpAndSettle();
         final grown = tester.getRect(panel);
-        expect(grown.height - 18, closeTo(344.6, 3));
+        expect(grown.height - 18, closeTo(article ? 344.6 : 359, 3));
         expect(grown.bottom, compact.bottom);
 
         await tester.drag(_handle, const Offset(0, -260));

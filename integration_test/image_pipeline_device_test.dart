@@ -6,6 +6,7 @@
 ///   rm ~/.gradle/init.d/chh-preview.gradle
 library;
 
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -57,6 +58,25 @@ Future<(int, int)> _size(String path) async {
   return (frame.image.width, frame.image.height);
 }
 
+Map<int, Uint8List> _jpegHeaders(Uint8List bytes) {
+  expect(bytes.take(2), [0xff, 0xd8]);
+  final headers = <int, Uint8List>{};
+  for (var offset = 2; offset + 4 <= bytes.length;) {
+    expect(bytes[offset], 0xff);
+    final marker = bytes[offset + 1];
+    if (marker == 0xda) return headers;
+    final length = bytes[offset + 2] * 256 + bytes[offset + 3];
+    expect(length, greaterThanOrEqualTo(2));
+    headers[marker] = Uint8List.sublistView(
+      bytes,
+      offset + 4,
+      offset + 2 + length,
+    );
+    offset += 2 + length;
+  }
+  fail('JPEG 缺少扫描段');
+}
+
 /// 在 JPEG 的 SOI 之后插入只含 Orientation=6(顺时针转 90°)的 EXIF 段
 Uint8List _withOrientation6(Uint8List jpeg) {
   final tiff = <int>[
@@ -88,7 +108,7 @@ void main() {
     await platform.discard(image.path);
   });
 
-  testWidgets('4000×3000 照片压到上限以内,先降质量再缩尺寸', (tester) async {
+  testWidgets('4000×3000 照片按质量 85 和尺寸阶梯压到上限以内', (tester) async {
     // 由原生编码出一张高质量 JPEG 当作相机原图
     final png = await platform.open(
       await _write('photo.png', await _noisyPng(4000, 3000)),
@@ -108,7 +128,7 @@ void main() {
     watch.stop();
     final (w, h) = await _size(image.path);
     debugPrint(
-      'CHH-IMAGE photo: source ${camera.size}B, q95 ${kept.size}B, '
+      'CHH-IMAGE photo: source ${camera.size}B, q100 ${kept.size}B, '
       'limit ${limit}B -> ${image.size}B ${w}x$h ${watch.elapsedMilliseconds}ms',
     );
     expect(image.size, lessThanOrEqualTo(limit));
@@ -120,7 +140,7 @@ void main() {
     }
   });
 
-  testWidgets('EXIF 方向标签被转正,输出不再带方向', (tester) async {
+  testWidgets('JPEG 按 EXIF 转正并移除元数据，jpegli 输出渐进式 4:4:4', (tester) async {
     // 先由原生编码出一张 300×200 的 JPEG,再写入"顺时针 90°"标签
     final source = await platform.open(
       await _write('wide.png', await _noisyPng(300, 200)),
@@ -132,10 +152,25 @@ void main() {
     );
     await platform.close(source.handle);
     final tagged = _withOrientation6(await File(plain.path).readAsBytes());
+    expect(_jpegHeaders(tagged), contains(0xe1));
     final image = await pipeline.prepare(await _write('tagged.jpg', tagged));
     final (w, h) = await _size(image.path);
     debugPrint('CHH-IMAGE exif: ${w}x$h');
     expect((w, h), (200, 300));
+    final headers = _jpegHeaders(await File(image.path).readAsBytes());
+    for (final metadata in [0xe1, 0xe2, 0xed, 0xfe]) {
+      expect(headers, isNot(contains(metadata)));
+    }
+    if (const {
+      Abi.androidArm64,
+      Abi.androidArm,
+      Abi.androidX64,
+    }.contains(Abi.current())) {
+      final frame = headers[0xc2];
+      expect(frame, isNotNull);
+      expect(frame![5], 3);
+      expect([frame[7], frame[10], frame[13]], [0x11, 0x11, 0x11]);
+    }
     await platform.discard(image.path);
     await platform.discard(plain.path);
   });

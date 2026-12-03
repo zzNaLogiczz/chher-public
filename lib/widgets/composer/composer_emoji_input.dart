@@ -14,18 +14,28 @@ import 'smiley_editing_controller.dart';
 /// Owns switching between the software keyboard and the forum smiley panel.
 class ComposerEmojiInput {
   ComposerEmojiInput({
-    required this.input,
-    required this.focus,
+    required this._input,
+    required this._focus,
     required this.onChanged,
     required this.store,
+    this.onOpen,
   }) {
     unawaited(_restore());
   }
 
-  final SmileyEditingController input;
-  final FocusNode focus;
+  SmileyEditingController _input;
+  FocusNode _focus;
+  SmileyEditingController get input => _input;
+  FocusNode get focus => _focus;
   final VoidCallback onChanged;
   final SmileyStore store;
+  final VoidCallback? onOpen;
+
+  void retarget(SmileyEditingController input, FocusNode focus) {
+    input.catalog ??= _input.catalog;
+    _input = input;
+    _focus = focus;
+  }
 
   static final _recentKeyboardHeights = Expando<double>();
   FlutterView? _view;
@@ -91,16 +101,17 @@ class ComposerEmojiInput {
         : (view == null ? null : _recentKeyboardHeights[view]) ??
               ComposerTokens.emojiHeight;
     isOpen = true;
+    onOpen?.call();
     focus.unfocus();
     onChanged();
     unawaited(_load());
   }
 
-  void showKeyboard() {
+  void showKeyboard({bool requestFocus = true}) {
     if (!isOpen) return;
     isOpen = false;
     if (_keyboardHeight < _panelHeight) _waitForKeyboard();
-    focus.requestFocus();
+    if (requestFocus) focus.requestFocus();
     onChanged();
   }
 

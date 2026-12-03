@@ -14,10 +14,11 @@ class _TimestampMessages extends FakeMessages {
   _TimestampMessages(this.stamp);
 
   @override
-  Future<List<PmMessage>> conversation(
+  Future<PmHistoryPage> conversation(
     String viewUrl, {
     bool refresh = true,
-  }) async => [PmMessage(author: '对方', text: '本地时间样例', timeRaw: stamp)];
+  }) async =>
+      PmHistoryPage([PmMessage(author: '对方', text: '本地时间样例', timeRaw: stamp)]);
 }
 
 RenderParagraph paragraph(WidgetTester tester, Finder text) =>

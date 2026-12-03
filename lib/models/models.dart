@@ -111,9 +111,38 @@ class SearchResultPage {
 
 // ---------- 帖子详情(楼层) ----------
 
-/// 正文内容块:纯文本 / 图片 / 引用 / 站内链接卡片 / B 站视频
+/// 正文内容块:段落 / 图片 / 引用 / 分隔线 / 链接卡片 / B 站视频
 sealed class ContentBlock {
   const ContentBlock();
+}
+
+enum ContentFont { serif, monospace, kai }
+
+enum ContentAlignment { left, center, right, justify }
+
+enum ContentHeading { large, small }
+
+/// 已合并祖先样式的行内格式。颜色保留源站的 ARGB 值，随主题在阅读侧解析。
+class InlineStyle {
+  final int? color;
+  final int? backgroundColor;
+  final double? fontScale;
+  final ContentFont? font;
+  final int? fontWeight;
+  final bool? italic;
+  final bool underline;
+  final bool strikeThrough;
+
+  const InlineStyle({
+    this.color,
+    this.backgroundColor,
+    this.fontScale,
+    this.font,
+    this.fontWeight,
+    this.italic,
+    this.underline = false,
+    this.strikeThrough = false,
+  });
 }
 
 /// 正文里的内联片段
@@ -123,7 +152,8 @@ sealed class InlineNode {
 
 class InlineText extends InlineNode {
   final String text;
-  const InlineText(this.text);
+  final InlineStyle? style;
+  const InlineText(this.text, {this.style});
 }
 
 /// 论坛自带表情。站点用 smilieid 属性标记,路径在 static/image/smiley 下。
@@ -137,19 +167,37 @@ class InlineSmiley extends InlineNode {
 class InlineLink extends InlineNode {
   final String text;
   final LinkTarget target;
-  const InlineLink(this.text, this.target);
+  final InlineStyle? style;
+  const InlineLink(this.text, this.target, {this.style});
 }
 
 class TextBlock extends ContentBlock {
   /// 纯文本形态。表情不计入,便于搜索与摘要。
   final String text;
 
-  /// 含表情或链接时的内联序列。为空表示这段只有文字,直接用 [text] 渲染即可。
+  /// 含样式、表情或链接时的内联序列。为空时可直接使用 [text]。
   final List<InlineNode> nodes;
+  final ContentAlignment? alignment;
+  final ContentHeading? heading;
+  final String? listMarker;
+  final int listDepth;
+  final bool listStart;
 
-  const TextBlock(this.text, {this.nodes = const []});
+  const TextBlock(
+    this.text, {
+    this.nodes = const [],
+    this.alignment,
+    this.heading,
+    this.listMarker,
+    this.listDepth = 0,
+    this.listStart = false,
+  });
 
   bool get hasInline => nodes.isNotEmpty;
+}
+
+class DividerBlock extends ContentBlock {
+  const DividerBlock();
 }
 
 class ImageBlock extends ContentBlock {
@@ -373,6 +421,13 @@ class PageMessage implements Exception {
   String toString() => 'PageMessage(${kind.name}): $text';
 }
 
+class PmHistoryPage {
+  final List<PmMessage> items;
+  final String? olderUrl;
+
+  const PmHistoryPage(this.items, {this.olderUrl});
+}
+
 /// 分页列表的通用包装:列表页、提醒、私信、收藏等共用
 class Paged<T> {
   final List<T> items;
@@ -465,6 +520,9 @@ class ArticleDetail {
 
 class UserProfile {
   final String uid;
+
+  /// UID displayed by the profile page itself.
+  final String? sourceUid;
   final String name;
   final String? avatarUrl;
   final String? group;
@@ -490,6 +548,7 @@ class UserProfile {
   const UserProfile({
     required this.uid,
     required this.name,
+    this.sourceUid,
     this.avatarUrl,
     this.group,
     this.groupId,
@@ -800,6 +859,9 @@ class PostForm {
   /// 图片上传所需的上下文;页面没有给出上传参数时为 null
   final UploadContext? upload;
 
+  /// 当前账号的未使用附件。表单未输出附件列表时为 null。
+  final Set<String>? unusedAttachmentAids;
+
   const PostForm({
     required this.action,
     required this.formhash,
@@ -809,6 +871,7 @@ class PostForm {
     this.requiresSubject = false,
     this.hasCaptcha = false,
     this.upload,
+    this.unusedAttachmentAids,
   });
 }
 
@@ -819,20 +882,36 @@ class UploadContext {
   final String uid;
   final String hash;
 
-  /// 单张图片的字节上限;页面没给出时为 null,交给服务器判断
-  final int? maxBytes;
+  /// 发帖页地址及模板脚本给出的附件目录。
+  final Uri? page;
+  final String attachmentBase;
 
-  /// 站点允许的图片扩展名(小写);为空表示页面没有给出
+  /// 上传表单声明的单张图片字节上限；页面没给出时为 null。
+  final int? maxBytes;
+  final Map<String, int> extensionMaxBytes;
+  final int? maxSizePerDay;
+  final int? maxAttachNum;
+
+  /// 站点允许的图片扩展名（小写）。
   final Set<String> extensions;
+  final bool extensionsSpecified;
 
   const UploadContext({
     required this.uid,
     required this.hash,
+    this.page,
+    this.attachmentBase = 'data/attachment/',
     this.maxBytes,
+    this.extensionMaxBytes = const {},
+    this.maxSizePerDay,
+    this.maxAttachNum,
     this.extensions = const {},
+    this.extensionsSpecified = false,
   });
 
-  bool allows(String ext) => extensions.isEmpty || extensions.contains(ext);
+  bool allows(String ext) =>
+      extensionMaxBytes[ext] != 0 &&
+      ((!extensionsSpecified && extensions.isEmpty) || extensions.contains(ext));
 }
 
 /// 需要在站点真实页面里完成的提交:页面地址 + 要填进表单的字段
@@ -868,7 +947,7 @@ enum PostResultKind {
 class PostResult {
   final PostResultKind kind;
 
-  /// 站点原文,不改写
+  /// 面向用户的提交结果。
   final String message;
   final int? tid;
   final int? pid;
@@ -876,7 +955,23 @@ class PostResult {
   /// 需要验证码时,可以改在站点真实页面里完成的那次提交
   final WebSubmission? web;
 
-  const PostResult(this.kind, this.message, {this.tid, this.pid, this.web});
+  /// 提交前核对发现未绑定的附件，重新上传时使用此表单的凭据。
+  final Set<String> missingAttachmentAids;
+  final UploadContext? upload;
+
+  /// 发布时间点之后，结果楼层确认未显示的图片数量。
+  final int unboundAttachmentCount;
+
+  const PostResult(
+    this.kind,
+    this.message, {
+    this.tid,
+    this.pid,
+    this.web,
+    this.missingAttachmentAids = const {},
+    this.upload,
+    this.unboundAttachmentCount = 0,
+  });
 
   bool get isSuccess => kind == PostResultKind.success;
 }

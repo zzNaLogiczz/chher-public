@@ -3,7 +3,7 @@
 /// Discuz 正文(td#postmessage_XXX)的关键形态:
 /// - 图片:<img zoomfile="..." file="..." src="占位图"> —— 真实地址优先取 zoomfile/file
 /// - 引用:<div class="quote"><blockquote>...</blockquote></div>,首部有 <blockquote>xxx 发表于 ...
-/// - 段落边界:p / br / div / li / tr;表情与站点图标(static/image/smiley|common)丢弃
+/// - 段落边界:p / br / div / li / tr;论坛表情留在行内,站点图标丢弃
 /// - 链接:帖子、文章、B 站视频变成段落后的卡片,其余留在句子里可点(规则见 link_target.dart)
 library;
 
@@ -12,9 +12,12 @@ import 'package:html/dom.dart' as dom;
 import '../core/chh_urls.dart';
 import '../core/link_target.dart';
 import '../models/models.dart';
+import '../models/quote_presentation.dart';
 import '../data/thread_quote_matcher.dart';
 import 'dom_utils.dart';
 import 'post_note_parser.dart';
+
+part 'content_formatting.dart';
 
 const _skipTags = {'script', 'style', 'svg', 'button'};
 const _skipClasses = {
@@ -40,14 +43,17 @@ const _paragraphTags = {
 
 /// [threadId] 限定论坛正文解析上下文，不用于补造引文缺失的目标 TID。
 /// 显式跨帖引用仍保留原目标，聚合层需另行校验是否属于当前主题。
+/// 门户沿用原有的纯文段落规则，可通过 [richText] 关闭论坛排版。
 List<ContentBlock> parseContentBlocks(
   dom.Element root, {
   int? threadId,
   List<PostNote>? notes,
+  bool richText = true,
 }) => _BlockWalker(
   threadId: threadId,
   insideQuote: false,
   notes: notes,
+  richText: richText,
 ).run(root);
 
 /// 只用于正文外附件；在原 DOM 上检查祖先，避免复制节点后丢失权限边界。
@@ -117,12 +123,6 @@ ImageBlock _imageBlock(dom.Element image, String url) {
   return ImageBlock(url, width: width, height: height);
 }
 
-List<ContentBlock> _parseContentBlocks(
-  dom.Element root, {
-  int? threadId,
-  required bool insideQuote,
-}) => _BlockWalker(threadId: threadId, insideQuote: insideQuote).run(root);
-
 /// 裸网址只取 RFC 3986 允许的 ASCII 字符,紧跟的中文不会被吞进去
 final _bareUrl = RegExp(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+");
 
@@ -140,6 +140,20 @@ String _trimUrl(String url) {
 }
 
 final _urlText = RegExp(r'^https?://\S+$');
+final _space = RegExp(r'[\s\u00a0]+');
+
+class _ContentList {
+  final bool ordered;
+  final int depth;
+  int next;
+  bool started = false;
+
+  _ContentList({
+    required this.ordered,
+    required this.depth,
+    required this.next,
+  });
+}
 
 class _BlockWalker {
   final int? threadId;
@@ -148,14 +162,27 @@ class _BlockWalker {
   final bool insideQuote;
 
   final List<PostNote>? notes;
+  final bool richText;
 
-  _BlockWalker({required this.threadId, required this.insideQuote, this.notes});
+  _BlockWalker({
+    required this.threadId,
+    required this.insideQuote,
+    required this.richText,
+    this.notes,
+  });
 
   final out = <ContentBlock>[];
   final _buf = StringBuffer();
   // 表情、链接与文字是穿插的,所以按内联片段收集,不能像图片那样单独成块
   final _inline = <InlineNode>[];
   var _hasInline = false;
+  InlineStyle? _style;
+  ContentAlignment? _alignment;
+  _ContentList? _list;
+  int _listDepth = 0;
+  String? _listMarker;
+  LinkTarget? _anchor;
+  bool _cardLabel = false;
 
   /// 本段有没有卡片之外的内容;只有卡片链接的段落整段由卡片替代
   var _hasOther = false;
@@ -166,9 +193,17 @@ class _BlockWalker {
   /// 同一楼层同一目标只出一张卡片
   final _seen = <String>{};
 
-  List<ContentBlock> run(dom.Element root) {
+  List<ContentBlock> run(dom.Element root, {String? quoteSource}) {
+    if (richText) {
+      final css = _declarations(root.attributes['style']);
+      _style = _formattedStyle(root, null, css);
+      _alignment =
+          _textAlignment(css['text-align']) ??
+          _textAlignment(root.attributes['align']);
+    }
     _walkChildren(root);
     _flush();
+    if (richText) _normalizeFontSizes(out, quoteSource);
     return out;
   }
 
@@ -189,7 +224,16 @@ class _BlockWalker {
 
   void _pushText() {
     final t = _buf.toString();
-    if (t.isNotEmpty) _inline.add(InlineText(t));
+    if (t.isNotEmpty) {
+      final anchor = _anchor;
+      if (anchor != null) {
+        _inline.add(InlineLink(t, anchor, style: _style));
+        _hasInline = true;
+      } else {
+        _inline.add(InlineText(t, style: _style));
+        _hasInline |= _style != null;
+      }
+    }
     _buf.clear();
   }
 
@@ -200,22 +244,36 @@ class _BlockWalker {
 
   void _flush() {
     _pushText();
-    final text = _normalize(
-      _inline
-          .map(
-            (e) => switch (e) {
-              InlineText(:final text) => text,
-              InlineLink(:final text) => text,
-              InlineSmiley() => '',
-            },
-          )
-          .join(),
-    );
-    // Empty paragraphs (including consecutive br) do not produce blocks.
-    if (_hasOther && (text.isNotEmpty || _hasInline)) {
-      out.add(
-        TextBlock(text, nodes: _hasInline ? _trimInline(_inline) : const []),
+    if (_hasOther) {
+      final nodes = _hasInline ? _trimInline(_inline) : const <InlineNode>[];
+      final text = _normalize(
+        (_hasInline ? nodes : _inline)
+            .map(
+              (e) => switch (e) {
+                InlineText(:final text) => text,
+                InlineLink(:final text) => text,
+                InlineSmiley() => '',
+              },
+            )
+            .join(),
       );
+      // Empty paragraphs (including consecutive br) do not produce blocks.
+      if (text.isNotEmpty || nodes.isNotEmpty) {
+        final list = _list;
+        final listStart = _listDepth > 0 && list != null && !list.started;
+        out.add(
+          TextBlock(
+            text,
+            nodes: nodes,
+            alignment: _alignment,
+            listMarker: _listMarker,
+            listDepth: _listDepth,
+            listStart: listStart,
+          ),
+        );
+        if (listStart) list.started = true;
+        _listMarker = null;
+      }
     }
     out.addAll(_cards);
     _cards.clear();
@@ -235,14 +293,18 @@ class _BlockWalker {
 
   void _addInlineLink(String text, LinkTarget target) {
     _pushText();
-    _inline.add(InlineLink(text, target));
+    _inline.add(InlineLink(text, target, style: _style));
     _hasInline = true;
     _hasOther = true;
   }
 
   void _walk(dom.Node node) {
     if (node is dom.Text) {
-      insideQuote ? _write(node.text) : _walkText(node.text);
+      if (insideQuote || _anchor != null || _cardLabel) {
+        _write(node.text, other: !_cardLabel);
+      } else {
+        _walkText(node.text);
+      }
       return;
     }
     if (node is! dom.Element) return;
@@ -256,8 +318,7 @@ class _BlockWalker {
       return;
     }
     if (_skipTags.contains(tag)) return;
-    final cls = node.className;
-    if (cls.split(' ').any(_skipClasses.contains)) return;
+    if (node.classes.any(_skipClasses.contains)) return;
     // 页面上隐藏的内容一律不进正文
     if (_isHidden(node)) return;
 
@@ -279,10 +340,74 @@ class _BlockWalker {
     }
     if (tag == 'img') return _walkImage(node);
     if (_isQuote(node)) return _walkQuote(node, tag);
-    if (tag == 'a' && !insideQuote && _walkAnchor(node)) return;
-    if (_paragraphTags.contains(tag)) _flush();
-    _walkChildren(node);
-    if (_paragraphTags.contains(tag)) _flush();
+    if (richText && tag == 'hr') {
+      _flush();
+      out.add(const DividerBlock());
+      return;
+    }
+    final css = richText
+        ? _declarations(node.attributes['style'])
+        : const <String, String>{};
+    final alignment = richText
+        ? _textAlignment(css['text-align']) ??
+              (_paragraphTags.contains(tag)
+                  ? _textAlignment(node.attributes['align'])
+                  : null)
+        : null;
+    final isList = richText && (tag == 'ul' || tag == 'ol');
+    final paragraph =
+        _paragraphTags.contains(tag) || alignment != null || isList;
+    if (paragraph) _flush();
+    if (tag == 'br') return;
+    final previousStyle = _style;
+    final previousAlignment = _alignment;
+    final style = richText ? _formattedStyle(node, previousStyle, css) : null;
+    final styleChanged = !identical(style, previousStyle);
+    if (styleChanged) {
+      _pushText();
+      _style = style;
+    }
+    if (alignment != null) _alignment = alignment;
+
+    final list = _list;
+    if (isList) {
+      final ordered =
+          tag == 'ol' ||
+          node.attributes['type']?.trim() == '1' ||
+          node.classes.contains('litype_1');
+      _list = _ContentList(
+        ordered: ordered,
+        depth: (list?.depth ?? 0) + 1,
+        next: int.tryParse(node.attributes['start'] ?? '') ?? 1,
+      );
+      // X5 inserts whitespace and br directly under ul, including before li.
+      _walkChildren(node);
+      _flush();
+      _list = list;
+    } else if (tag == 'li' && list != null) {
+      final previousMarker = _listMarker;
+      final previousDepth = _listDepth;
+      _listDepth = list.depth;
+      if (list.ordered) {
+        list.next = int.tryParse(node.attributes['value'] ?? '') ?? list.next;
+        _listMarker = '${list.next++}.';
+      } else {
+        _listMarker = '•';
+      }
+      _walkChildren(node);
+      _flush();
+      _listMarker = previousMarker;
+      _listDepth = previousDepth;
+    } else if (tag != 'a' || insideQuote || !_walkAnchor(node)) {
+      _walkChildren(node);
+    }
+
+    if (paragraph) _flush();
+    if (styleChanged) {
+      _pushText();
+      _style = previousStyle;
+    }
+    _alignment = previousAlignment;
   }
 
   void _walkImage(dom.Element node) {
@@ -309,11 +434,12 @@ class _BlockWalker {
                   .where((child) => child.localName == 'blockquote')
                   .firstOrNull ??
               node);
-    final children = _parseContentBlocks(
-      inner,
+    final source = _quoteSource(node);
+    final children = _BlockWalker(
       threadId: threadId,
       insideQuote: true,
-    );
+      richText: richText,
+    ).run(inner, quoteSource: source);
     // 外框只能包住这一段引用，不能丢弃其他片段后把多引用当成唯一证据。
     final singleQuote =
         identical(node, inner) ||
@@ -326,7 +452,7 @@ class _BlockWalker {
     out.add(
       QuoteBlock(
         children,
-        source: _quoteSource(node),
+        source: source,
         reference: insideQuote || threadId == null
             ? null
             : _quoteReference(inner),
@@ -346,16 +472,36 @@ class _BlockWalker {
     if (node.querySelector('img') != null) return false;
     final target = classifyLink(node.attributes['href'] ?? '');
     if (target == null) return false;
-    final text = _normalize(node.text);
+    final text = _normalize(
+      richText && node.children.isNotEmpty
+          ? _visibleAnchorText(node)
+          : node.text,
+    );
     final isUrlText = _urlText.hasMatch(text);
     switch (target) {
       case ThreadLink() || ArticleLink() || BilibiliVideo():
         // 网址文字由卡片代替;标题文字留在句子里,单独成段时整段由卡片替代
-        if (!isUrlText) _write(text, other: false);
+        if (!isUrlText) {
+          if (richText && node.children.isNotEmpty) {
+            _cardLabel = true;
+            _walkChildren(node);
+            _cardLabel = false;
+          } else {
+            _write(text, other: false);
+          }
+        }
         _addCard(target, isUrlText ? '' : text);
       case OtherSiteLink() || ExternalLink():
         if (text.isEmpty) return false;
-        _addInlineLink(text, target);
+        if (richText && node.children.isNotEmpty) {
+          _pushText();
+          _anchor = target;
+          _walkChildren(node);
+          _pushText();
+          _anchor = null;
+        } else {
+          _addInlineLink(text, target);
+        }
     }
     return true;
   }
@@ -381,6 +527,25 @@ class _BlockWalker {
     }
     _write(text.substring(last));
   }
+}
+
+String _visibleAnchorText(dom.Element anchor) {
+  final text = StringBuffer();
+  void collect(dom.Node node) {
+    if (node is dom.Text) {
+      text.write(node.text);
+    } else if (node is dom.Element &&
+        !_skipTags.contains(node.localName) &&
+        !node.classes.any(_skipClasses.contains) &&
+        !_isHidden(node)) {
+      for (final child in node.nodes) {
+        collect(child);
+      }
+    }
+  }
+
+  collect(anchor);
+  return text.toString();
 }
 
 bool _isQuote(dom.Element element) =>
@@ -580,22 +745,42 @@ String? smileyUrl(dom.Element img) {
 /// 去掉内联序列首尾的空白片段,中间的空格要留着
 List<InlineNode> _trimInline(List<InlineNode> nodes) {
   final out = <InlineNode>[];
+  var atSpace = true;
   for (final n in nodes) {
-    if (n is InlineText) {
-      final t = n.text.replaceAll(RegExp(r'[\s\u00a0]+'), ' ');
-      if (t.trim().isEmpty && (out.isEmpty || out.last is InlineText)) continue;
-      out.add(InlineText(t));
-    } else {
+    final text = _inlineText(n);
+    if (text == null) {
       out.add(n);
+      atSpace = false;
+      continue;
     }
+    var normalized = text.replaceAll(_space, ' ');
+    if (atSpace) normalized = normalized.trimLeft();
+    if (normalized.isEmpty) continue;
+    out.add(_withInlineText(n, normalized));
+    atSpace = normalized.endsWith(' ');
   }
-  while (out.isNotEmpty &&
-      out.last is InlineText &&
-      (out.last as InlineText).text.trim().isEmpty) {
-    out.removeLast();
+  if (out.isNotEmpty && atSpace) {
+    final last = out.removeLast();
+    final text = _inlineText(last)!.trimRight();
+    if (text.isNotEmpty) out.add(_withInlineText(last, text));
   }
   return out;
 }
+
+String? _inlineText(InlineNode node) => switch (node) {
+  InlineText(:final text) || InlineLink(:final text) => text,
+  InlineSmiley() => null,
+};
+
+InlineNode _withInlineText(InlineNode node, String text) => switch (node) {
+  InlineText(:final style) => InlineText(text, style: style),
+  InlineLink(:final target, :final style) => InlineLink(
+    text,
+    target,
+    style: style,
+  ),
+  InlineSmiley() => node,
+};
 
 String? _imageUrl(dom.Element img) {
   final candidates = [
@@ -614,7 +799,7 @@ String? _imageUrl(dom.Element img) {
   return null;
 }
 
-String _normalize(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
+String _normalize(String s) => s.replaceAll(_space, ' ').trim();
 
 /// 不可见节点不进入正文或附属说明，避免跨过权限和隐藏边界。
 bool _isHidden(dom.Element el) {

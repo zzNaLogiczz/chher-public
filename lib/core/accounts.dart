@@ -40,6 +40,9 @@ class AccountSummary {
 }
 
 class AccountStore extends ChangeNotifier {
+  AccountStore({this.onRemoved});
+
+  final Future<void> Function(String uid)? onRemoved;
   static const _channel = MethodChannel('chh/accounts');
 
   List<AccountSummary> _accounts = const [];
@@ -107,7 +110,12 @@ class AccountStore extends ChangeNotifier {
   });
 
   Future<bool> activate(String uid) => _update('activate', {'uid': uid});
-  Future<bool> remove(String uid) => _update('remove', {'uid': uid});
+  Future<bool> remove(String uid) async {
+    if (!await _update('remove', {'uid': uid})) return false;
+    if (find(uid) == null) await onRemoved?.call(uid);
+    return true;
+  }
+
   Future<bool> beginLogin({String? reloginUid}) =>
       _update('beginLogin', {'uid': ?reloginUid});
   Future<bool> peekAuth() async => await _invoke<bool>('peekAuth') ?? false;

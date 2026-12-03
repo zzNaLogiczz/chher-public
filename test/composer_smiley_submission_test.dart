@@ -5,6 +5,8 @@ import 'package:chh_app/data/post_interaction_drafts.dart';
 import 'package:chh_app/data/post_interaction_repository.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/di.dart';
+import 'package:chh_app/editor/block_editor.dart';
+import 'package:chh_app/editor/editor_document.dart' show ParagraphBlock;
 import 'package:chh_app/models/article_discussion.dart';
 import 'package:chh_app/models/models.dart';
 import 'package:chh_app/models/post_interaction.dart';
@@ -13,6 +15,7 @@ import 'package:chh_app/network/chh_fetcher.dart';
 import 'package:chh_app/pages/article_discussion_page.dart';
 import 'package:chh_app/pages/pm_thread_page.dart';
 import 'package:chh_app/pages/thread_detail_page.dart';
+import 'package:chh_app/parser/header_parser.dart';
 import 'package:chh_app/widgets/composer/composer_tool_strip.dart';
 import 'package:chh_app/widgets/post_interaction_sheet.dart';
 import 'package:flutter/material.dart';
@@ -91,6 +94,14 @@ void main() {
       File('test_data/thread_synthetic.html').readAsStringSync(),
     );
     _replaceDefaultTransport(transport);
+    final previousLoggedIn = chhSession.loggedIn;
+    final previousBadges = chhSession.badges;
+    chhSession.loggedIn = true;
+    chhSession.badges = const HeaderBadges(notices: 0, messages: 0, uid: '42');
+    addTearDown(() {
+      chhSession.loggedIn = previousLoggedIn;
+      chhSession.badges = previousBadges;
+    });
     await _open(tester, const ThreadDetailPage(tid: 900001, title: '合成样本'));
     final reply = find.text('写回复…');
     await _tap(tester, reply);
@@ -99,8 +110,12 @@ void main() {
     await _tap(tester, find.text('取消'));
     expect(transport.posts, isEmpty);
     await _tap(tester, reply);
+    final draft = tester.widget<BlockEditor>(find.byType(BlockEditor));
     expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      draft.controller.document.blocks
+          .whereType<ParagraphBlock>()
+          .map((block) => block.text)
+          .join('\n'),
       _body,
     );
     await _tap(tester, find.byKey(_composerSend));

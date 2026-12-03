@@ -6,7 +6,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, VelocityTracker;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, ScrollCacheExtent;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import '../ui/balanced_title.dart';
@@ -230,6 +231,12 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   final _entryIndices = <String, int>{};
   Iterator<_ThreadReadEntry>? _firstViewport;
   _FirstThreadRead? _firstRead;
+  static const _visibleRows = ScrollCacheExtent.pixels(0);
+  final _initialViewport = ValueNotifier<ReadingViewportLayout>((
+    rowCount: null,
+    cacheExtent: _visibleRows,
+  ));
+  final _showReadingBar = ValueNotifier(true);
   bool _animateInitialArrival = false;
   Post? _openingPost;
   ThreadDetail? _loadedDetail;
@@ -363,9 +370,6 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   final _unlocking = <int>{};
   bool _forumPasswordOpen = false;
   ForumRepository get _repository => widget.repository ?? forumRepo;
-
-  /// 回复里的图片,与文字草稿一样按回复目标保留,发送成功后清掉
-  final _replyImages = <String, AttachmentController>{};
 
   /// 正在读取的查看方式(进出只看楼主要读网络):控件先选中它,计数处显示等待
   ThreadViewMode? _pendingMode;
@@ -1285,6 +1289,9 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     _sourceMayHaveChanged = false;
     _clearFirstRead();
     _firstRead = firstRead;
+    final limit = firstRead?.initialRowLimit;
+    _initialViewport.value = (rowCount: limit, cacheExtent: _visibleRows);
+    _showReadingBar.value = limit == null;
     if (firstRead != null) {
       final reading = firstRead.reading;
       _index = reading.index;
@@ -1989,20 +1996,28 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       if (firstRead) {
         final reading =
             parsedThreadReading[detail] ?? ThreadPageReading(detail);
+        final opening = reading.opening;
+        final firstBlock = opening?.content.firstOrNull;
         initialRead = _FirstThreadRead(
           detail,
           reading,
           coverage: initialCoverage,
           cached: cached != null,
-          viewportStage:
-              cached == null &&
-                  deferColdStart &&
+          initialRowLimit:
+              deferColdStart &&
                   goto == null &&
                   _focusTargetPid == null &&
                   !_focusOpeningFeedback &&
-                  (detail.posts.length > 4 ||
-                      reading.opening?.content.firstOrNull is ImageBlock)
-              ? _InitialThreadViewport.opening
+                  opening != null &&
+                  opening.lock == null &&
+                  (firstBlock is ImageBlock ||
+                      (firstBlock is TextBlock &&
+                          firstBlock.text.trim().isNotEmpty &&
+                          (detail.posts.length > (cached == null ? 4 : 1) ||
+                              opening.content.any(
+                                (block) => block is ImageBlock,
+                              ))))
+              ? (cached == null && firstBlock is ImageBlock ? 2 : 3)
               : null,
         );
       }
@@ -2133,23 +2148,34 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         mounted &&
         generation == _generation &&
         identical(_firstRead, firstRead);
+    final limit = firstRead.initialRowLimit;
+    if (limit != null) {
+      await _afterReadingFrame();
+      if (!active()) return;
+      final blocks = firstRead.reading.opening!.content;
+      final nextBlock = limit - 2;
+      if (nextBlock < blocks.length && blocks[nextBlock] is ImageBlock) {
+        // Add the first gallery before mounting the rows below it. The
+        // heading and any preceding text already painted on the prior frame.
+        _initialViewport.value = (
+          rowCount: limit + 1,
+          cacheExtent: _visibleRows,
+        );
+        await _afterReadingFrame();
+        if (!active()) return;
+      }
+      _initialViewport.value = (rowCount: null, cacheExtent: _visibleRows);
+      await _afterReadingFrame();
+      if (!active()) return;
+      _showReadingBar.value = true;
+    }
     final ready = _entryGate.wait;
     if (ready != null && (!await ready || !active())) return;
     await _afterReadingFrame();
     if (!active()) return;
-    if (firstRead.viewportStage != null) {
-      _update(() => firstRead.viewportStage = _InitialThreadViewport.content);
-    }
-    if (!firstRead.cached && !_portalLanding) {
-      // Leave the first visible fade frames to the viewport. Restoring
-      // overscan would lay out offscreen rows on the next fade tick.
+    if (limit == null && !firstRead.cached && !_portalLanding) {
       await _afterReadingFrame();
       if (!active()) return;
-    }
-    if (firstRead.viewportStage != null) {
-      // Paint the visible text and images before adding the toolbar's shadows.
-      // The reserved toolbar height keeps the resulting viewport unchanged.
-      _update(() => firstRead.viewportStage = null);
     }
     if (_navigationBusy) await _waitForNavigationIdle(generation);
     if (!active()) return;
@@ -2162,10 +2188,25 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       if (!active()) return;
       budget.reset();
     }
-    _update(() {
+    if (limit == null) {
+      _update(() {
+        _rebuildProgressIndex();
+        _clearFirstRead();
+      });
+    } else {
+      // Mount nearby offscreen rows in two steps after visible content settles.
+      _initialViewport.value = (
+        rowCount: _entries.length + 2,
+        cacheExtent: const ScrollCacheExtent.pixels(
+          RenderAbstractViewport.defaultCacheExtent / 2,
+        ),
+      );
+      await _afterReadingFrame();
+      if (!active()) return;
       _rebuildProgressIndex();
       _clearFirstRead();
-    });
+      _finishInitialViewport();
+    }
     await _afterInitialRead(firstRead.detail, firstRead.coverage);
   }
 
@@ -2184,7 +2225,16 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       _rebuildProgressIndex();
       _clearFirstRead();
     });
+    if (firstRead.initialRowLimit != null) _finishInitialViewport();
     _markFirstRead(firstRead.detail);
+  }
+
+  void _finishInitialViewport() {
+    _showReadingBar.value = true;
+    _initialViewport.value = (rowCount: _entries.length + 2, cacheExtent: null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _handleScroll();
+    });
   }
 
   Future<void> _afterReadingFrame() {
@@ -3075,18 +3125,19 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         ? _lastPage
         : (_pageForPost(quoted.pid) ?? _lastPage);
     final draftKey = 'thread:${widget.tid}:${quoted?.pid ?? 0}';
-    final images = _replyImages.putIfAbsent(
-      draftKey,
-      () => AttachmentController(
-        loadContext: () =>
-            postRepo.replyUploadContext(tid: widget.tid, fid: fid),
-        upload: uploaderFor(postRepo),
-      ),
-    );
+    final uid = currentPostUid();
+    String? draftOwner() => currentPostUid() == uid ? uid : null;
     final result = await ComposerSheet.show(
       context,
       draftKey: draftKey,
-      attachments: images,
+      createAttachments: () => AttachmentController(
+        currentUid: draftOwner,
+        loadContext: () =>
+            postRepo.replyUploadContext(tid: widget.tid, fid: fid),
+        upload: uploaderFor(postRepo, currentUid: draftOwner),
+        longEdgeLimit: postRepo.imageLongEdgeLimit,
+        loadGroupPermissions: loadUploadGroupPermissions,
+      ),
       threadTitle: normalizeDisplayText(_loadedDetail?.title ?? widget.title),
       quoteOf: quoted?.author,
       quoteText:
@@ -3096,7 +3147,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
               )
           ? threadReplySummary(quoted)
           : null,
-      onSubmit: (message) =>
+      onRichSubmit: (message, images) =>
           widget.submitReply?.call(
             tid: widget.tid,
             fid: fid,
@@ -3110,11 +3161,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
             message: message,
             quotePid: quoted?.pid,
             page: replyPage,
-            images: images.aids,
+            images: images,
+            imagesInMessage: true,
           ),
     );
     _composerOpen = false;
-    if (result?.isSuccess ?? false) _replyImages.remove(draftKey)?.dispose();
     if (!mounted || result == null) return;
     showPostResult(context, result);
     if (result.isSuccess || result.kind == PostResultKind.unknown) {
@@ -3150,14 +3201,13 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   void dispose() {
     _entryGate.dispose();
     _clearFirstRead();
+    _initialViewport.dispose();
+    _showReadingBar.dispose();
     _preloadTimer?.cancel();
     _navigationGesture?.removeListener(_navigationGestureChanged);
     _navigationIdle?.complete();
     _navigationIdle = null;
     WidgetsBinding.instance.removeObserver(this);
-    for (final images in _replyImages.values) {
-      images.dispose();
-    }
     _generation++;
     _authorEpoch++;
     chhSession.removeListener(_sessionChanged);
@@ -3234,11 +3284,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       if (_scroll.hasClients) _handleScroll();
     });
     if (_openingIsBlocked) return _blockedOpening(t);
-    final viewportStage = _firstRead?.viewportStage;
-    // Commit the title and author before creating an opening image gallery.
-    final initialItemLimit = viewportStage == _InitialThreadViewport.opening
-        ? (_openingPost?.content.firstOrNull is ImageBlock ? 2 : 3)
-        : null;
+    final staging = _firstRead?.initialRowLimit != null;
     final bottom = MediaQuery.paddingOf(context).bottom;
     final page = Scaffold(
       extendBody: true,
@@ -3308,7 +3354,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                   : null,
                               itemCount: _entries.length + 2,
                               unknownItemCount: _firstViewport != null,
-                              initialItemLimit: initialItemLimit,
+                              initialLayout: staging ? _initialViewport : null,
                               findChildIndexCallback: (key) {
                                 if (key == _focusKey) {
                                   final index = _entries.indexWhere(
@@ -3750,31 +3796,35 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       ),
       bottomNavigationBar: _pages.isEmpty
           ? null
-          : viewportStage != null
-          ? SizedBox(
-              height: ReadingBar.heightFor(
-                bottomPadding: bottom,
-                threadStyle: true,
-              ),
-            )
-          : ImageViewerReaderChrome(
-              child: ValueListenableBuilder<double>(
-                valueListenable: _barProgress,
-                child: _toolbar(),
-                builder: (context, progress, child) {
-                  final reduced = MediaQuery.disableAnimationsOf(context);
-                  return IgnorePointer(
-                    ignoring: progress >= 1,
-                    child: ExcludeSemantics(
-                      excluding: progress >= 1,
-                      child: FractionalTranslation(
-                        key: const ValueKey('thread-reading-bar-position'),
-                        translation: Offset(0, reduced ? 0 : progress),
-                        child: Opacity(opacity: 1 - progress, child: child),
+          : ValueListenableBuilder<bool>(
+              valueListenable: _showReadingBar,
+              builder: (context, visible, child) => visible
+                  ? child!
+                  : SizedBox(
+                      height: ReadingBar.heightFor(
+                        bottomPadding: bottom,
+                        threadStyle: true,
                       ),
                     ),
-                  );
-                },
+              child: ImageViewerReaderChrome(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _barProgress,
+                  child: _toolbar(),
+                  builder: (context, progress, child) {
+                    final reduced = MediaQuery.disableAnimationsOf(context);
+                    return IgnorePointer(
+                      ignoring: progress >= 1,
+                      child: ExcludeSemantics(
+                        excluding: progress >= 1,
+                        child: FractionalTranslation(
+                          key: const ValueKey('thread-reading-bar-position'),
+                          translation: Offset(0, reduced ? 0 : progress),
+                          child: Opacity(opacity: 1 - progress, child: child),
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
     );
@@ -4177,22 +4227,20 @@ enum _ThreadEntryKind {
   replies,
 }
 
-enum _InitialThreadViewport { opening, content }
-
 class _FirstThreadRead {
   _FirstThreadRead(
     this.detail,
     this.reading, {
     required this.coverage,
     required this.cached,
-    required this.viewportStage,
+    required this.initialRowLimit,
   });
 
   final ThreadDetail detail;
   final ThreadPageReading reading;
   final _ThreadCoverage? coverage;
   final bool cached;
-  _InitialThreadViewport? viewportStage;
+  final int? initialRowLimit;
   final prepared = Completer<void>();
   bool layoutReported = false;
   bool positioning = false;

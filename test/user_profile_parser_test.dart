@@ -24,6 +24,7 @@ class _ProfileFetcher extends ChhFetcher {
 
 List<Object?> _profileFields(UserProfile p) => [
   p.uid,
+  p.sourceUid,
   p.name,
   p.avatarUrl,
   p.group,
@@ -168,6 +169,7 @@ void main() {
     test('真实结构解析全部字段，名字不含 UID，链接按文字前缀拆分', () {
       final profile = parseUserProfile(_profileHtml(), uid: '900001');
       expect(profile.uid, '900001');
+      expect(profile.sourceUid, '900001');
       expect(profile.name, '示例用户');
       expect(profile.group, '权天使');
       expect(profile.groupId, 40);

@@ -5,6 +5,8 @@
 /// WebViewFetcher,不需要手动切换。
 library;
 
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import 'chh_fetcher.dart';
@@ -12,7 +14,12 @@ import 'cookie_jar.dart';
 import '../core/app_log.dart';
 import '../core/chh_urls.dart';
 
-class DirectFetcher implements ChhFetcher, AjaxFormFetcher, FormFieldsFetcher {
+class DirectFetcher
+    implements
+        ChhFetcher,
+        AjaxFormFetcher,
+        FormFieldsFetcher,
+        ImagePrefixFetcher {
   final Dio _dio;
 
   /// 登录态 Cookie(由 ChhSession 从 WebView Cookie 仓注入);为空时游客直连
@@ -68,6 +75,60 @@ class DirectFetcher implements ChhFetcher, AjaxFormFetcher, FormFieldsFetcher {
     } on DioException catch (e) {
       return ChhResponse(-1, '', error: _failureReason(e));
     }
+  }
+
+  @override
+  Future<Uint8List?> readImagePrefix(Uri url) async {
+    final cancel = CancelToken();
+    try {
+      return await _readImagePrefix(
+        url,
+        cancel,
+      ).timeout(const Duration(seconds: 3));
+    } finally {
+      cancel.cancel();
+    }
+  }
+
+  Future<Uint8List?> _readImagePrefix(Uri url, CancelToken cancel) async {
+    const cap = ImagePrefixFetcher.maxBytes;
+    final response = await _dio.get<ResponseBody>(
+      url.toString(),
+      cancelToken: cancel,
+      options: Options(
+        responseType: ResponseType.stream,
+        followRedirects: false,
+        validateStatus: (_) => true,
+        headers: {
+          'Range': 'bytes=0-${cap - 1}',
+          'Accept-Encoding': 'identity',
+          'Accept': 'image/*',
+          'Referer': ChhUrls.base,
+        },
+      ),
+    );
+    final body = response.data;
+    if (body == null) return null;
+    final status = response.statusCode;
+    if (status != 200 &&
+        (status != 206 ||
+            !RegExp(
+              r'^bytes 0-\d+/(?:\d+|\*)$',
+            ).hasMatch(response.headers.value('content-range') ?? ''))) {
+      await body.stream.listen(null).cancel();
+      return null;
+    }
+    final prefix = BytesBuilder(copy: false);
+    await for (final chunk in body.stream) {
+      final remaining = cap - prefix.length;
+      prefix.add(
+        chunk.length > remaining
+            ? Uint8List.sublistView(chunk, 0, remaining)
+            : chunk,
+      );
+      if (prefix.length == cap) break;
+    }
+    return prefix.takeBytes();
   }
 
   /// 把 Cookie 罐与注入的登录态拼进请求头
@@ -247,6 +308,8 @@ class DirectFetcher implements ChhFetcher, AjaxFormFetcher, FormFieldsFetcher {
       r.statusCode ?? 0,
       r.data ?? '',
       setCookies: [...set, ...more],
+      redirectTarget: target,
+      landedAt: r.realUri,
     );
   }
 

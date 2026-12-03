@@ -47,6 +47,7 @@ class PmThreadPage extends StatefulWidget {
 }
 
 class _PmThreadPageState extends State<PmThreadPage> {
+  static const _latestSliver = ValueKey('pm-latest-messages');
   final _input = SmileyEditingController();
   final _focus = FocusNode();
   ComposerEmojiInput? _emoji;
@@ -60,10 +61,22 @@ class _PmThreadPageState extends State<PmThreadPage> {
   final _receiptKeys = <Object, _LocalReply>{};
   final _receipts = <PmMessage, _LocalReply>{};
   bool _loading = false;
+  bool _loadingOlder = false;
+  bool _olderScheduled = false;
+  bool _pullingToRefresh = false;
+  Future<void>? _historyLoad;
+  String? _olderUrl;
+  String? _latestOlderUrl;
+  Object? _olderBefore;
+  Object? _latestFirst;
+  Object? _firstOpened;
+  int _historyCount = 0;
   bool _sending = false;
   bool _loaded = false;
   Object? _loadError;
+  bool _failedOlder = false;
   bool _scrollWhenReady = false;
+  int _endScrollRevision = 0;
   bool get _hasUnconfirmedReply => _localReplies.any(
     (reply) => reply.result?.kind == PostResultKind.unknown,
   );
@@ -107,20 +120,53 @@ class _PmThreadPageState extends State<PmThreadPage> {
   Future<void> _load({
     bool scrollToEnd = false,
     bool animateScroll = false,
+    bool older = false,
   }) async {
+    final pending = _historyLoad;
+    if (!older && pending != null) {
+      await pending;
+      if (!mounted) return;
+    }
     if (_loading) return;
+    final url = older ? _olderUrl : widget.conversation.viewUrl;
+    if (url == null) return;
     setState(() {
       _loading = true;
+      _loadingOlder = older;
       _loadError = null;
     });
     try {
-      final result = await _repository.conversation(
-        widget.conversation.viewUrl,
-        refresh: true,
-      );
+      final result = await _repository.conversation(url, refresh: true);
       if (!mounted) return;
       setState(() {
-        _reconcile(result);
+        final incoming = _keyedMessages(result.items);
+        final first = incoming.keys.firstOrNull;
+        final combined = _mergePage(
+          incoming,
+          before: older ? _olderBefore : null,
+        );
+        if (older) {
+          for (final reply in _localReplies) {
+            reply.knownMessages.addAll(incoming.keys);
+          }
+        }
+        if (older ||
+            first != _latestFirst ||
+            result.olderUrl != _latestOlderUrl) {
+          _olderUrl = result.olderUrl;
+          if (first != null || !older) _olderBefore = first;
+        }
+        if (!older) {
+          _latestFirst = first;
+          _latestOlderUrl = result.olderUrl;
+          _firstOpened ??= first;
+        }
+        final keys = _keyedMessages(combined).keys.toList();
+        final firstOpened = _firstOpened;
+        _historyCount = firstOpened == null
+            ? 0
+            : keys.indexOf(firstOpened).clamp(0, keys.length);
+        _reconcile(combined);
         _loaded = true;
         if (!_announcement) {
           _dictation ??= ComposerDictationBinding(
@@ -134,11 +180,15 @@ class _PmThreadPageState extends State<PmThreadPage> {
       if (mounted) {
         setState(() {
           _loadError = e;
+          _failedOlder = older;
           if (e is PageMessage &&
               (e.kind == PageMessageKind.loginRequired ||
                   e.kind == PageMessageKind.permissionDenied)) {
             _messages = const [];
             _serverMessages = const [];
+            _olderUrl = _latestOlderUrl = null;
+            _olderBefore = _latestFirst = _firstOpened = null;
+            _historyCount = 0;
             _localReplies.clear();
             _receiptKeys.clear();
             _receipts.clear();
@@ -149,8 +199,64 @@ class _PmThreadPageState extends State<PmThreadPage> {
         });
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = _loadingOlder = false);
+        if (older) _scheduleOlder();
+      }
     }
+  }
+
+  List<PmMessage> _mergePage(
+    Map<Object, PmMessage> incoming, {
+    Object? before,
+  }) {
+    final current = _keyedMessages(_serverMessages).entries.toList();
+    final positions = {
+      for (final (index, entry) in current.indexed) entry.key: index,
+    };
+    var insertion = before == null ? current.length : positions[before] ?? 0;
+    final additions = <int, List<PmMessage>>{};
+    // An overlapping message anchors new rows to their place in the timeline.
+    for (final entry in incoming.entries.toList().reversed) {
+      if (positions[entry.key] case final index?) {
+        insertion = index;
+      } else {
+        (additions[insertion] ??= []).add(entry.value);
+      }
+    }
+    return [
+      for (var i = 0; i <= current.length; i++) ...[
+        ...?additions[i]?.reversed,
+        if (i < current.length) incoming[current[i].key] ?? current[i].value,
+      ],
+    ];
+  }
+
+  Future<void> _loadOlder() async {
+    if (_loading || _olderUrl == null) return;
+    final pending = _load(older: true);
+    _historyLoad = pending;
+    try {
+      await pending;
+    } finally {
+      _historyLoad = null;
+    }
+  }
+
+  void _scheduleOlder() {
+    if (_olderScheduled || _olderUrl == null || _loadError != null) return;
+    _olderScheduled = true;
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      _olderScheduled = false;
+      if (mounted &&
+          _scroll.hasClients &&
+          _scroll.position.extentBefore < 180 &&
+          _loadError == null) {
+        unawaited(_loadOlder());
+      }
+    });
+    binding.ensureVisualUpdate();
   }
 
   bool _isMine(PmMessage message) =>
@@ -252,17 +358,37 @@ class _PmThreadPageState extends State<PmThreadPage> {
   }
 
   void _scrollToEnd({bool animate = false}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+    final revision = ++_endScrollRevision;
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) async {
+      if (!mounted || revision != _endScrollRevision) return;
       if (!_scroll.hasClients) {
         _scrollWhenReady = true;
         return;
       }
+      final position = _scroll.position;
+      var end = position.maxScrollExtent;
       if (animate && !MediaQuery.disableAnimationsOf(context)) {
-        AppMotion.scrollTo(_scroll.position, _scroll.position.maxScrollExtent);
+        await AppMotion.scrollTo(position, end);
       } else {
-        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        position.jumpTo(end);
       }
+      // A lazy list can refine its end after it lays out taller bubbles.
+      void settle(Duration _) {
+        if (!mounted ||
+            revision != _endScrollRevision ||
+            !_scroll.hasClients ||
+            position.isScrollingNotifier.value ||
+            position.maxScrollExtent == end) {
+          return;
+        }
+        end = position.maxScrollExtent;
+        position.jumpTo(end);
+        binding.addPostFrameCallback(settle);
+      }
+
+      binding.addPostFrameCallback(settle);
+      binding.ensureVisualUpdate();
     });
   }
 
@@ -382,9 +508,15 @@ class _PmThreadPageState extends State<PmThreadPage> {
             child: ChhersLoadingTransition(
               child: _loading && !_loaded ? null : _body(t),
               onContentReady: () {
-                if (!_scrollWhenReady || !_scroll.hasClients) return;
-                _scrollWhenReady = false;
-                _scroll.jumpTo(_scroll.position.maxScrollExtent);
+                if (!_scroll.hasClients) return;
+                if (_scrollWhenReady) {
+                  _scrollWhenReady = false;
+                  _scrollToEnd();
+                }
+                final position = _scroll.position;
+                if (position.maxScrollExtent - position.minScrollExtent <= .5) {
+                  _scheduleOlder();
+                }
               },
             ),
           ),
@@ -420,108 +552,188 @@ class _PmThreadPageState extends State<PmThreadPage> {
       }
       return StateView.error(error, onRetry: () => _load());
     }
+    final padding = ChatTokens.listPadding.resolve(Directionality.of(context));
+    final hasHistory = _historyCount > 0;
+    final header = _historyStatus(error);
     return ChhersRefreshIndicator(
       onRefresh: _load,
-      child: ListView.builder(
-        controller: _scroll,
-        physics: const _ConversationScrollPhysics(
-          parent: AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-        ),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: ChatTokens.listPadding,
-        itemCount: _messages.length + 1,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            if (_messages.isEmpty) {
-              if (_announcement) {
-                return SizedBox(
-                  height: 280,
-                  child: StateView(
-                    icon: AppIcons.info,
-                    message: '暂时无法显示公共消息',
-                    actionLabel: '刷新',
-                    onAction: () => _load(),
-                  ),
-                );
-              }
-              return const SizedBox(
-                height: 280,
-                child: Center(child: Text('这里还没有消息')),
-              );
-            }
-            if (error != null) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 18),
-                child: AppButton(
-                  label: '刷新未完成，轻点重试',
-                  variant: AppButtonVariant.plain,
-                  icon: AppIcons.refresh,
-                  onPressed: () => _load(),
-                ),
-              );
-            }
-            return const SizedBox.shrink();
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification.depth != 0) return false;
+          if (notification is ScrollStartNotification &&
+              notification.dragDetails != null) {
+            _endScrollRevision++;
+            _pullingToRefresh = notification.metrics.extentBefore == 0;
+          } else if (notification is ScrollEndNotification) {
+            _pullingToRefresh = false;
           }
-          final i = index - 1;
-          final message = _messages[i];
-          final mine = _isMine(message);
-          final stamp = chatShowsTimestamp(
-            message,
-            i > 0 ? _messages[i - 1] : null,
-          );
-          final previous = i > 0 && !stamp && _isMine(_messages[i - 1]) == mine;
-          final next =
-              i + 1 < _messages.length &&
-              !chatShowsTimestamp(_messages[i + 1], message) &&
-              _isMine(_messages[i + 1]) == mine;
-          final local =
-              _localReplies
-                  .where((r) => identical(r.message, message))
-                  .firstOrNull ??
-              _receipts[message];
-          final row = _ConversationMessage(
-            key: ValueKey(
-              local ?? message.pmid ?? (message.text, message.timeRaw, i),
-            ),
-            message: message,
-            copyText: local?.message.text,
-            isMine: mine,
-            showTime: stamp,
-            joinsPrevious: previous,
-            joinsNext: next,
-            avatarUrl: widget.conversation.avatarUrl,
-            peer: widget.conversation.peer,
-            pending:
-                local != null &&
-                !local.observed &&
-                (local.result == null || !local.result!.isSuccess),
-            failure:
-                local?.result != null &&
-                    !local!.observed &&
-                    !local.result!.isSuccess
-                ? local.result
-                : null,
-            onRetry: _sending ? null : () => _send(local),
-            onRefresh: () => _load(),
-            onLogin: _login,
-          );
-          return local == null
-              ? row
-              : ChatArrival(
-                  key: ObjectKey(local),
-                  originY: local.originY,
-                  animate: !local.arrived,
-                  onSettled: () {
-                    local.arrived = true;
-                    _scrollToEnd(animate: true);
-                  },
-                  child: row,
-                );
+          final towardHistory = switch (notification) {
+            ScrollUpdateNotification(:final scrollDelta) =>
+              (scrollDelta ?? 0) < 0,
+            OverscrollNotification(:final overscroll) => overscroll < 0,
+            _ => false,
+          };
+          if (!_pullingToRefresh &&
+              towardHistory &&
+              notification.metrics.extentBefore < 180) {
+            _scheduleOlder();
+          }
+          return false;
         },
+        child: CustomScrollView(
+          controller: _scroll,
+          center: _latestSliver,
+          physics: const _ConversationScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+          ),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            if (hasHistory)
+              SliverPadding(
+                padding: padding.copyWith(bottom: 0),
+                sliver: SliverList.builder(
+                  itemCount: _historyCount + 1,
+                  findChildIndexCallback: (key) => _indexOfRow(
+                    key,
+                    start: 0,
+                    end: _historyCount,
+                    reverse: true,
+                  ),
+                  itemBuilder: (_, index) => index == _historyCount
+                      ? header
+                      : _messageRow(_historyCount - index - 1),
+                ),
+              )
+            else if (_loadingOlder)
+              SliverToBoxAdapter(child: header),
+            SliverPadding(
+              key: _latestSliver,
+              padding: hasHistory ? padding.copyWith(top: 0) : padding,
+              sliver: SliverList.builder(
+                itemCount:
+                    _messages.length - _historyCount + (hasHistory ? 0 : 1),
+                findChildIndexCallback: (key) => _indexOfRow(
+                  key,
+                  start: _historyCount,
+                  end: _messages.length,
+                  leading: hasHistory ? 0 : 1,
+                ),
+                itemBuilder: (_, index) => !hasHistory && index == 0
+                    ? (_loadingOlder ? const SizedBox.shrink() : header)
+                    : _messageRow(_historyCount + index - (hasHistory ? 0 : 1)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  Widget _historyStatus(Object? error) {
+    if (_messages.isEmpty) {
+      if (_announcement) {
+        return SizedBox(
+          height: 280,
+          child: StateView(
+            icon: AppIcons.info,
+            message: '暂时无法显示公共消息',
+            actionLabel: '刷新',
+            onAction: () => _load(),
+          ),
+        );
+      }
+      return const SizedBox(height: 280, child: Center(child: Text('这里还没有消息')));
+    }
+    if (error != null) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: AppButton(
+          label: '刷新未完成，轻点重试',
+          variant: AppButtonVariant.plain,
+          icon: AppIcons.refresh,
+          onPressed: _failedOlder ? _loadOlder : () => _load(),
+        ),
+      );
+    }
+    return _loadingOlder
+        ? const ListFooter(loading: true)
+        : const SizedBox.shrink();
+  }
+
+  _LocalReply? _receiptFor(PmMessage message) =>
+      _localReplies.where((r) => identical(r.message, message)).firstOrNull ??
+      _receipts[message];
+
+  Key _rowKey(int index, _LocalReply? local) {
+    final message = _messages[index];
+    return local != null
+        ? ObjectKey(local)
+        : ValueKey(message.pmid ?? (message.text, message.timeRaw, index));
+  }
+
+  int? _indexOfRow(
+    Key key, {
+    required int start,
+    required int end,
+    int leading = 0,
+    bool reverse = false,
+  }) {
+    for (var i = start; i < end; i++) {
+      if (_rowKey(i, _receiptFor(_messages[i])) == key) {
+        return reverse ? end - i - 1 : i - start + leading;
+      }
+    }
+    return null;
+  }
+
+  Widget _messageRow(int i) {
+    final message = _messages[i];
+    final mine = _isMine(message);
+    final stamp = chatShowsTimestamp(message, i > 0 ? _messages[i - 1] : null);
+    final previous = i > 0 && !stamp && _isMine(_messages[i - 1]) == mine;
+    final next =
+        i + 1 < _messages.length &&
+        !chatShowsTimestamp(_messages[i + 1], message) &&
+        _isMine(_messages[i + 1]) == mine;
+    final local = _receiptFor(message);
+    final row = _ConversationMessage(
+      key: ValueKey(
+        local ?? message.pmid ?? (message.text, message.timeRaw, i),
+      ),
+      message: message,
+      copyText: local?.message.text,
+      isMine: mine,
+      showTime: stamp,
+      joinsPrevious: previous,
+      joinsNext: next,
+      avatarUrl: widget.conversation.avatarUrl,
+      peer: widget.conversation.peer,
+      pending:
+          local != null &&
+          !local.observed &&
+          (local.result == null || !local.result!.isSuccess),
+      failure:
+          local?.result != null && !local!.observed && !local.result!.isSuccess
+          ? local.result
+          : null,
+      onRetry: _sending ? null : () => _send(local),
+      onRefresh: () => _load(),
+      onLogin: _login,
+    );
+    return local == null
+        ? row
+        : ChatArrival(
+            key: ObjectKey(local),
+            originY: local.originY,
+            animate: !local.arrived,
+            onSettled: () {
+              local.arrived = true;
+              _scrollToEnd(animate: true);
+            },
+            child: row,
+          );
   }
 
   Widget _composer() {

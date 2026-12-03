@@ -22,6 +22,41 @@
 
 开发工具和测试依赖也保留各自许可证；不因仅用于开发而改为本项目许可证。
 
+## Android 图片编码
+
+| 组件 | 上游提交 | 许可证及版权声明 |
+| --- | --- | --- |
+| jpegli 编码器 | `c7d342c25d3587ac0110c915989ad94f414b6c8d` | JPEG XL Project Authors，BSD-3-Clause。[原文](third_party/jpegli/LICENSE) |
+| Highway SIMD | `271a9a0ed9de1232d9117f1572c3fe28f8542ec1` | Google LLC，Apache-2.0 或 BSD-3-Clause。[原文](third_party/highway/LICENSE) |
+| libjpeg-turbo ABI 头文件 | `8ecba3647edb6dd940463fedf38ca33a8e2a73d1` | IJG、BSD-3-Clause、zlib。[许可汇总](third_party/libjpeg-turbo/LICENSE.md)、[IJG 原文](third_party/libjpeg-turbo/README.ijg) |
+
+源码沿用 Phase 0 验证的版本。构建只使用编码器、所需的 SIMD 源文件及 ABI 头文件。Android APK 包含上表的许可原文。
+
+## 相机与 GIF 编码
+
+| 组件 | 核对版本 | 许可证及版权声明 |
+| --- | --- | --- |
+| Flutter camera | 0.11.2+1 | The Flutter Authors，BSD-3-Clause。[原文](https://pub.dev/packages/camera/versions/0.11.2+1/license) |
+| camera_android_camerax | 0.6.17+1 | The Flutter Authors，BSD-3-Clause。[原文](https://pub.dev/packages/camera_android_camerax/versions/0.6.17+1/license) |
+| camera_avfoundation | 0.9.23+2 | The Flutter Authors，BSD-3-Clause。[原文](https://pub.dev/packages/camera_avfoundation/versions/0.9.23+2/license) |
+| camera_platform_interface | 2.15.1 | The Flutter Authors，BSD-3-Clause。[原文](https://pub.dev/packages/camera_platform_interface/versions/2.15.1/license) |
+| camera_web | 0.3.6 | The Flutter Authors，BSD-3-Clause。[原文](https://pub.dev/packages/camera_web/versions/0.3.6/license) |
+| cross_file | 0.3.5+5 | The Flutter Authors，BSD-3-Clause。[原文](https://pub.dev/packages/cross_file/versions/0.3.5+5/license) |
+| flutter_plugin_android_lifecycle | 2.0.29 | The Flutter Authors，BSD-3-Clause。[原文](https://pub.dev/packages/flutter_plugin_android_lifecycle/versions/2.0.29/license) |
+| stream_transform | 2.1.2 | The Dart project authors，BSD-3-Clause。[原文](https://pub.dev/packages/stream_transform/versions/2.1.2/license) |
+| AndroidX CameraX（core、camera2、lifecycle、video） | 1.4.1 | The Android Open Source Project，Apache-2.0。[原文](third_party/camera-android/LICENSE) |
+| AndroidX concurrent-futures-ktx、tracing-ktx | 1.1.0、1.2.0 | The Android Open Source Project，Apache-2.0。[原文](third_party/camera-android/LICENSE) |
+| Guava Android、failureaccess、listenablefuture shim | 33.4.0-android、1.0.2、9999.0-empty-to-avoid-conflict-with-guava | Google，Apache-2.0。[原文](third_party/camera-android/LICENSE) |
+| AutoValue、JSR 305、Error Prone、J2ObjC 注解 | 1.6.3、3.0.2、2.36.0、3.0.0 | Apache-2.0。[原文](third_party/camera-android/LICENSE) |
+| Checker Framework Qualifiers | 3.43.0 | The Checker Framework developers，MIT。[包内原文](third_party/camera-android/checker-qual-LICENSE.txt) |
+| giflib 编码子集 | 6.1.3 | Gershon Elber、Eric S. Raymond、Otto Moerbeek，MIT。各源文件保留上游版权声明。[原文](third_party/giflib/LICENSE) |
+
+Flutter 自动将 Dart 依赖的许可打入应用 `NOTICES`。Android 与 iOS 额外登记 giflib 原文及版权声明。Android 也登记表中 CameraX、Guava 及其新增传递组件的许可。
+
+## Chhers Kai 字体
+
+Chhers Kai 是霞鹜文楷 GB 1.530 的修改版，裁剪至 GB2312 字符集并重新命名，未使用保留字体名。版权归 LXGW 和 The Klee Project Authors 所有，按 SIL Open Font License 1.1（OFL-1.1）许可。[版权声明及许可原文](assets/fonts/ChhersKai-OFL.txt)
+
 ## Solar Icons 图形
 
 图形来自 **Solar Icon Set by 480 Design**，通过 `solar_icons` 的 Flutter 图标字体封装使用。原始图形按 **Creative Commons Attribution 4.0 International（CC BY 4.0）** 许可；Dart 包代码的 BSD-3-Clause 许可与图形许可是不同层次的授权。

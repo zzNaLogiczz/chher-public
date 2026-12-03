@@ -136,13 +136,13 @@ void main() {
   <input type="hidden" name="hash" value="upload-hash">
 </form>
 <script>var imgexts = 'jpg, jpeg,gif,png';
-var upload = new SWFUpload({ file_size_limit : "2048", file_types : "*.jpg"});</script>''',
+var upload = new SWFUpload({ file_size_limit : "2048.5", file_types : "*.jpg"});</script>''',
         ),
       )!;
       final upload = form.upload!;
       expect(upload.uid, '123456');
       expect(upload.hash, 'upload-hash');
-      expect(upload.maxBytes, 2048 * 1024);
+      expect(upload.maxBytes, 2048 * 1024 + 512);
       expect(upload.extensions, {'jpg', 'jpeg', 'gif', 'png'});
     });
 

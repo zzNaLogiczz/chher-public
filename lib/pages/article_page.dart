@@ -728,6 +728,7 @@ class _ArticlePageState extends State<ArticlePage> {
                     ),
                   ),
                 ),
+                DividerBlock() => const ContentDivider(),
                 SiteLinkBlock() || BilibiliBlock() => Padding(
                   padding: EdgeInsets.fromLTRB(
                     26,
