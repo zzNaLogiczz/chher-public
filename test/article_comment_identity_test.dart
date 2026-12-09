@@ -299,7 +299,7 @@ ${_comment('<a href="space-uid-81001.html">合成甲</a>', cid: 3)}
         final tile = find.byKey(ValueKey('comment-$cid'));
         final uid = cid == 1 ? '81001' : '81002';
         final name = cid == 1 ? '合成甲' : '合成乙';
-        final avatar = _inside(tile, find.byType(ClipOval));
+        final avatar = find.byKey(ValueKey('article-comment-avatar-$cid'));
         final nameTarget = _inside(tile, find.text(name));
         final profileLinks = _inside(
           tile,
@@ -345,7 +345,12 @@ ${_comment('<a href="space-uid-81001.html">合成甲</a>', cid: 3)}
           expect(find.byType(ArticleDiscussionPage), findsOneWidget);
           expect(
             tester
-                .widget<AvatarImage>(_inside(tile, find.byType(AvatarImage)))
+                .widget<AvatarImage>(
+                  find.descendant(
+                    of: find.byKey(ValueKey('article-comment-avatar-$cid')),
+                    matching: find.byType(AvatarImage),
+                  ),
+                )
                 .url,
             cid == 1 ? _avatar : _avatar.replaceFirst('/01_', '/02_'),
           );
@@ -353,7 +358,9 @@ ${_comment('<a href="space-uid-81001.html">合成甲</a>', cid: 3)}
       }
       if (mode != '只看作者') {
         final anonymous = find.byKey(const ValueKey('comment-3'));
-        await tester.tap(_inside(anonymous, find.byType(ClipOval)));
+        await tester.tap(
+          find.byKey(const ValueKey('article-comment-avatar-3')),
+        );
         await tester.tap(_inside(anonymous, find.text('匿名合成作者')));
         await tester.pumpAndSettle();
         expect(find.byType(UserDrawer), findsNothing);

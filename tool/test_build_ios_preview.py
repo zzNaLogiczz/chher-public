@@ -1,16 +1,19 @@
-import importlib.util
+from base64 import b64encode
+from contextlib import nullcontext, redirect_stdout
+from io import StringIO
+import json
 from pathlib import Path
 import plistlib
+import stat
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, call, patch
 
-spec = importlib.util.spec_from_file_location(
-    'build_ios_preview', Path(__file__).with_name('build_ios_preview.py'),
-)
-preview = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(preview)
+if __package__:
+    from . import build_ios_preview as preview
+else:
+    import build_ios_preview as preview
 
 
 class PreviewVersionTest(unittest.TestCase):
@@ -90,6 +93,76 @@ class PreviewPlistTest(unittest.TestCase):
             with preview.preview_plist(self.path):
                 self.fail('构建不应在 plist 修改失败后继续')
         self.assertEqual(self.path.read_bytes(), self.original)
+
+
+class PreviewUpdateConfigTest(unittest.TestCase):
+    ENDPOINTS = 'https://first.example.invalid,https://second.example.invalid'
+
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.config = self.root / 'config/update.local.json'
+        self.config.parent.mkdir()
+        root = patch.object(preview, 'ROOT', self.root)
+        root.start()
+        self.addCleanup(root.stop)
+
+    def test_preview_routes_missing_empty_and_configured_values_to_flutter(self):
+        for endpoints in [None, '', self.ENDPOINTS]:
+            with self.subTest(endpoints=endpoints):
+                if endpoints is not None:
+                    self.config.write_text(json.dumps({'CHH_UPDATE_ENDPOINTS': endpoints}))
+                with (
+                    patch.object(preview, 'preview_plist', return_value=nullcontext()),
+                    patch.object(preview, 'run_flutter_build', side_effect=SystemExit) as build,
+                    self.assertRaises(SystemExit),
+                ):
+                    preview.build_preview('90.0.2', 900002, 'ldid', self.root)
+                self.assertEqual(build.call_args.args[1], endpoints or '')
+
+    def test_invalid_config_stops_before_modifying_plist(self):
+        self.config.write_text(json.dumps({
+            'CHH_UPDATE_ENDPOINTS': 'https://user:fixture-password@example.invalid',
+        }))
+        with (
+            patch.object(preview, 'preview_plist') as plist,
+            self.assertRaises(SystemExit) as error,
+        ):
+            preview.build_preview('90.0.2', 900002, 'ldid', self.root)
+        plist.assert_not_called()
+        self.assertEqual(str(error.exception), preview.update_build_config.INVALID_CONFIG)
+
+    def test_flutter_receives_private_file_and_failure_output_is_redacted(self):
+        paths = []
+        encoded = b64encode(f'CHH_UPDATE_ENDPOINTS={self.ENDPOINTS}'.encode()).decode()
+
+        def fake_build(command, **kwargs):
+            self.assertNotIn(self.ENDPOINTS, ' '.join(command))
+            path = Path(command[-1].removeprefix('--dart-define-from-file='))
+            paths.append(path)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(json.loads(path.read_text()), {
+                'CHH_UPDATE_ENDPOINTS': self.ENDPOINTS,
+            })
+            build = MagicMock()
+            build.stdout = iter([
+                f'DART_DEFINES={encoded}\n',
+                f'Endpoints: {self.ENDPOINTS}\n',
+                f'First: {self.ENDPOINTS.split(",")[0]}\n',
+            ])
+            build.wait.return_value = 1
+            return nullcontext(build)
+
+        output = StringIO()
+        with (
+            patch.object(preview.subprocess, 'Popen', side_effect=fake_build),
+            redirect_stdout(output),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            preview.run_flutter_build(['flutter', 'build', 'ios'], self.ENDPOINTS)
+        self.assertEqual(output.getvalue(), 'DART_DEFINES=[redacted]\nEndpoints: [redacted]\nFirst: [redacted]\n')
+        self.assertFalse(paths[0].exists())
 
 
 if __name__ == '__main__':

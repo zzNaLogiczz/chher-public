@@ -94,8 +94,9 @@ class WebViewFetcher implements ChhFetcher, AjaxFormFetcher, FormFieldsFetcher {
           _lastBlockedResponse = const ChhResponse(567, '');
         }
       },
-      onReceivedServerTrustAuthRequest: (_, challenge) =>
-          handleServerTrustChallenge(challenge, onResult: _recordError),
+      onReceivedServerTrustAuthRequest: serverTrustHandler(
+        onResult: _recordError,
+      ),
     );
     _headless = headless;
     await headless.run();

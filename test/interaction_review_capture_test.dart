@@ -11,6 +11,7 @@ import 'package:chh_app/pages/interaction_review_page.dart';
 import 'package:chh_app/pages/article_discussion_page.dart';
 import 'package:chh_app/pages/search_page.dart';
 import 'package:chh_app/pages/thread_detail_page.dart';
+import 'package:chh_app/ui/quote.dart';
 import 'package:chh_app/widgets/search_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -201,20 +202,12 @@ void main() {
                 matching: find.byType(Scrollable),
               )
               .first;
-          final expand = find.text('展开');
+          final expand = find.byType(QuoteView).first;
           await tester.scrollUntilVisible(
             expand,
             180,
             scrollable: discussionScrollable,
           );
-          for (
-            var n = 0;
-            n < 8 && expand.hitTestable().evaluate().isEmpty;
-            n++
-          ) {
-            await tester.drag(discussionScrollable, const Offset(0, -180));
-            await _settle(tester);
-          }
           await tester.tap(expand.hitTestable());
           await _settle(tester);
           await capture('04-discussion-quote');

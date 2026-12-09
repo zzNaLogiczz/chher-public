@@ -3,21 +3,18 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../core/display_time.dart';
 import '../core/link_target.dart';
 import '../data/link_preview_repository.dart';
 import '../design/display_text.dart';
-import '../design/icons.dart';
+import '../design/shapes.dart';
 import '../design/link_card_tokens.dart';
 import '../design/motion.dart';
 import '../design/tokens.dart';
 import '../di.dart';
 import '../models/models.dart';
-import '../ui/balanced_title.dart';
-import '../ui/feedback.dart';
+import '../ui/feedback.dart' show SkeletonPulse;
 import '../ui/press.dart';
 import 'link_opener.dart';
-import 'net_image.dart';
 
 typedef SiteLinkOpener = void Function(LinkTarget target, String title);
 
@@ -144,176 +141,146 @@ class _SiteLinkGroupCardState extends State<SiteLinkGroupCard> {
   Widget _buildCard(BuildContext context, BoxConstraints constraints) {
     final t = AppTokens.of(context);
     final compact = widget.compact;
-    final first = !widget.grouped || widget.first;
-    final last = !widget.grouped || widget.last;
     final radius = Radius.circular(
       compact ? LinkCardTokens.compactRadius : LinkCardTokens.radius,
     );
     final inset = compact ? LinkCardTokens.compactInset : LinkCardTokens.inset;
-    final shadows = compact ? <BoxShadow>[] : LinkCardTokens.shadow(t);
     final geometries = [
       for (final block in widget.blocks)
         _RowGeometry(
           context,
           compact: compact,
-          width: constraints.maxWidth - inset * 2,
+          width: constraints.maxWidth,
           title: normalizeDisplayText(
             _entries[block.target.key]?.preview?.title ??
                 siteLinkFallbackTitle(block),
           ),
         ),
     ];
-    final background = compact ? t.fill : t.surface;
-    final card = DecoratedBox(
+    final background = t.bg;
+    final card = Container(
+      key: const ValueKey('site-link-card-frame'),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.only(
-          topLeft: first ? radius : Radius.zero,
-          topRight: first ? radius : Radius.zero,
-          bottomLeft: last ? radius : Radius.zero,
-          bottomRight: last ? radius : Radius.zero,
-        ),
-        boxShadow: compact ? null : shadows,
+        borderRadius: BorderRadius.all(radius),
       ),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          inset,
-          first ? inset : 0,
-          inset,
-          last ? inset : 0,
-        ),
-        child: Stack(
-          children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (index, block) in widget.blocks.indexed)
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.all(radius),
+        border: Border.all(color: LinkCardTokens.frame(t)),
+      ),
+      child: AppClip.borderRadius(
+        borderRadius: BorderRadius.all(radius),
+        child: SkeletonPulse(
+          active: _entries.values.any((e) => e.loading),
+          immediate: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (index, block) in widget.blocks.indexed) ...[
+                if (index > 0)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: inset),
+                    child: DecoratedBox(
+                      key: ValueKey('site-link-separator-$index'),
+                      decoration: BoxDecoration(
+                        color: LinkCardTokens.separator(t),
+                      ),
+                      child: const SizedBox(width: double.infinity, height: .5),
+                    ),
+                  ),
+                if (_entries[block.target.key]!.loading)
+                  _SkeletonRow(
+                    key: ValueKey((index, block.target.key)),
+                    entry: _entries[block.target.key]!,
+                    geometry: geometries[index],
+                  )
+                else
                   _PreviewRow(
                     key: ValueKey((index, block.target.key)),
                     block: block,
                     entry: _entries[block.target.key]!,
                     geometry: geometries[index],
+                    grouped: widget.grouped,
+                    now: _repo.now(),
                     onOpen: () => _open(block),
                   ),
               ],
-            ),
-            // One breathing layer for the whole group, containing only bars.
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: SkeletonPulse(
-                    active: _entries.values.any((e) => e.loading),
-                    immediate: true,
-                    child: Column(
-                      children: [
-                        for (final (index, block) in widget.blocks.indexed)
-                          _SkeletonRow(
-                            entry: _entries[block.target.key]!,
-                            geometry: geometries[index],
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
-    if (!widget.grouped || compact) return card;
-    final extent = shadows.fold<double>(0, (largest, shadow) {
-      final edge =
-          shadow.blurRadius * 2 +
-          shadow.spreadRadius.abs() +
-          shadow.offset.distance;
-      return edge > largest ? edge : largest;
-    });
-    return ClipRect(
-      clipBehavior: Clip.hardEdge,
-      clipper: _SliceShadowClipper(first: first, last: last, extent: extent),
-      child: card,
-    );
+    return card;
   }
 }
 
-// Internal slice edges share a surface; keep shadows only around the group.
-class _SliceShadowClipper extends CustomClipper<Rect> {
-  final bool first;
-  final bool last;
-  final double extent;
-  const _SliceShadowClipper({
-    required this.first,
-    required this.last,
-    required this.extent,
-  });
-  @override
-  Rect getClip(Size size) => Rect.fromLTRB(
-    -extent,
-    first ? -extent : 0,
-    size.width + extent,
-    size.height + (last ? extent : 0),
-  );
-  @override
-  bool shouldReclip(_SliceShadowClipper oldClipper) =>
-      first != oldClipper.first ||
-      last != oldClipper.last ||
-      extent != oldClipper.extent;
-}
-
 class _RowGeometry {
-  final bool compact;
   late final double titleHeight;
   late final int titleLines;
+  final bool compact;
+  final double forumHeight;
   final double metaHeight;
   _RowGeometry(
     BuildContext context, {
     required this.compact,
     required double width,
     required String title,
-  }) : metaHeight =
-           MediaQuery.textScalerOf(context).scale(
-             (compact
-                     ? LinkCardTokens.compactMetadata
-                     : LinkCardTokens.metadata)
-                 .fontSize!,
-           ) *
-           LinkCardTokens.metadata.height! {
+  }) : forumHeight = _scaledTextHeight(
+         context,
+         compact ? LinkCardTokens.compactCategory : LinkCardTokens.category,
+       ),
+       metaHeight = _scaledTextHeight(
+         context,
+         compact ? LinkCardTokens.compactMetadata : LinkCardTokens.metadata,
+       ) {
     final defaults = DefaultTextStyle.of(context);
     var style = defaults.style.merge(titleStyle);
     if (MediaQuery.boldTextOf(context)) {
       style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
     }
-    final painter =
-        TextPainter(
-          text: TextSpan(text: title, style: style),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          locale: Localizations.maybeLocaleOf(context),
-          textHeightBehavior:
-              defaults.textHeightBehavior ??
-              DefaultTextHeightBehavior.maybeOf(context),
-          maxLines: LinkCardTokens.titleLines,
-          ellipsis: '…',
-        )..layout(
-          maxWidth: (width - padding.horizontal - marker - gap - chevronWidth)
-              .clamp(0, double.infinity),
-        );
-    titleHeight = painter.height;
+    final painter = TextPainter(
+      text: TextSpan(text: title, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      textHeightBehavior:
+          defaults.textHeightBehavior ??
+          DefaultTextHeightBehavior.maybeOf(context),
+      maxLines: LinkCardTokens.titleLines,
+      ellipsis: '…',
+    )..layout(maxWidth: (width - padding.horizontal).clamp(0, double.infinity));
+    final lineHeight =
+        MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!;
     titleLines = painter.computeLineMetrics().length;
+    titleHeight = titleLines * lineHeight;
     painter.dispose();
   }
-  double get marker =>
-      compact ? LinkCardTokens.compactMarker : LinkCardTokens.marker;
-  double get gap =>
-      compact ? LinkCardTokens.compactMarkerGap : LinkCardTokens.markerGap;
-  static const chevronWidth =
-      LinkCardTokens.chevronGap + LinkCardTokens.chevronSize;
+  static double _scaledTextHeight(BuildContext context, TextStyle style) =>
+      MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!;
   double get textHeight =>
-      titleHeight + LinkCardTokens.metadataGap + metaHeight;
-  double get rowHeight => textHeight < marker ? marker : textHeight;
-  EdgeInsets get padding =>
-      compact ? LinkCardTokens.compactPadding : LinkCardTokens.rowPadding;
+      forumHeight +
+      LinkCardTokens.categoryBottomGap +
+      titleHeight +
+      (compact
+          ? LinkCardTokens.compactMetadataTopGap
+          : LinkCardTokens.metadataTopGap) +
+      metaHeight;
+  double get rowHeight => textHeight;
+  EdgeInsets get padding => compact
+      ? EdgeInsets.fromLTRB(
+          LinkCardTokens.compactInset,
+          LinkCardTokens.compactPadding.top,
+          LinkCardTokens.compactInset,
+          LinkCardTokens.compactPadding.bottom,
+        )
+      : EdgeInsets.fromLTRB(
+          LinkCardTokens.inset,
+          LinkCardTokens.rowPadding.top,
+          LinkCardTokens.inset,
+          LinkCardTokens.rowPadding.bottom,
+        );
+  TextStyle get categoryStyle =>
+      compact ? LinkCardTokens.compactCategory : LinkCardTokens.category;
   TextStyle get titleStyle =>
       compact ? LinkCardTokens.compactTitle : LinkCardTokens.title;
   TextStyle get metaStyle =>
@@ -323,7 +290,7 @@ class _RowGeometry {
 class _SkeletonRow extends StatelessWidget {
   final _PreviewEntry entry;
   final _RowGeometry geometry;
-  const _SkeletonRow({required this.entry, required this.geometry});
+  const _SkeletonRow({super.key, required this.entry, required this.geometry});
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
@@ -347,213 +314,51 @@ class _SkeletonRow extends StatelessWidget {
       padding: g.padding,
       child: SizedBox(
         height: g.rowHeight,
-        child: Row(
-          children: [
-            SizedBox(width: g.marker + g.gap),
-            Expanded(
-              child: AnimatedOpacity(
-                opacity: entry.loading ? 1 : 0,
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? AppMotion.reducedFade
-                    : AppMotion.fade,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      height: g.titleHeight,
-                      child: Column(
-                        children: [
-                          for (var line = 0; line < g.titleLines; line++)
-                            Expanded(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: bar(
-                                  LinkCardTokens.skeletonTitleWidths[line],
-                                  LinkCardTokens.skeletonTitleBarHeight,
-                                  'site-card-title-placeholder-$line',
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: LinkCardTokens.metadataGap),
-                    SizedBox(
-                      height: g.metaHeight,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: bar(
-                          LinkCardTokens.skeletonDateWidth,
-                          LinkCardTokens.skeletonDateBarHeight,
-                          'site-card-date-placeholder',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: _RowGeometry.chevronWidth),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PreviewRow extends StatelessWidget {
-  final SiteLinkBlock block;
-  final _PreviewEntry entry;
-  final _RowGeometry geometry;
-  final VoidCallback onOpen;
-  const _PreviewRow({
-    super.key,
-    required this.block,
-    required this.entry,
-    required this.geometry,
-    required this.onOpen,
-  });
-  @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    final g = geometry;
-    final preview = entry.preview;
-    final isThread = preview?.isThread ?? block.target is ThreadLink;
-    final title = normalizeDisplayText(
-      preview?.title ?? siteLinkFallbackTitle(block),
-    );
-    final failed = !entry.loading && preview == null;
-    final background = g.compact ? t.surface : t.fill;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(
-        g.compact
-            ? LinkCardTokens.compactRadius - LinkCardTokens.compactInset
-            : LinkCardTokens.radius - LinkCardTokens.inset,
-      ),
-      child: PressScale(
-        scale: AppPressScale.content,
-        pressedColor: t.fill,
-        onTap: onOpen,
-        semanticLabel: '${isThread ? '帖子' : '文章'} $title',
-        child: Padding(
-          padding: g.padding,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+        child: AnimatedOpacity(
+          opacity: entry.loading ? 1 : 0,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? AppMotion.reducedFade
+              : AppMotion.fade,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(
-                  g.compact
-                      ? LinkCardTokens.compactMarkerRadius
-                      : LinkCardTokens.markerRadius,
-                ),
-                child: SizedBox.square(
-                  dimension: g.marker,
-                  child: ColoredBox(
-                    color: background,
-                    child: _CoverMarker(
-                      url: preview?.coverUrl,
-                      size: g.marker,
-                      fallback: Icon(
-                        isThread ? AppIcons.thread : AppIcons.article,
-                        size: g.compact
-                            ? LinkCardTokens.compactMarkerIconSize
-                            : LinkCardTokens.markerIconSize,
-                        color: t.text3,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(width: g.gap),
-              Expanded(
-                child: SizedBox(
-                  height: g.textHeight,
-                  child: AnimatedOpacity(
-                    opacity: entry.loading ? 0 : 1,
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? AppMotion.reducedFade
-                        : AppMotion.fade,
-                    child: entry.loading
-                        ? null
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(
-                                height: g.titleHeight,
-                                child: BalancedTitle(
-                                  title,
-                                  maxLines: LinkCardTokens.titleLines,
-                                  style: g.titleStyle.copyWith(
-                                    color: failed ? t.text2 : t.text,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(
-                                height: LinkCardTokens.metadataGap,
-                              ),
-                              SizedBox(
-                                height: g.metaHeight,
-                                child: failed && _urlLabel(block.label)
-                                    ? Text(
-                                        '点开查看原帖',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: g.metaStyle.copyWith(
-                                          color: t.text3,
-                                        ),
-                                      )
-                                    : Row(
-                                        children: [
-                                          if (preview?.author
-                                              case final author?) ...[
-                                            Flexible(
-                                              child: Text(
-                                                author,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: g.metaStyle.copyWith(
-                                                  color: t.text2,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                            ),
-                                            if (preview?.time != null)
-                                              const SizedBox(
-                                                width: LinkCardTokens
-                                                    .authorDateGap,
-                                              ),
-                                          ],
-                                          if (preview?.time case final date?)
-                                            Flexible(
-                                              child: Text(
-                                                formatDisplayTime(
-                                                  at: date,
-                                                  style: DisplayTimeStyle.list,
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: g.metaStyle.copyWith(
-                                                  color: t.text3,
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                              ),
-                            ],
-                          ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: LinkCardTokens.chevronGap),
               SizedBox(
-                height: g.textHeight,
-                child: Center(
-                  child: Icon(
-                    AppIcons.forward,
-                    size: LinkCardTokens.chevronSize,
-                    color: t.text3,
+                height: g.forumHeight,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: bar(
+                    LinkCardTokens.skeletonForumWidth,
+                    LinkCardTokens.skeletonForumHeight,
+                    'site-card-forum-placeholder',
+                  ),
+                ),
+              ),
+              const SizedBox(height: LinkCardTokens.categoryBottomGap),
+              SizedBox(
+                height: g.titleHeight,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: bar(
+                    LinkCardTokens.skeletonTitleWidth,
+                    LinkCardTokens.skeletonTitleBarHeight,
+                    'site-card-title-placeholder',
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: g.compact
+                    ? LinkCardTokens.compactMetadataTopGap
+                    : LinkCardTokens.metadataTopGap,
+              ),
+              SizedBox(
+                height: g.metaHeight,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: bar(
+                    LinkCardTokens.skeletonMetadataWidth,
+                    LinkCardTokens.skeletonMetadataHeight,
+                    'site-card-metadata-placeholder',
                   ),
                 ),
               ),
@@ -565,42 +370,159 @@ class _PreviewRow extends StatelessWidget {
   }
 }
 
-class _CoverMarker extends StatelessWidget {
-  final String? url;
-  final double size;
-  final Widget fallback;
-  const _CoverMarker({
-    required this.url,
-    required this.size,
-    required this.fallback,
+class _PreviewRow extends StatelessWidget {
+  final SiteLinkBlock block;
+  final _PreviewEntry entry;
+  final _RowGeometry geometry;
+  final bool grouped;
+  final DateTime now;
+  final VoidCallback onOpen;
+  const _PreviewRow({
+    super.key,
+    required this.block,
+    required this.entry,
+    required this.geometry,
+    required this.grouped,
+    required this.now,
+    required this.onOpen,
   });
   @override
   Widget build(BuildContext context) {
-    if (url == null) return fallback;
-    return Image(
-      image: boundedNetworkImage(
-        url!,
-        boundedImageDecodeWidth(size, MediaQuery.devicePixelRatioOf(context)),
-      ),
-      width: size,
-      height: size,
-      fit: BoxFit.cover,
-      frameBuilder: (context, child, frame, synchronous) => synchronous
-          ? child
-          : Stack(
-              fit: StackFit.expand,
-              children: [
-                fallback,
-                AnimatedOpacity(
-                  opacity: frame == null ? 0 : 1,
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? AppMotion.reducedFade
-                      : AppMotion.fade,
-                  child: child,
+    final t = AppTokens.of(context);
+    final g = geometry;
+    final preview = entry.preview;
+    final title = normalizeDisplayText(
+      preview?.title ??
+          (_urlLabel(block.label) ? '暂时读不到标题' : siteLinkFallbackTitle(block)),
+    );
+    final failed = !entry.loading && preview == null;
+    final forum =
+        preview?.forum ??
+        (preview?.isThread == false || block.target is! ThreadLink
+            ? [
+                '门户',
+                ?preview?.category,
+              ].where((part) => part.isNotEmpty).join(' · ')
+            : '站内帖子');
+    final author = preview?.floorAuthor ?? preview?.author;
+    final floor = preview?.floor;
+    final parts = <String>[
+      if (floor case final number?) '$number楼',
+      if (author case final value? when value.isNotEmpty) value,
+      if (preview case final value?) value.source(now: now),
+    ];
+    return PressScale(
+      scale: grouped ? 1 : 0.985,
+      pressedColor: LinkCardTokens.pressed(t),
+      pressedRadius: 0,
+      onTap: onOpen,
+      semanticLabel:
+          '${preview?.isThread == false || block.target is! ThreadLink ? '文章' : '帖子'}，$title，$forum，'
+          '${parts.where((part) => part.isNotEmpty).join('，')}',
+      child: Padding(
+        padding: g.padding,
+        child: AnimatedOpacity(
+          opacity: entry.loading ? 0 : 1,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? AppMotion.reducedFade
+              : AppMotion.fade,
+          child: entry.loading
+              ? null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      height: g.forumHeight,
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              forum,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: g.categoryStyle.copyWith(color: t.accent),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(start: 1),
+                            child: Icon(
+                              Icons.chevron_right,
+                              size: g.categoryStyle.fontSize,
+                              color: t.accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: LinkCardTokens.categoryBottomGap),
+                    SizedBox(
+                      height: g.titleHeight,
+                      child: Text(
+                        title,
+                        maxLines: LinkCardTokens.titleLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: g.titleStyle.copyWith(
+                          color: failed && _urlLabel(block.label)
+                              ? t.text2
+                              : t.text,
+                          fontWeight: failed && _urlLabel(block.label)
+                              ? FontWeight.w500
+                              : FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      height: g.compact
+                          ? LinkCardTokens.compactMetadataTopGap
+                          : LinkCardTokens.metadataTopGap,
+                    ),
+                    SizedBox(
+                      height: g.metaHeight,
+                      child: failed
+                          ? Text(
+                              '点开查看',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: g.metaStyle.copyWith(color: t.text3),
+                            )
+                          : Row(
+                              children: [
+                                for (final (index, part) in parts.indexed) ...[
+                                  if (index > 0)
+                                    Padding(
+                                      padding: EdgeInsetsDirectional.symmetric(
+                                        horizontal:
+                                            LinkCardTokens.metadataSeparatorGap,
+                                      ),
+                                      child: Text(
+                                        '·',
+                                        style: g.metaStyle.copyWith(
+                                          color: t.text3,
+                                        ),
+                                      ),
+                                    ),
+                                  Flexible(
+                                    child: Text(
+                                      part,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: g.metaStyle.copyWith(
+                                        color:
+                                            index == 1 ||
+                                                (floor == null && index == 0)
+                                            ? t.text2
+                                            : t.text3,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-      errorBuilder: (_, _, _) => fallback,
+        ),
+      ),
     );
   }
 }

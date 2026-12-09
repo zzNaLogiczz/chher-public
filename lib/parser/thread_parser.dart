@@ -69,7 +69,8 @@ ThreadDetail parseThreadDocument(
     final avatarRaw = avatarSrcOf(table.querySelector('div.avatar img'));
     final avatarUrl = avatarRaw == null ? null : ChhUrls.absolutize(avatarRaw);
 
-    final timeRaw = table
+    final timeRaw =
+        table
             .querySelector('em[id^="authorposton"]')
             ?.text
             .replaceFirst(RegExp(r'^发表于\s*'), '')
@@ -367,8 +368,10 @@ PostRating? _ratingOf(dom.Document doc, int tid, int pid) {
         ? link!.text.trim()
         : cells[0].text.trim();
     if (user.isEmpty) continue;
-    final avatarRaw =
-        avatarSrcOf(cells[0].querySelector('img.user_avatar') ?? cells[0].querySelector('img'));
+    final avatarRaw = avatarSrcOf(
+      cells[0].querySelector('img.user_avatar') ??
+          cells[0].querySelector('img'),
+    );
     entries.add(
       RatingEntry(
         user: user,
@@ -416,6 +419,18 @@ List<PostComment> _commentsOf(dom.Document doc, int pid) {
 
   final out = <PostComment>[];
   for (final item in box.children) {
+    final action = item.querySelector('a.cm-act[href]');
+    final rpid = Uri.tryParse(
+      action?.attributes['href'] ?? '',
+    )?.queryParameters['rpid'];
+    final replyLink = item.querySelector('.cm-to a[href]');
+    final replyUid = ChhUrls.uidFromUrl(replyLink?.attributes['href'] ?? '');
+    final replyTitle = replyLink?.attributes['title']?.trim();
+    final replyText = replyLink?.text.trim() ?? '';
+    final replyAuthor =
+        (replyTitle?.isNotEmpty == true ? replyTitle! : replyText)
+            .replaceFirst(RegExp(r'^@'), '')
+            .trim();
     final links = item.querySelectorAll(
       'a[href*="space-uid"], a[href*="uid="]',
     );
@@ -424,12 +439,17 @@ List<PostComment> _commentsOf(dom.Document doc, int pid) {
         links.firstOrNull;
     if (link == null) continue;
 
-    final avatarRaw =
-        avatarSrcOf(item.querySelector('img.user_avatar') ?? item.querySelector('img'));
+    final avatarRaw = avatarSrcOf(
+      item.querySelector('img.user_avatar') ?? item.querySelector('img'),
+    );
     final time = item.querySelectorAll('.xg1').lastOrNull;
+    final timeText = time?.nodes
+        .where((node) => node.nodeType != dom.Node.ELEMENT_NODE)
+        .map((node) => node.text ?? '')
+        .join(' ');
     final clone = item.clone(true);
     for (final drop in clone.querySelectorAll(
-      'a[href*="space-uid"], a[href*="uid="], .xg1',
+      'a[href*="space-uid"], a[href*="uid="], .cm-to, .xg1',
     )) {
       drop.remove();
     }
@@ -442,7 +462,13 @@ List<PostComment> _commentsOf(dom.Document doc, int pid) {
         uid: ChhUrls.uidFromUrl(link.attributes['href'] ?? ''),
         avatarUrl: avatarRaw == null ? null : ChhUrls.absolutize(avatarRaw),
         text: text,
-        timeRaw: time?.text.trim().replaceFirst(RegExp(r'^发表于\s*'), '').trim(),
+        timeRaw: (timeText ?? time?.text.trim() ?? '')
+            .trim()
+            .replaceFirst(RegExp(r'^发表于\s*'), '')
+            .trim(),
+        id: rpid,
+        replyToAuthor: replyAuthor.isEmpty ? null : replyAuthor,
+        replyToUid: replyUid,
       ),
     );
   }

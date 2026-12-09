@@ -357,6 +357,7 @@ class DiscussionQuote extends StatelessWidget {
       child: QuoteView(
         key: const ValueKey('discussion-quote'),
         author: display.source ?? '',
+        timeRaw: display.timeRaw,
         text: _plain(display.children),
         bodyStyle: TextStyle(
           fontSize: metrics.commentSize,

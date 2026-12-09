@@ -90,7 +90,7 @@ void main() {
       expect(first.avatarUrl, 'https://example.invalid/avatar-1001.png');
     });
 
-    test('正文图片从 zoomfile 属性提取(static.chiphell.com)', () {
+    test('正文图片从 zoomfile 属性提取', () {
       final d = parseThread(sample('thread_synthetic.html'), tid: 900001);
       final images = d.posts
           .expand((p) => p.content)
@@ -99,7 +99,7 @@ void main() {
           .toList();
       expect(images.length, 2);
       expect(
-        images.every((u) => u.startsWith('https://static.chiphell.com/')),
+        images.every((u) => u.startsWith('https://example.invalid/static/')),
         isTrue,
       );
     });
@@ -229,17 +229,26 @@ void _postExtrasTests() {
       final d = parseThread(sample('thread_synthetic.html'), tid: 900001);
       final reply = d.posts.firstWhere((p) => p.pid == 90000102);
       expect(reply.floor, 2);
-      expect(reply.comments, hasLength(2));
-      expect(reply.comments.map((c) => c.author), ['示例点评者甲', '示例点评者乙']);
-      expect(reply.comments.map((c) => c.uid), ['3001', '3002']);
+      expect(reply.comments, hasLength(3));
+      expect(reply.comments.map((c) => c.author), [
+        '示例点评者甲',
+        '示例点评者乙',
+        '示例点评者丙',
+      ]);
+      expect(reply.comments.map((c) => c.uid), ['3001', '3002', '3003']);
       expect(reply.comments.map((c) => c.timeRaw), [
         '2026-01-04 05:06',
         '2026-01-04 07:08',
+        '2026-01-04 09:10',
       ]);
-      expect(reply.comments.map((c) => c.text), ['合成点评甲', '合成 点评乙']);
+      expect(reply.comments.map((c) => c.text), ['合成点评甲', '合成 点评乙', '回复合成点评甲']);
+      expect(reply.comments.last.id, '90000301');
+      expect(reply.comments.last.replyToAuthor, '示例点评者甲');
+      expect(reply.comments.last.replyToUid, '3001');
       expect(reply.comments.map((c) => c.avatarUrl), [
         'https://example.invalid/comment-3001.png',
         'https://example.invalid/comment-3002.png',
+        'https://example.invalid/comment-3003.png',
       ]);
       for (final comment in reply.comments) {
         expect(Uri.parse(comment.avatarUrl!).isAbsolute, isTrue);
@@ -247,6 +256,19 @@ void _postExtrasTests() {
         expect(comment.text, isNot(contains('\u00a0')));
         expect(comment.text, isNot(contains('&nbsp;')));
       }
+    });
+
+    test('回复对象优先取 title,无 title 时移除 @ 前缀', () {
+      final html = sample('thread_synthetic.html')
+          .replaceFirst(
+            '<a href="space-uid-3001.html" title="@示例点评者甲">',
+            '<a href="space-uid-3001.html">',
+          )
+          .replaceFirst('>@示例点评者甲<', '>@示例点评者甲<');
+      final d = parseThread(html, tid: 900001);
+      final reply = d.posts.firstWhere((p) => p.pid == 90000102).comments.last;
+      expect(reply.replyToAuthor, '示例点评者甲');
+      expect(reply.replyToUid, '3001');
     });
 
     test('回复楼评分允许无理由,参与人数以汇总而非明细条数为准', () {

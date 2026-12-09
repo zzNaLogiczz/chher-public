@@ -13,14 +13,20 @@ import '../core/chh_urls.dart';
 import '../design/icons.dart';
 import '../design/motion.dart';
 import '../design/tokens.dart';
+import '../core/app_log.dart';
 import '../design/typography.dart';
 import '../di.dart';
 import '../network/login_preferences.dart';
+import '../network/webview_reload.dart';
 import '../network/webview_trust.dart';
 import '../ui/chrome_button.dart';
 import '../widgets/compact_scaffold.dart';
 import '../widgets/expressive_controls.dart';
 import '../widgets/state_view.dart';
+
+final _loginUrl = WebUri(
+  '${ChhUrls.base}/member.php?mod=logging&action=login&mobile=2',
+);
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key})
@@ -49,6 +55,7 @@ class _LoginPageState extends State<LoginPage> {
 
   Timer? _poll;
   Timer? _adoptionRetry;
+  Timer? _slowLoad;
   int _adoptionFailures = 0;
   InAppWebViewController? _controller;
   Future<void>? _opening;
@@ -104,6 +111,7 @@ class _LoginPageState extends State<LoginPage> {
     _disposed = true;
     _poll?.cancel();
     _adoptionRetry?.cancel();
+    _slowLoad?.cancel();
     if (widget._extraAccount) unawaited(_restoreAccount());
     super.dispose();
   }
@@ -255,11 +263,7 @@ class _LoginPageState extends State<LoginPage> {
                   child: Stack(
                     children: [
                       InAppWebView(
-                        initialUrlRequest: URLRequest(
-                          url: WebUri(
-                            '${ChhUrls.base}/member.php?mod=logging&action=login&mobile=2',
-                          ),
-                        ),
+                        initialUrlRequest: URLRequest(url: _loginUrl),
                         initialSettings: InAppWebViewSettings(
                           javaScriptEnabled: true,
                           preferredContentMode: UserPreferredContentMode.MOBILE,
@@ -280,11 +284,14 @@ class _LoginPageState extends State<LoginPage> {
                               forMainFrameOnly: true,
                             ),
                         ]),
-                        onReceivedServerTrustAuthRequest: (_, challenge) =>
-                            handleServerTrustChallenge(challenge),
+                        onReceivedServerTrustAuthRequest: serverTrustHandler(
+                          onResult: (reason) => AppLog.i('LOGIN', reason),
+                        ),
                         onWebViewCreated: (controller) =>
                             _controller = controller,
-                        onLoadStart: (_, _) {
+                        onLoadStart: (_, url) {
+                          AppLog.i('LOGIN', '开始加载 ${AppLog.url(url)}');
+                          _watchSlowLoad();
                           if (mounted) {
                             setState(() {
                               _failed = false;
@@ -297,11 +304,27 @@ class _LoginPageState extends State<LoginPage> {
                             setState(() => _progress = progress / 100);
                           }
                         },
-                        onLoadStop: (_, _) => _checkSession(),
+                        onLoadStop: (_, url) {
+                          _slowLoad?.cancel();
+                          AppLog.i('LOGIN', '加载完成 ${AppLog.url(url)}');
+                          unawaited(_checkSession());
+                        },
                         onReceivedError: (_, request, error) {
-                          if (request.isForMainFrame == true && mounted) {
-                            setState(() => _failed = true);
-                          }
+                          if (request.isForMainFrame != true) return;
+                          _slowLoad?.cancel();
+                          AppLog.w(
+                            'LOGIN',
+                            '加载失败 ${error.type.toNativeValue()} '
+                                '${AppLog.failureReason(error.description)}',
+                          );
+                          if (mounted) setState(() => _failed = true);
+                        },
+                        onReceivedHttpError: (_, request, response) {
+                          if (request.isForMainFrame != true) return;
+                          AppLog.w(
+                            'LOGIN',
+                            'HTTP ${response.statusCode} ${AppLog.url(request.url)}',
+                          );
                         },
                       ),
                       Positioned.fill(
@@ -335,6 +358,14 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  /// 一直转圈时没有任何回调，到点记一笔进度，日志里才看得出卡在哪。
+  void _watchSlowLoad() {
+    _slowLoad?.cancel();
+    _slowLoad = Timer(const Duration(seconds: 20), () {
+      AppLog.w('LOGIN', '20 秒仍未加载完成，进度 ${(_progress * 100).round()}%');
+    });
+  }
+
   Widget _openingState() {
     final error = _openingError;
     if (error == null) return const SizedBox.shrink();
@@ -352,7 +383,9 @@ class _LoginPageState extends State<LoginPage> {
       _failed = false;
       _progress = 0;
     });
-    _controller?.reload();
+    if (_controller case final controller?) {
+      unawaited(reloadOrReopen(controller, _loginUrl));
+    }
   }
 }
 

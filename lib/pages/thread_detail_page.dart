@@ -226,6 +226,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   );
   final _pages = <int, ThreadDetail>{};
   Map<int, int> _postPages = const {};
+  final _commentHighlights = <int, String>{};
   int? _singleReadPage;
   final _entries = <_ThreadReadEntry>[];
   final _entryIndices = <String, int>{};
@@ -761,9 +762,23 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       knownPosts: _index.postsByPid,
       isBlocked: _blocks.isBlocked,
     );
-    final hideQuotes =
-        !postIsOpening(post) &&
-        (_grouped || _index.directTargetFor(post.pid) != null);
+    final reference = _index.directTargetFor(post.pid);
+    final referenceTarget = reference == null
+        ? null
+        : reference.tid == widget.tid
+        ? _index.postsByPid[reference.pid]
+        : null;
+    final blockedReference =
+        reference != null &&
+        _blocks.isBlocked(_index.postsByPid[reference.pid]?.authorUid);
+    final preserveReference =
+        reference != null && referenceTarget == null && !blockedReference;
+    final hideQuotes = !postIsOpening(post)
+        ? _grouped
+              ? !preserveReference
+              : reference != null &&
+                    (referenceTarget != null || blockedReference)
+        : false;
     final blocks = post.content;
     final images = blocks
         .whereType<ImageBlock>()
@@ -1690,6 +1705,73 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
           if (mounted) AppToast.show(context, '已提交，内容刷新失败，请刷新核对');
         }
       }
+    } catch (_) {
+      if (mounted && generation == _generation) {
+        AppToast.show(context, '读取未完成，请重试');
+      }
+    } finally {
+      _postActionOpen = false;
+    }
+  }
+
+  bool _canCommentReply(Post post) {
+    final uid = chhSession.badges.uid;
+    final gid = uid == null ? null : accountLevels.forUser(uid)?.gid;
+    final permissions = gid == null ? null : userGroupLevels.fresh(gid);
+    return canReplyToComment(
+      post,
+      loggedIn: chhSession.loggedIn,
+      permissions: permissions,
+    );
+  }
+
+  String? _commentHighlight(Post post) => _commentHighlights[post.pid];
+
+  Future<void> _openCommentReply(Post post, PostComment comment) async {
+    if (_postActionOpen) return;
+    _postActionOpen = true;
+    final generation = _generation;
+    final sessionRevision = chhSession.identityRevision;
+    try {
+      if (!chhSession.loggedIn || post.actions.commentUrl == null) return;
+      final uid = chhSession.badges.uid;
+      final gid = uid == null ? null : (await accountLevels.load(uid))?.gid;
+      final permissions = gid == null
+          ? null
+          : await userGroupLevels.lookup(gid);
+      if (!mounted ||
+          generation != _generation ||
+          sessionRevision != chhSession.identityRevision ||
+          permissions?.canComment == false) {
+        return;
+      }
+      final count = post.comments.length;
+      final result = await showPostInteractionSheet(
+        context,
+        kind: PostInteractionKind.comment,
+        tid: widget.tid,
+        post: post,
+        repository: _interactions,
+        sessionIdentity: () =>
+            chhSession.loggedIn ? chhSession.badges.uid : null,
+        sessionChanges: chhSession,
+        sessionRevision: () => chhSession.identityRevision,
+        pageUrl: post.actions.commentUrl,
+        replyTo: comment,
+        onCheckResult: () => _refreshPostPage(post),
+      );
+      if (!mounted || generation != _generation || result?.isSuccess != true) {
+        return;
+      }
+      await _refreshPostPage(post);
+      final updated = _index.postsByPid[post.pid];
+      final newComment = updated?.comments.firstOrNull;
+      if (updated != null &&
+          updated.comments.length > count &&
+          newComment?.id != null) {
+        setState(() => _commentHighlights[post.pid] = newComment!.id!);
+      }
+      if (mounted) AppToast.show(context, '点评已发表');
     } catch (_) {
       if (mounted && generation == _generation) {
         AppToast.show(context, '读取未完成，请重试');
@@ -2896,6 +2978,14 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   Widget? _referenceContext(Post post) {
     final reference = _index.directTargetFor(post.pid);
     if (_grouped || reference == null || postIsOpening(post)) return null;
+    final target = reference.tid == widget.tid
+        ? _index.postsByPid[reference.pid]
+        : null;
+    if (target == null &&
+        !(reference.tid == widget.tid &&
+            _blocks.isBlocked(_index.postsByPid[reference.pid]?.authorUid))) {
+      return null;
+    }
     if (reference.tid == widget.tid &&
         _blocks.isBlocked(_index.postsByPid[reference.pid]?.authorUid)) {
       return Padding(
@@ -2908,11 +2998,42 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     }
     return ThreadReplyContext(
       reference: reference,
-      target: reference.tid == widget.tid
-          ? _index.postsByPid[reference.pid]
-          : null,
+      target: target,
       onOpen: () => _openReference(reference),
     );
+  }
+
+  bool _shouldHideQuotes(Post post) {
+    final reference = _index.directTargetFor(post.pid);
+    if (postIsOpening(post) || reference == null) return false;
+    if (_grouped) return !_preserveQuotes(post);
+    final target = reference.tid == widget.tid
+        ? _index.postsByPid[reference.pid]
+        : null;
+    return target != null ||
+        (reference.tid == widget.tid &&
+            _blocks.isBlocked(_index.postsByPid[reference.pid]?.authorUid));
+  }
+
+  bool _preserveQuotes(Post post) {
+    final reference = _index.directTargetFor(post.pid);
+    if (postIsOpening(post) || reference == null) return false;
+    if (_grouped) {
+      final target = reference.tid == widget.tid
+          ? _index.postsByPid[reference.pid]
+          : null;
+      final blockedReference = reference.tid == widget.tid
+          ? _blocks.isBlocked(_index.postsByPid[reference.pid]?.authorUid)
+          : false;
+      return target == null && !blockedReference;
+    }
+    final target = reference.tid == widget.tid
+        ? _index.postsByPid[reference.pid]
+        : null;
+    final blockedReference = reference.tid == widget.tid
+        ? _blocks.isBlocked(_index.postsByPid[reference.pid]?.authorUid)
+        : false;
+    return target == null && !blockedReference;
   }
 
   Future<void> _expandReplies(int rootPid) async {
@@ -3451,10 +3572,18 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                     isOpening: postIsOpening(post),
                                     commentStyle:
                                         _grouped && !postIsOpening(post),
+                                    hideQuotes: _shouldHideQuotes(post),
+                                    preserveQuotes: _preserveQuotes(post),
                                     nested: entry.nested,
                                     replyToAuthor: _replyToAuthor(post),
                                     isAuthor: author,
                                     onReply: onReply,
+                                    canCommentReply: _canCommentReply(post),
+                                    onCommentReply: (comment) =>
+                                        _openCommentReply(post, comment),
+                                    highlightedCommentId: _commentHighlight(
+                                      post,
+                                    ),
                                     onMore: () =>
                                         _openPostActions(originalPost),
                                     onOpenProfile: () =>
@@ -3468,9 +3597,17 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                     isOpening: postIsOpening(post),
                                     commentStyle:
                                         _grouped && !postIsOpening(post),
+                                    hideQuotes: _shouldHideQuotes(post),
+                                    preserveQuotes: _preserveQuotes(post),
                                     nested: entry.nested,
                                     isAuthor: author,
                                     onReply: onReply,
+                                    canCommentReply: _canCommentReply(post),
+                                    onCommentReply: (comment) =>
+                                        _openCommentReply(post, comment),
+                                    highlightedCommentId: _commentHighlight(
+                                      post,
+                                    ),
                                     onMore: () =>
                                         _openPostActions(originalPost),
                                     onOpenProfile: () =>
@@ -3485,6 +3622,8 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                     isOpening: postIsOpening(post),
                                     commentStyle:
                                         _grouped && !postIsOpening(post),
+                                    hideQuotes: _shouldHideQuotes(post),
+                                    preserveQuotes: _preserveQuotes(post),
                                     nested: entry.nested,
                                     replyToAuthor: entry.firstContent
                                         ? _replyToAuthor(post)
@@ -3518,6 +3657,12 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                     nested: entry.nested,
                                     isAuthor: author,
                                     onReply: onReply,
+                                    canCommentReply: _canCommentReply(post),
+                                    onCommentReply: (comment) =>
+                                        _openCommentReply(post, comment),
+                                    highlightedCommentId: _commentHighlight(
+                                      post,
+                                    ),
                                     onMore: () =>
                                         _openPostActions(originalPost),
                                     onUnlock: () => _unlockPost(post),

@@ -12,6 +12,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _officialPackage = 'com.chhreader.chh_app';
+const _officialIosBundle = 'com.chhreader.chhApp';
 const _injected = 'https://injected.invalid';
 const _stored = 'https://stored.invalid';
 const _pushed = 'https://pushed.invalid';
@@ -60,20 +61,24 @@ void main() {
   });
 
   group('update channel selection', () {
-    test('official releases retain stored and injected order', () {
-      final channel = resolveUpdateChannel(
-        packageName: _officialPackage,
-        isRelease: true,
-        injectedEndpoints: const [' $_injected/ ', _stored],
-        storedEndpoints: const [_stored, _stored],
-      );
-      expect(channel.isOfficial, isTrue);
-      expect(channel.endpoints, [_stored, _injected]);
-    });
+    for (final packageName in [_officialPackage, _officialIosBundle]) {
+      test('$packageName releases retain stored and injected order', () {
+        final channel = resolveUpdateChannel(
+          packageName: packageName,
+          isRelease: true,
+          injectedEndpoints: const [' $_injected/ ', _stored],
+          storedEndpoints: const [_stored, _stored],
+        );
+        expect(channel.isOfficial, isTrue);
+        expect(channel.endpoints, [_stored, _injected]);
+      });
+    }
 
     for (final (packageName, isRelease) in [
       (_officialPackage, false),
+      (_officialIosBundle, false),
       ('com.chhreader.chh_app.preview', true),
+      ('com.chhreader.chhApp.preview', true),
       ('com.chhreader.chh_app.qa', true),
       ('', true),
       (null, true),

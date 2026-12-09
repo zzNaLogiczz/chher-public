@@ -174,6 +174,45 @@ class FakeServer {
 }
 
 void main() {
+  test('signed release payload tolerates optional IPA metadata', () {
+    final payload = <String, dynamic>{
+      'type': 'release',
+      'versionCode': 900002,
+      'versionName': '90.0.2',
+      'file': {
+        'abi': 'arm64-v8a',
+        'size': 1024,
+        'sha256': _sha,
+        'path': '/v1/download/900002/arm64-v8a',
+        'expiresAt': 2000,
+      },
+    };
+    const endpoint = 'https://updates.example.invalid';
+    const ipa = '$endpoint/chhers-90.0.2.ipa';
+    final apkOnly = UpdateRelease.fromJson(payload, endpoint: endpoint);
+    expect(apkOnly.ipaUrl, isNull);
+    expect(apkOnly.ipaSha256, isNull);
+
+    payload['ipa_url'] = ipa;
+    payload['ipa_sha256'] = _sha.toUpperCase();
+    final both = UpdateRelease.fromJson(payload, endpoint: endpoint);
+    expect(both.ipaUrl, Uri.parse(ipa));
+    expect(both.ipaSha256, _sha);
+    expect(both.downloadUri, apkOnly.downloadUri);
+
+    payload['ipa_sha256'] = 'invalid';
+    final withoutChecksum = UpdateRelease.fromJson(payload, endpoint: endpoint);
+    expect(withoutChecksum.ipaUrl, Uri.parse(ipa));
+    expect(withoutChecksum.ipaSha256, isNull);
+
+    for (final invalid in [42, '', '/relative.ipa', 'file:///local.ipa']) {
+      payload['ipa_url'] = invalid;
+      final release = UpdateRelease.fromJson(payload, endpoint: endpoint);
+      expect(release.ipaUrl, isNull);
+      expect(release.downloadUri, apkOnly.downloadUri);
+    }
+  });
+
   late Directory tmp;
   late FakeServer server;
   late FakePlatform platform;

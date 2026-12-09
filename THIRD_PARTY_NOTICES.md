@@ -16,9 +16,11 @@
 | flutter_inappwebview | 6.1.5 | Apache-2.0 | 上游项目及贡献者；[原文](https://pub.dev/packages/flutter_inappwebview/versions/6.1.5/license) |
 | solar_icons（Dart 包代码） | 0.2.0 | BSD-3-Clause | Sebastine Odeh；[原文](https://pub.dev/packages/solar_icons/versions/0.2.0/license)。原始图形另见下节。 |
 | motor | 1.1.0 | MIT | Tim Lehmann for whynotmake.it；[原文](https://pub.dev/packages/motor/versions/1.1.0/license) |
+| card_swiper | 3.0.1 | MIT | Ankur Panchani；[原文](https://pub.dev/packages/card_swiper/versions/3.0.1/license) |
 | smooth_sheets | 1.2.0 | MIT | Daichi Fujita；[原文](https://pub.dev/packages/smooth_sheets/versions/1.2.0/license) |
 | url_launcher | 6.3.3 | BSD-3-Clause | The Flutter Authors；[原文](https://pub.dev/packages/url_launcher/versions/6.3.3/license) |
 | url_launcher_android | 6.3.25 | BSD-3-Clause | The Flutter Authors；[原文](https://pub.dev/packages/url_launcher_android/versions/6.3.25/license) |
+| record | 7.2.0 | BSD-3-Clause | openapi4j authors；[原文](https://pub.dev/packages/record/versions/7.2.0/license) |
 
 开发工具和测试依赖也保留各自许可证；不因仅用于开发而改为本项目许可证。
 
@@ -52,6 +54,36 @@
 | giflib 编码子集 | 6.1.3 | Gershon Elber、Eric S. Raymond、Otto Moerbeek，MIT。各源文件保留上游版权声明。[原文](third_party/giflib/LICENSE) |
 
 Flutter 自动将 Dart 依赖的许可打入应用 `NOTICES`。Android 与 iOS 额外登记 giflib 原文及版权声明。Android 也登记表中 CameraX、Guava 及其新增传递组件的许可。
+
+## iOS 原生组件
+
+| 组件 | 核对版本 | 许可证及版权声明 |
+| --- | --- | --- |
+| OrderedSet（flutter_inappwebview_ios 的依赖） | 6.0.3 | Weebly，MIT。[原文](third_party/orderedset/LICENSE) |
+
+iOS 安装包以 `OrderedSet.framework` 的形式包含该组件，版本以 `ios/Podfile.lock` 为准。插件的 iOS 实现（flutter_inappwebview_ios、camera_avfoundation、record_darwin、url_launcher_ios）属于 Dart 包，许可随 Flutter `NOTICES` 打入应用。OrderedSet 许可原文：
+
+```text
+Copyright (c) 2015, Weebly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.m of source code must retain the above copyright notice, this list of conditions and the following disclaimer. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. Neither the name of Weebly nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL Weebly, Inc BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ## Chhers Kai 字体
 

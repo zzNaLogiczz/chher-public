@@ -1,35 +1,39 @@
-/// 浅底引用：已读的前四行保持原位，只揭开新增内容。
+/// Quote card with a signature header and one whole-card action.
 library;
 
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-
+import '../design/icons.dart';
+import '../core/display_time.dart';
+import '../design/avatar_tokens.dart';
 import '../design/motion.dart';
 import '../design/quote_tokens.dart';
+import '../design/shapes.dart';
 import '../design/tokens.dart';
+import '../widgets/avatar_image.dart';
 import 'press.dart';
 
 class QuoteView extends StatefulWidget {
   final String author;
+  final String? timeRaw;
+  final String? avatarUrl;
   final String text;
   final int collapsedLines;
   final bool collapsible;
   final VoidCallback? onOpenReference;
   final TextStyle? bodyStyle;
   final TextSpan? styledText;
-
-  /// Preserve selectable text and inline actions inside the clipped paragraph.
   final Widget? content;
-
-  /// 门户引用里的图片、链接仍可在展开后使用。
   final Widget? expandedContent;
 
   const QuoteView({
     super.key,
     required this.author,
     required this.text,
+    this.timeRaw,
+    this.avatarUrl,
     this.collapsedLines = QuoteTokens.collapsedLines,
     this.collapsible = true,
     this.onOpenReference,
@@ -91,128 +95,168 @@ class _QuoteViewState extends State<QuoteView>
     super.dispose();
   }
 
+  Widget _avatar(AppTokens t) {
+    final url = widget.avatarUrl?.trim();
+    if (url?.isNotEmpty == true) {
+      return AvatarImage(
+        name: widget.author,
+        url: url,
+        size: QuoteTokens.avatarSize,
+      );
+    }
+    final name = widget.author.trim();
+    return AvatarFrame(
+      size: QuoteTokens.avatarSize,
+      child: ColoredBox(
+        color: AvatarTokens.background(name, dark: t.isDark),
+        child: Center(
+          child: Text(
+            AvatarTokens.initial(name),
+            textScaler: TextScaler.noScaling,
+            style: AvatarTokens.text(QuoteTokens.avatarSize),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
     final body = (widget.bodyStyle ?? QuoteTokens.body).copyWith(
       color: t.text2,
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.fill,
-        borderRadius: BorderRadius.circular(QuoteTokens.radius),
-      ),
-      child: Padding(
-        padding: QuoteTokens.padding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                ExcludeSemantics(
-                  child: Text(
-                    '“',
-                    style: QuoteTokens.mark.copyWith(color: t.text3),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    widget.author,
-                    style: QuoteTokens.author.copyWith(color: t.text2),
-                  ),
-                ),
-                if (widget.onOpenReference != null)
-                  PressHighlight(
-                    onTap: widget.onOpenReference,
-                    semanticLabel: '定位原楼层',
-                    borderRadius: BorderRadius.circular(QuoteTokens.radius),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minHeight: QuoteTokens.actionHeight,
-                      ),
-                      child: Center(
-                        child: Text(
-                          '原楼层 ›',
-                          style: QuoteTokens.reference.copyWith(color: t.text3),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final styledText = widget.styledText;
+        final preview = TextPainter(
+          text: styledText == null
+              ? TextSpan(text: widget.text, style: body)
+              : TextSpan(style: body, children: [styledText]),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: widget.collapsedLines,
+        )..layout(maxWidth: constraints.maxWidth);
+        final longQuote =
+            preview.didExceedMaxLines || widget.expandedContent != null;
+        final collapsedHeight = preview.height;
+        preview.dispose();
+        final lineHeight = body.fontSize! * (body.height ?? 1);
+        final canExpand =
+            widget.collapsible &&
+            widget.onOpenReference == null &&
+            (longQuote ||
+                collapsedHeight >= lineHeight * widget.collapsedLines - .5);
+        final text =
+            widget.content ??
+            (styledText == null
+                ? Text(
+                    widget.text,
+                    style: body,
+                    maxLines: _expanded ? null : widget.collapsedLines,
+                    overflow: TextOverflow.clip,
+                  )
+                : Text.rich(
+                    styledText,
+                    style: body,
+                    maxLines: _expanded ? null : widget.collapsedLines,
+                    overflow: TextOverflow.clip,
+                  ));
+        final card = Padding(
+          padding: QuoteTokens.padding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  _avatar(t),
+                  const SizedBox(width: QuoteTokens.avatarGap),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            widget.author,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: QuoteTokens.author.copyWith(color: t.text),
+                          ),
                         ),
-                      ),
+                        if (widget.timeRaw?.trim().isNotEmpty == true) ...[
+                          const SizedBox(width: QuoteTokens.signatureGap),
+                          Text(
+                            formatDisplayTime(raw: widget.timeRaw),
+                            style: QuoteTokens.time.copyWith(color: t.text3),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-              ],
+                  if (canExpand || widget.onOpenReference != null)
+                    const SizedBox(width: QuoteTokens.signatureGap),
+                  if (canExpand)
+                    Icon(
+                      _expanded ? AppIcons.up : AppIcons.down,
+                      size: QuoteTokens.arrowSize,
+                      color: t.text3,
+                    )
+                  else if (widget.onOpenReference != null)
+                    Icon(
+                      AppIcons.forward,
+                      size: QuoteTokens.arrowSize,
+                      color: t.text3,
+                    ),
+                ],
+              ),
+              const SizedBox(height: QuoteTokens.gap),
+              if (canExpand)
+                _QuoteReveal(
+                  animation: _reveal,
+                  collapsedHeight: collapsedHeight,
+                  fadeColor: t.fill,
+                  child: _opened && widget.expandedContent != null
+                      ? widget.expandedContent!
+                      : text,
+                )
+              else
+                text,
+            ],
+          ),
+        );
+        final action = widget.onOpenReference ?? (canExpand ? _toggle : null);
+        if (action == null) {
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.fill,
+              borderRadius: BorderRadius.circular(QuoteTokens.radius),
             ),
-            const SizedBox(height: QuoteTokens.gap),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final styledText = widget.styledText;
-                final preview = TextPainter(
-                  text: styledText == null
-                      ? TextSpan(text: widget.text, style: body)
-                      : TextSpan(style: body, children: [styledText]),
-                  textDirection: Directionality.of(context),
-                  textScaler: MediaQuery.textScalerOf(context),
-                  maxLines: widget.collapsedLines,
-                )..layout(maxWidth: constraints.maxWidth);
-                final expandable =
-                    widget.collapsible &&
-                    (preview.didExceedMaxLines ||
-                        widget.expandedContent != null);
-                final collapsedHeight = preview.height;
-                preview.dispose();
-                final text =
-                    widget.content ??
-                    (styledText == null
-                        ? Text(widget.text, style: body)
-                        : Text.rich(styledText, style: body));
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (expandable)
-                      _QuoteReveal(
-                        animation: _reveal,
-                        collapsedHeight: collapsedHeight,
-                        fadeColor: t.fill,
-                        child: _opened && widget.expandedContent != null
-                            ? widget.expandedContent!
-                            : text,
-                      )
-                    else
-                      text,
-                    if (expandable)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: PressHighlight(
-                          onTap: _toggle,
-                          semanticLabel: _expanded ? '收起引用' : '展开引用',
-                          borderRadius: BorderRadius.circular(
-                            QuoteTokens.radius,
-                          ),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              minHeight: QuoteTokens.actionHeight,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: 1,
-                              child: Text(
-                                _expanded ? '收起' : '展开',
-                                style: QuoteTokens.author.copyWith(
-                                  color: t.text2,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
+            child: card,
+          );
+        }
+        return PressScale(
+          onTap: action,
+          semanticLabel: widget.onOpenReference != null
+              ? '查看引用楼层'
+              : _expanded
+              ? '收起引用'
+              : '展开引用',
+          scale: .985,
+          pressedColor: t.fill2,
+          pressedRadius: QuoteTokens.radius,
+          surroundScaledChild: (scaled) => AppClip.borderRadius(
+            borderRadius: BorderRadius.circular(QuoteTokens.radius),
+            child: scaled,
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.fill,
+              borderRadius: BorderRadius.circular(QuoteTokens.radius),
             ),
-          ],
-        ),
-      ),
+            child: card,
+          ),
+        );
+      },
     );
   }
 }

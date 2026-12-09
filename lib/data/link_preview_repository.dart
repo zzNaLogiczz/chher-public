@@ -8,35 +8,51 @@ import 'dart:async';
 import 'dart:collection' show Queue;
 
 import '../core/chh_urls.dart';
+import '../core/display_time.dart';
 import '../core/link_target.dart';
+import '../parser/parser_worker.dart';
 import '../models/models.dart';
 import '../network/chh_client.dart';
+import '../parser/background_parser.dart';
 import '../parser/archiver_parser.dart';
 import 'portal_repository.dart';
 
 class LinkPreview {
   final String title;
+  final String? forum;
   final DateTime? time;
   final String? author;
-  final String? excerpt;
-  final String? coverUrl;
+  final String? category;
+  final int? floor;
+  final String? floorAuthor;
+  final DateTime? floorTime;
 
   /// 文章落到论坛帖时也是 true,卡片按帖子显示
   final bool isThread;
 
   const LinkPreview({
     required this.title,
+    this.forum,
     this.time,
     this.author,
-    this.excerpt,
-    this.coverUrl,
+    this.category,
+    this.floor,
+    this.floorAuthor,
+    this.floorTime,
     required this.isThread,
   });
+
+  String source({required DateTime now}) => formatDisplayTime(
+    at: floorTime ?? time,
+    now: now,
+    style: DisplayTimeStyle.yearOnly,
+  );
 }
 
 class LinkPreviewRepository {
   final Future<String> Function(Uri uri) fetchHtml;
   final Future<PortalContent> Function(int aid) openArticle;
+  final ParserDispatch parserDispatch;
   final DateTime Function() now;
   final int maxConcurrent;
   final int capacity;
@@ -45,6 +61,7 @@ class LinkPreviewRepository {
   LinkPreviewRepository({
     required this.fetchHtml,
     required this.openArticle,
+    this.parserDispatch = dispatchParserInWorker,
     DateTime Function()? now,
     this.maxConcurrent = 2,
     this.capacity = 200,
@@ -117,26 +134,37 @@ class LinkPreviewRepository {
 
   Future<LinkPreview?> _read(LinkTarget target) async {
     switch (target) {
-      case ThreadLink(:final tid):
-        final meta = parseArchiverThread(
-          await fetchHtml(ChhUrls.archiverThread(tid)),
+      case ThreadLink(:final tid, :final pid):
+        final html = await fetchHtml(
+          pid == null
+              ? ChhUrls.archiverThread(tid)
+              : ChhUrls.findPost(tid: tid, pid: pid),
         );
+        final meta = pid == null
+            ? parseArchiverThread(html)
+            : await parserDispatch<
+                ({String html, int pid}),
+                ArchiverThreadMeta?
+              >(_parseFindPostThread, (html: html, pid: pid));
         return meta == null
             ? null
             : LinkPreview(
                 title: meta.title,
+                forum: meta.forum,
                 time: meta.time,
                 author: meta.author,
-                excerpt: meta.excerpt,
+                floor: meta.floor,
+                floorAuthor: meta.floorAuthor,
+                floorTime: meta.floorTime,
                 isThread: true,
               );
       case ArticleLink(:final aid):
         return switch (await openArticle(aid)) {
           ArticleContent(:final detail) => LinkPreview(
             title: detail.title,
+            category: detail.categoryName,
             time: ChhUrls.parseTime(detail.metaRaw ?? '', embedded: true),
             isThread: false,
-            coverUrl: detail.content.whereType<ImageBlock>().firstOrNull?.url,
           ),
           // 落到论坛帖的文章只拿得到标题
           ThreadContent(:final title) => LinkPreview(
@@ -176,3 +204,6 @@ class LinkPreviewRepository {
     }
   }
 }
+
+ArchiverThreadMeta? _parseFindPostThread(({String html, int pid}) request) =>
+    parseFindPostThread(request.html, pid: request.pid);

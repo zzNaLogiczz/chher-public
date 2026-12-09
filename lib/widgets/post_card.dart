@@ -50,6 +50,8 @@ class PostCard extends StatelessWidget {
 
   /// Comment mode displays the author’s own content without historical quotes.
   final bool commentStyle;
+  final bool hideQuotes;
+  final bool preserveQuotes;
   final bool nested;
 
   /// Only a nested reply's direct, loaded recipient; root replies omit this.
@@ -57,6 +59,9 @@ class PostCard extends StatelessWidget {
 
   /// 回复这一楼。给每层一个明确入口,长按引用不够显眼。
   final VoidCallback? onReply;
+  final bool canCommentReply;
+  final Future<void> Function(PostComment comment)? onCommentReply;
+  final String? highlightedCommentId;
   final VoidCallback? onMore;
   final VoidCallback? onUnlock;
   final VoidCallback? onOpenProfile;
@@ -90,9 +95,14 @@ class PostCard extends StatelessWidget {
     required this.isOpening,
     this.isAuthor = false,
     this.commentStyle = false,
+    this.hideQuotes = false,
+    this.preserveQuotes = false,
     this.nested = false,
     this.replyToAuthor,
     this.onReply,
+    this.canCommentReply = false,
+    this.onCommentReply,
+    this.highlightedCommentId,
     this.onMore,
     this.onUnlock,
     this.onOpenProfile,
@@ -120,9 +130,14 @@ class PostCard extends StatelessWidget {
     required this.isOpening,
     this.isAuthor = false,
     this.commentStyle = false,
+    this.hideQuotes = false,
+    this.preserveQuotes = false,
     this.nested = false,
     this.replyToAuthor,
     this.onReply,
+    this.canCommentReply = false,
+    this.onCommentReply,
+    this.highlightedCommentId,
     this.onMore,
     this.onUnlock,
     this.onOpenProfile,
@@ -154,11 +169,16 @@ class PostCard extends StatelessWidget {
     this.paragraphGapBefore = false,
     this.isAuthor = false,
     this.commentStyle = false,
+    this.hideQuotes = false,
+    this.preserveQuotes = false,
     this.nested = false,
     this.replyToAuthor,
     this.onUnlock,
   }) : _part = _PostPart.block,
        onReply = null,
+       canCommentReply = false,
+       onCommentReply = null,
+       highlightedCommentId = null,
        onMore = null,
        onOpenProfile = null,
        replyContext = null,
@@ -181,6 +201,9 @@ class PostCard extends StatelessWidget {
     this.nested = false,
     this.replyToAuthor,
     this.onReply,
+    this.canCommentReply = false,
+    this.onCommentReply,
+    this.highlightedCommentId,
     this.onMore,
     this.onUnlock,
     this.replyContext,
@@ -188,6 +211,8 @@ class PostCard extends StatelessWidget {
     this.pollCard,
   }) : _part = _PostPart.footer,
        onOpenProfile = null,
+       hideQuotes = false,
+       preserveQuotes = false,
        contentBlock = null,
        contentIndex = null,
        gallery = const [],
@@ -662,25 +687,33 @@ class PostCard extends StatelessWidget {
         ),
       );
     }
-    final content = switch (contentBlock!) {
-      final TextBlock textBlock => _text(
-        context,
-        textBlock,
-        prefix: _replyPrefix,
-        index: contentIndex,
-      ),
-      final QuoteBlock quote => _quote(context, t, quote),
-      DividerBlock() => const ContentDivider(),
-      SiteLinkBlock() || BilibiliBlock() => _linkBlock(contentBlock!),
-      ImageBlock(:final url) => Padding(
-        padding: EdgeInsets.symmetric(vertical: metrics.imageGap),
-        child: InlineImageViewer(
-          url: url,
-          gallery: gallery.isEmpty ? [url] : gallery,
-          initialIndex: galleryIndex,
+    final block = contentBlock!;
+    final Widget content;
+    if (block is QuoteBlock && (hideQuotes || commentStyle)) {
+      content = preserveQuotes
+          ? _quote(context, t, block)
+          : const SizedBox.shrink();
+    } else {
+      content = switch (block) {
+        final TextBlock textBlock => _text(
+          context,
+          textBlock,
+          prefix: _replyPrefix,
+          index: contentIndex,
         ),
-      ),
-    };
+        final QuoteBlock quote => _quote(context, t, quote),
+        DividerBlock() => const ContentDivider(),
+        SiteLinkBlock() || BilibiliBlock() => _linkBlock(block),
+        ImageBlock(:final url) => Padding(
+          padding: EdgeInsets.symmetric(vertical: metrics.imageGap),
+          child: InlineImageViewer(
+            url: url,
+            gallery: gallery.isEmpty ? [url] : gallery,
+            initialIndex: galleryIndex,
+          ),
+        ),
+      };
+    }
     return contentBlock is! TextBlock && _replyPrefix != null
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -837,8 +870,10 @@ class PostCard extends StatelessWidget {
       final block = segment.block;
       if (block is QuoteBlock &&
           !block.isNotice &&
-          (commentStyle || (!isOpening && replyContext != null))) {
-        continue;
+          (hideQuotes ||
+              commentStyle ||
+              (!isOpening && replyContext != null))) {
+        if (!preserveQuotes) continue;
       }
       if (prefix != null && block is! TextBlock) {
         out.add(_text(context, const TextBlock(''), prefix: prefix));
@@ -1055,6 +1090,9 @@ class PostCard extends StatelessWidget {
         key: PageStorageKey('comment-feedback-${post.pid}'),
         rating: post.rating,
         comments: post.comments,
+        canReply: canCommentReply,
+        onReply: onCommentReply,
+        highlightedCommentId: highlightedCommentId,
       ),
     ],
   ];
@@ -1067,6 +1105,9 @@ class PostCard extends StatelessWidget {
         key: feedbackKey,
         rating: post.rating,
         comments: post.comments,
+        canReply: canCommentReply,
+        onReply: onCommentReply,
+        highlightedCommentId: highlightedCommentId,
       ),
     ),
   );
@@ -1086,6 +1127,9 @@ class PostCard extends StatelessWidget {
       ? null
       : post.content[index];
 
+  bool _followsQuote(int? index) =>
+      index != null && index > 0 && _blockAt(index - 1) is QuoteBlock;
+
   bool _continuesList(int? index) {
     if (index == null) return false;
     final previous = _blockAt(index - 1);
@@ -1099,6 +1143,9 @@ class PostCard extends StatelessWidget {
 
   double _paragraphGapBefore(int? index) => _continuesList(index)
       ? ContentElementTokens.listItemGap
+      // 引用卡自带 afterQuoteGap 的底边距，紧跟其后的段落不再加段距。
+      : _followsQuote(index)
+      ? 0.0
       : ReadingMetrics.paragraphGap;
 
   double _paragraphGapAfter(TextBlock block, int? index) =>
@@ -1169,9 +1216,10 @@ class PostCard extends StatelessWidget {
     );
     final background = Color.alphaBlend(t.fill, t.bg);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: QuoteTokens.afterQuoteGap),
       child: QuoteView(
         author: display.source ?? '',
+        timeRaw: display.timeRaw,
         bodyStyle: bodyStyle,
         text: paragraphs.map((block) => block.text).join(' ').trim(),
         styledText: !hasFormatting

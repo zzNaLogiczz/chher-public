@@ -92,10 +92,13 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.ensureVisible(find.text('展开'));
-      await tester.tap(find.text('展开'));
+      final longQuote = find.byWidgetPredicate(
+        (widget) => widget is QuoteView && widget.text.contains('第六行'),
+      );
+      await tester.ensureVisible(longQuote);
+      await tester.tap(longQuote);
       await tester.pumpAndSettle();
-      expect(find.text('收起'), findsOneWidget);
+      expect(find.textContaining('第六行', findRichText: true), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

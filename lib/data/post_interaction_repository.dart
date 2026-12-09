@@ -79,10 +79,17 @@ class PostInteractionRepository {
     required int tid,
     required int pid,
     Uri? pageUrl,
+    int? rpid,
   }) async {
     final identity = _identity();
     final revision = sessionRevision?.call();
-    final page = _page(PostInteractionKind.comment, tid, pid, pageUrl);
+    final page = _page(
+      PostInteractionKind.comment,
+      tid,
+      pid,
+      pageUrl ??
+          interactionPageUrl(PostInteractionKind.comment, tid, pid, rpid: rpid),
+    );
     final raw = await client.getAjaxHtml(page, refresh: true);
     _checkIdentity(identity, revision);
     final form = parsePostCommentForm(
@@ -132,6 +139,7 @@ class PostInteractionRepository {
   Future<PostResult> submitComment({
     required PostCommentForm form,
     required String message,
+    int? rpid,
   }) async {
     final lock = '${form.sessionIdentity}:comment:${form.tid}:${form.pid}';
     if (!_pending.add(lock)) {
@@ -139,10 +147,12 @@ class PostInteractionRepository {
     }
     try {
       _checkIdentity(form.sessionIdentity, form.sessionRevision);
+      final target = rpid ?? form.rpid;
       final fresh = await commentForm(
         tid: form.tid,
         pid: form.pid,
         pageUrl: form.pageUrl,
+        rpid: target,
       );
       if (message.trim().isEmpty || message.length > fresh.maxLength) {
         return PostResult(
@@ -150,7 +160,7 @@ class PostInteractionRepository {
           '点评须为 1 至 ${fresh.maxLength} 字',
         );
       }
-      return await _post(
+      final result = await _post(
         PostInteractionKind.comment,
         fresh.tid,
         fresh.pid,
@@ -163,10 +173,16 @@ class PostInteractionRepository {
           'handlekey': 'comment',
           'referer': fresh.pageUrl.toString(),
           'message': message,
+          if (target != null) 'rpid': '$target',
         },
       );
+      return result.kind == PostResultKind.permissionDenied
+          ? const PostResult(PostResultKind.permissionDenied, '没有点评权限')
+          : result;
     } on PostInteractionException catch (e) {
-      return e.result;
+      return e.result.kind == PostResultKind.permissionDenied
+          ? const PostResult(PostResultKind.permissionDenied, '没有点评权限')
+          : e.result;
     } catch (_) {
       return const PostResult(PostResultKind.failed, '读取点评表单失败，请重试');
     } finally {

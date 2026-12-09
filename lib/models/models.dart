@@ -266,6 +266,7 @@ class UnlinkedQuoteEvidence {
 class QuoteBlock extends ContentBlock {
   /// 引用者签名,如 "xxx 发表于 2026-10-19 14:41"
   final String? source;
+  final String? timeRaw;
   final List<ContentBlock> children;
   final PostReference? reference;
   final UnlinkedQuoteEvidence? unlinkedEvidence;
@@ -276,6 +277,7 @@ class QuoteBlock extends ContentBlock {
   const QuoteBlock(
     this.children, {
     this.source,
+    this.timeRaw,
     this.reference,
     this.unlinkedEvidence,
     this.isNotice = false,
@@ -911,7 +913,8 @@ class UploadContext {
 
   bool allows(String ext) =>
       extensionMaxBytes[ext] != 0 &&
-      ((!extensionsSpecified && extensions.isEmpty) || extensions.contains(ext));
+      ((!extensionsSpecified && extensions.isEmpty) ||
+          extensions.contains(ext));
 }
 
 /// 需要在站点真实页面里完成的提交:页面地址 + 要填进表单的字段
@@ -1075,6 +1078,9 @@ class PostComment {
   final String? avatarUrl;
   final String text;
   final String? timeRaw;
+  final String? id;
+  final String? replyToAuthor;
+  final String? replyToUid;
 
   const PostComment({
     required this.author,
@@ -1082,6 +1088,9 @@ class PostComment {
     this.uid,
     this.timeRaw,
     this.avatarUrl,
+    this.id,
+    this.replyToAuthor,
+    this.replyToUid,
   });
 }
 

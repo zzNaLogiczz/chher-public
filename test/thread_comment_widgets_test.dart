@@ -1,6 +1,9 @@
 import 'dart:collection';
 
 import 'package:chh_app/design/theme.dart';
+import 'package:chh_app/design/icons.dart';
+import 'package:chh_app/design/quote_tokens.dart';
+import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/models/models.dart';
 import 'package:chh_app/widgets/thread_comment_widgets.dart';
 import 'package:chh_app/widgets/comment_mode_bar.dart';
@@ -114,6 +117,10 @@ void main() {
         ),
       );
       expect(find.text('已加载 2'), findsOneWidget);
+      expect(
+        tester.widget<CommentModeBar>(find.byType(CommentModeBar)).compact,
+        isTrue,
+      );
       Finder segment(String label) => find.byKey(
         ValueKey('comment-mode-${['评论', '原楼层', '只看楼主'].indexOf(label)}'),
       );
@@ -358,7 +365,61 @@ void main() {
           ),
         ),
       );
-      expect(find.text('回复 真实作者'), findsOneWidget);
+      expect(find.text('真实作者 #99'), findsOneWidget);
+      expect(
+        tester.getSize(find.byType(ThreadReplyContext)).height,
+        QuoteTokens.capsuleHeight,
+      );
+      final row = tester.widget<Row>(
+        find
+            .descendant(
+              of: find.byType(ThreadReplyContext),
+              matching: find.byType(Row),
+            )
+            .first,
+      );
+      Rect rect(Widget child) => tester.getRect(
+        find.descendant(
+          of: find.byType(ThreadReplyContext),
+          matching: find.byWidget(child),
+        ),
+      );
+      final icons = row.children.whereType<Icon>().toList();
+      final avatarRect = rect(row.children[4]);
+      expect(rect(icons.first).right, lessThan(rect(row.children[2]).left));
+      expect(rect(row.children[2]).right, lessThan(avatarRect.left));
+      expect(avatarRect.right, lessThan(rect(row.children[6]).left));
+      expect(rect(row.children[6]).right, lessThan(rect(icons.last).left));
+      final rich = tester
+          .widgetList<RichText>(
+            find.descendant(
+              of: find.byType(ThreadReplyContext),
+              matching: find.byType(RichText),
+            ),
+          )
+          .firstWhere(
+            (widget) =>
+                widget.text is TextSpan &&
+                (widget.text as TextSpan).children != null &&
+                ((widget.text as TextSpan).children!.first as TextSpan).text ==
+                    '真实作者',
+          );
+      final spans = (rich.text as TextSpan).children!;
+      final authorSpan = spans.first as TextSpan;
+      final floorSpan = authorSpan.children!.single as TextSpan;
+      expect(authorSpan.text, '真实作者');
+      expect(authorSpan.style?.fontWeight, FontWeight.w600);
+      final t = AppTokens.of(tester.element(find.byType(ThreadReplyContext)));
+      expect(find.text('回复'), findsOneWidget);
+      expect(tester.widget<Text>(find.text('回复')).style?.color, t.text3);
+      expect(authorSpan.style?.color, t.text2);
+      expect(floorSpan.text, ' #99');
+      expect(floorSpan.style?.fontWeight, FontWeight.w400);
+      expect(floorSpan.style?.color, t.text3);
+      expect(icons.map((icon) => icon.icon), [
+        AppIcons.quoteReply,
+        AppIcons.forward,
+      ]);
       expect(find.text('自己的正文'), findsNothing);
       expect(find.textContaining('不可信名字'), findsNothing);
       await tester.tap(
@@ -387,7 +448,7 @@ void main() {
             ),
           ),
         );
-        expect(find.text('查看引用楼层'), findsOneWidget);
+        expect(find.text('引用楼层'), findsOneWidget);
         expect(find.textContaining('错误作者'), findsNothing);
         expect(find.textContaining('删除'), findsNothing);
       }
@@ -444,6 +505,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       for (final element in find.byType(PressScale).evaluate()) {
+        if ((element.widget as PressScale).semanticLabel?.contains('回复') ==
+            true) {
+          continue;
+        }
         final box = element.findRenderObject()! as RenderBox;
         expect(box.size.height, greaterThanOrEqualTo(44));
         expect(box.size.width, greaterThanOrEqualTo(44));

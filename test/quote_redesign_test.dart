@@ -1,6 +1,8 @@
 import 'package:chh_app/design/quote_tokens.dart';
+import 'package:chh_app/design/icons.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
+import 'package:chh_app/ui/press.dart';
 import 'package:chh_app/ui/quote.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -30,55 +32,112 @@ Widget _app(
 );
 
 void main() {
-  testWidgets(
-    'quote reveals only new lines and interruption returns to four lines',
-    (tester) async {
-      await tester.pumpWidget(
-        _app(const QuoteView(author: '合成作者', text: _text)),
-      );
-      final before = tester.getSize(find.byType(QuoteView));
-      final paragraph = tester.renderObject<RenderParagraph>(
-        find.descendant(of: find.text(_text), matching: find.byType(RichText)),
-      );
-      final origin = paragraph.localToGlobal(Offset.zero);
-      final originalSize = paragraph.size;
-      await tester.tap(find.text('展开'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 80));
-      expect(
-        tester.getSize(find.byType(QuoteView)).height,
-        greaterThan(before.height),
-      );
-      expect(paragraph.localToGlobal(Offset.zero), origin);
-      expect(paragraph.size, originalSize);
-      await tester.tap(find.text('收起'));
-      await tester.pumpAndSettle();
-      expect(tester.getSize(find.byType(QuoteView)), before);
-      expect(tester.binding.transientCallbackCount, 0);
-    },
-  );
+  testWidgets('quote expands in place from the whole card', (tester) async {
+    await tester.pumpWidget(_app(const QuoteView(author: '合成作者', text: _text)));
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find
+          .descendant(
+            of: find.byType(QuoteView),
+            matching: find.byType(RichText),
+          )
+          .first,
+    );
+    final paragraphOrigin = paragraph.localToGlobal(Offset.zero);
+    expect(
+      paragraph.size.height,
+      lessThan(3 * QuoteTokens.body.fontSize! * QuoteTokens.body.height! + 1),
+    );
+    final before = tester.getSize(find.byType(QuoteView));
+    await tester.tap(find.byType(QuoteView));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(
+      tester.getSize(find.byType(QuoteView)).height,
+      greaterThan(before.height),
+    );
+    expect(paragraph.localToGlobal(Offset.zero), paragraphOrigin);
+    await tester.tap(find.byType(QuoteView));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(QuoteView)), before);
+    expect(tester.binding.transientCallbackCount, 0);
+  });
 
-  testWidgets('original floor action remains independent of expansion', (
-    tester,
-  ) async {
+  testWidgets('located quote opens instead of expanding', (tester) async {
     var opened = 0;
     await tester.pumpWidget(
       _app(
-        QuoteView(author: '合成作者', text: _text, onOpenReference: () => opened++),
+        QuoteView(
+          author: '合成作者',
+          text: _text,
+          timeRaw: '2001-01-02 09:30',
+          onOpenReference: () => opened++,
+        ),
       ),
     );
-    await tester.tap(find.text('原楼层 ›'));
+    await tester.tap(find.byType(QuoteView));
     await tester.pumpAndSettle();
     expect(opened, 1);
-    expect(find.text('展开'), findsOneWidget);
-    expect(find.text('收起'), findsNothing);
+    final press = tester.widget<PressScale>(find.byType(PressScale));
+    expect(press.semanticLabel, '查看引用楼层');
+    final arrow = tester.widget<Icon>(
+      find.descendant(of: find.byType(QuoteView), matching: find.byType(Icon)),
+    );
+    expect(arrow.icon, AppIcons.forward);
+    expect(find.textContaining('2001年'), findsOneWidget);
+  });
+
+  testWidgets('signature time follows name and arrow stays right', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        QuoteView(
+          author: '合成作者',
+          text: '合成正文',
+          timeRaw: '2001-01-02 09:30',
+          onOpenReference: () {},
+        ),
+      ),
+    );
+    final authorRect = tester.getRect(find.text('合成作者'));
+    final timeRect = tester.getRect(find.textContaining('2001年'));
+    final arrowRect = tester.getRect(find.byType(Icon));
+    final rowRect = tester.getRect(find.byType(Row).first);
+    expect(timeRect.left - authorRect.right, QuoteTokens.signatureGap);
+    expect(arrowRect.right, rowRect.right);
+    expect(authorRect.left, rowRect.left + QuoteTokens.avatarSize + 6);
+  });
+
+  testWidgets('long author truncates while time stays complete', (
+    tester,
+  ) async {
+    final author = '很长的合成作者名字' * 10;
+    await tester.pumpWidget(
+      _app(
+        QuoteView(
+          author: author,
+          text: '合成正文',
+          timeRaw: '2001-01-02 09:30',
+          onOpenReference: () {},
+        ),
+      ),
+    );
+    final authorRect = tester.getRect(find.text(author));
+    final timeRect = tester.getRect(find.textContaining('2001年'));
+    final paragraph = tester.renderObject<RenderParagraph>(find.text(author));
+    final unconstrained = TextPainter(
+      text: paragraph.text,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    expect(unconstrained.width, greaterThan(authorRect.width));
+    unconstrained.dispose();
+    expect(timeRect.left - authorRect.right, QuoteTokens.signatureGap);
+    expect(timeRect.width, greaterThan(20));
   });
 
   for (final style in AppearanceStyle.values) {
     for (final brightness in Brightness.values) {
-      testWidgets('$style $brightness large text respects reduced motion', (
-        tester,
-      ) async {
+      testWidgets('$style $brightness card uses final tokens', (tester) async {
         await tester.pumpWidget(
           _app(
             const QuoteView(author: '很长的合成作者名字', text: _text),
@@ -88,25 +147,27 @@ void main() {
             scale: 2,
           ),
         );
-        final background =
-            tester
-                    .widget<DecoratedBox>(
-                      find
-                          .descendant(
-                            of: find.byType(QuoteView),
-                            matching: find.byType(DecoratedBox),
-                          )
-                          .first,
-                    )
-                    .decoration
-                as BoxDecoration;
-        expect(background.color, tokensFor(brightness, style).fill);
+        final tokens = tokensFor(brightness, style);
+        final decoration = find
+            .descendant(
+              of: find.byType(QuoteView),
+              matching: find.byType(DecoratedBox),
+            )
+            .evaluate()
+            .map((element) => (element.widget as DecoratedBox).decoration)
+            .whereType<BoxDecoration>()
+            .where((decoration) => decoration.color == tokens.fill)
+            .first;
+        expect(decoration.color, tokens.fill);
         expect(
-          background.borderRadius,
+          decoration.borderRadius,
           BorderRadius.circular(QuoteTokens.radius),
         );
+        final press = tester.widget<PressScale>(find.byType(PressScale));
+        expect(press.pressedColor, tokens.fill2);
+        expect(press.scale, .985);
         final before = tester.getSize(find.byType(QuoteView)).height;
-        await tester.tap(find.text('展开'));
+        await tester.tap(find.byType(QuoteView));
         await tester.pump();
         expect(
           tester.getSize(find.byType(QuoteView)).height,
@@ -140,22 +201,34 @@ void main() {
       ),
     );
     expect(find.text('合成链接'), findsNothing);
-    await tester.tap(find.text('展开'));
+    await tester.tap(find.byType(QuoteView));
     await tester.pumpAndSettle();
     await tester.tap(find.text('合成链接'));
     expect(activated, 1);
-    await tester.tap(find.text('收起'));
-    await tester.pumpAndSettle();
-    expect(tester.binding.transientCallbackCount, 0);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('short quote has no expansion or fabricated floor target', (
-    tester,
-  ) async {
+  testWidgets('short quote is inert and has no arrow', (tester) async {
     await tester.pumpWidget(_app(const QuoteView(author: '', text: '合成短引用')));
-    expect(find.text('展开'), findsNothing);
-    expect(find.text('原楼层 ›'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
+    final quote = tester.widget<QuoteView>(find.byType(QuoteView));
+    expect(find.byType(PressScale), findsNothing);
+    expect(find.bySemanticsLabel('展开引用'), findsNothing);
+    expect(quote.onOpenReference, isNull);
+    await tester.tap(find.byType(QuoteView));
+    await tester.pump();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('quote body gap follows the signature row', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        QuoteView(author: '合成作者', text: '合成正文', timeRaw: '2001-01-02 09:30'),
+      ),
+    );
+    final gap = find.byWidgetPredicate(
+      (widget) => widget is SizedBox && widget.height == QuoteTokens.gap,
+    );
+    expect(gap, findsOneWidget);
+    expect(tester.getSize(gap).height, QuoteTokens.gap);
   });
 }

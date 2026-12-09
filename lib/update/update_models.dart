@@ -1,7 +1,6 @@
 /// 更新协议的数据模型,与 server/update 的签名响应一一对应
 ///
-/// 解析只发生在签名验证通过之后;字段缺失或类型不对一律当作无效响应,
-/// 不猜默认值。
+/// 解析只发生在签名验证通过之后;必填字段缺失或类型不对视为无效响应。
 library;
 
 import 'update_endpoints.dart';
@@ -101,6 +100,14 @@ class UpdateRelease {
   final int size;
   final String sha256;
 
+  /// 签名 release 顶层的可选 `ipa_url`，由 TrollStore 下载。
+  /// 例如 `https://updates.example.com/chhers-90.0.2.ipa`。
+  final Uri? ipaUrl;
+
+  /// 签名 release 顶层的可选 `ipa_sha256`，64 位十六进制，仅供显示。
+  /// IPA 由 TrollStore 下载，客户端不校验这个摘要。
+  final String? ipaSha256;
+
   /// 服务器签发的下载路径(带过期时间和签名),拼在 [endpoint] 后使用
   final String path;
   final int expiresAt;
@@ -120,6 +127,8 @@ class UpdateRelease {
     required this.path,
     required this.expiresAt,
     required this.endpoint,
+    this.ipaUrl,
+    this.ipaSha256,
   });
 
   Uri get downloadUri => Uri.parse('$endpoint$path');
@@ -142,6 +151,16 @@ class UpdateRelease {
       throw const UpdateFormatException('path');
     }
     final minSupported = json['minSupported'];
+    final rawIpaUrl = json['ipa_url'];
+    final ipa = rawIpaUrl is String ? Uri.tryParse(rawIpaUrl.trim()) : null;
+    final ipaUrl =
+        ipa != null &&
+            (ipa.scheme == 'https' || ipa.scheme == 'http') &&
+            ipa.host.isNotEmpty
+        ? ipa
+        : null;
+    final rawIpaSha = json['ipa_sha256'];
+    final ipaSha = rawIpaSha is String ? rawIpaSha.trim().toLowerCase() : null;
     return UpdateRelease(
       versionCode: _positive(json, 'versionCode'),
       versionName: _field<String>(json, 'versionName'),
@@ -154,6 +173,13 @@ class UpdateRelease {
       path: path,
       expiresAt: _positive(file, 'expiresAt'),
       endpoint: endpoint,
+      ipaUrl: ipaUrl,
+      ipaSha256:
+          ipaUrl != null &&
+              ipaSha != null &&
+              RegExp(r'^[0-9a-f]{64}$').hasMatch(ipaSha)
+          ? ipaSha
+          : null,
     );
   }
 }

@@ -52,6 +52,8 @@ Finder inside(Finder parent, Type type) =>
     find.descendant(of: parent, matching: find.byType(type));
 Finder textIn(Finder parent, String text) =>
     find.descendant(of: parent, matching: find.text(text));
+Finder authorAvatar(int cid) =>
+    find.byKey(ValueKey('article-comment-avatar-$cid'));
 
 Future<void> mount(
   WidgetTester tester,
@@ -138,7 +140,7 @@ void main() {
         await mount(tester, controller, sheet: sheet);
         await pick(tester, mode);
         final root = tile(1);
-        final avatar = inside(root, ClipOval);
+        final avatar = authorAvatar(1);
         final before = tester.getRect(root);
         final beforeAvatar = tester.getSize(avatar);
         final bodyBefore = tester.getSize(textIn(root, body));
@@ -177,14 +179,14 @@ void main() {
     final largeQuote = tester.getSize(quote).height;
     expect(largeBody, greaterThan(originalBody));
     expect(largeQuote, greaterThan(originalQuote));
-    expect(tester.getSize(inside(tile(1), ClipOval)).width, 32);
+    expect(tester.getSize(authorAvatar(1)).width, 32);
     await controller.set(
       controller.prefs.copyWith(lineHeight: ReadingLineHeight.loose),
     );
     await tester.pumpAndSettle();
     expect(tester.getSize(content).height, greaterThan(largeBody));
     expect(tester.getSize(quote).height, greaterThan(largeQuote));
-    await tester.tap(textIn(tile(1), '展开'));
+    await tester.tap(inside(tile(1), DiscussionQuote));
     await tester.pumpAndSettle();
     final expanded = tester.getSize(find.byType(DiscussionQuote)).height;
     await controller.set(
@@ -205,7 +207,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('article-expand-replies-1')));
     await tester.pumpAndSettle();
     expect(tester.getRect(tile(2)).left - tester.getRect(tile(1)).left, 42);
-    expect(tester.getSize(inside(tile(2), ClipOval)).width, 24);
+    expect(tester.getSize(authorAvatar(2)).width, 24);
     expect(inside(tile(2), DiscussionQuote), findsNothing);
     final borders = tester
         .widgetList<DecoratedBox>(inside(tile(2), DecoratedBox))
@@ -222,7 +224,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.getRect(tile(2)).left - tester.getRect(tile(1)).left, 38);
-    expect(tester.getSize(inside(tile(2), ClipOval)).width, 22);
+    expect(tester.getSize(authorAvatar(2)).width, 22);
     expect(tester.takeException(), isNull);
   });
 

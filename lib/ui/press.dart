@@ -257,6 +257,7 @@ class PressScale extends StatefulWidget {
 
   /// 可选的紧凑圆角底色,与缩放共享同一次按压状态。
   final Color? pressedColor;
+  final double? pressedRadius;
   final CupertinoMotion motion;
 
   const PressScale({
@@ -270,6 +271,7 @@ class PressScale extends StatefulWidget {
     this.surroundScaledChild,
     this.pressedOpacity = 1,
     this.pressedColor,
+    this.pressedRadius,
     this.motion = AppMotion.tap,
   }) : assert(pressedOpacity > 0 && pressedOpacity <= 1);
 
@@ -328,17 +330,6 @@ class _PressScaleState extends State<PressScale>
 
   @override
   Widget build(BuildContext context) {
-    final surround = widget.surroundScaledChild;
-    final child = widget.pressedOpacity == 1
-        ? widget.child
-        : AnimatedOpacity(
-            opacity: _pressed ? widget.pressedOpacity : 1,
-            duration: _pressed || _reduced || _cancelled
-                ? Duration.zero
-                : AppMotion.fade,
-            curve: Curves.easeOut,
-            child: widget.child,
-          );
     return _PressCore(
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
@@ -348,22 +339,34 @@ class _PressScaleState extends State<PressScale>
       onPressCancelled: _onCancelled,
       builder: (_, ringed) {
         final color = widget.pressedColor;
-        final content = color == null
-            ? ringed
-            : AnimatedContainer(
-                duration: _pressed || _reduced || _cancelled
-                    ? Duration.zero
-                    : AppMotion.fade,
-                curve: Curves.easeOut,
-                decoration: ShapeDecoration(
-                  color: color.withValues(alpha: _pressed ? color.a : 0),
-                  shape: appShape(AppRadii.sm),
-                ),
-                child: ringed,
-              );
-        return surround == null ? _scaled(content) : content;
+        var content = ringed;
+        if (widget.pressedOpacity < 1) {
+          content = AnimatedOpacity(
+            opacity: _pressed ? widget.pressedOpacity : 1,
+            duration: _pressed || _reduced || _cancelled
+                ? Duration.zero
+                : AppMotion.fade,
+            curve: Curves.easeOut,
+            child: content,
+          );
+        }
+        if (color != null) {
+          content = AnimatedContainer(
+            duration: _pressed || _reduced || _cancelled
+                ? Duration.zero
+                : AppMotion.fade,
+            curve: Curves.easeOut,
+            decoration: ShapeDecoration(
+              color: color.withValues(alpha: _pressed ? color.a : 0),
+              shape: appShape(widget.pressedRadius ?? AppRadii.sm),
+            ),
+            child: content,
+          );
+        }
+        final surround = widget.surroundScaledChild;
+        return surround == null ? _scaled(content) : surround(_scaled(content));
       },
-      child: surround == null ? child : surround(_scaled(child)),
+      child: widget.child,
     );
   }
 }

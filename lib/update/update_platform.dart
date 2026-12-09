@@ -1,6 +1,6 @@
 /// 应用内更新的系统能力:本机版本、签名验证、安装包核对、系统安装器
 ///
-/// 生产实现走 Android 的 chh/update 通道;测试注入假实现,不触碰系统。
+/// 平台通过 chh/update 通道提供本机信息和验签;APK 安装由 Android 实现。
 library;
 
 import 'dart:async';
@@ -85,7 +85,7 @@ class ChannelUpdatePlatform implements UpdatePlatform {
       packageName: raw['packageName'] as String,
       versionCode: (raw['versionCode'] as num).toInt(),
       versionName: (raw['versionName'] as String?) ?? '',
-      abi: abis.isEmpty ? 'universal' : abis.first,
+      abi: abis.isEmpty ? (raw['abi'] as String? ?? 'universal') : abis.first,
       filesDir: raw['filesDir'] as String,
       cacheDir: raw['cacheDir'] as String,
     );

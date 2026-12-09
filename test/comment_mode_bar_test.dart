@@ -18,6 +18,7 @@ void main() {
     double scale = 1,
     bool reduced = false,
     bool showAuthor = true,
+    bool compact = false,
     Brightness brightness = Brightness.light,
     AppearanceStyle style = AppearanceStyle.cinnabar,
   }) async {
@@ -41,6 +42,7 @@ void main() {
                   builder: (context, value, _) => CommentModeBar(
                     mode: value,
                     showAuthor: showAuthor,
+                    compact: compact,
                     onChanged: (value) {
                       changes.add(value);
                       mode.value = value;
@@ -61,6 +63,43 @@ void main() {
     expect(box.left, greaterThanOrEqualTo(rail.left - .001));
     expect(box.right, lessThanOrEqualTo(rail.right + .001));
   }
+
+  testWidgets(
+    'compact keeps all icons visible while only the selection has text',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+
+      await mount(tester, compact: true);
+      final width = tester.getSize(track).width;
+      for (var i = 0; i < 3; i++) {
+        if (i > 0) {
+          await tester.tap(segment(i));
+          await tester.pump();
+          expect(
+            find.descendant(
+              of: segment(i - 1),
+              matching: find.text(['评论', '楼层', '楼主'][i - 1]),
+            ),
+            findsOneWidget,
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(tester.getSize(track).width, width);
+        for (var j = 0; j < 3; j++) {
+          final label = find.descendant(
+            of: segment(j),
+            matching: find.text(['评论', '楼层', '楼主'][j]),
+          );
+          expect(label, j == i ? findsOneWidget : findsNothing);
+          expect(
+            find.descendant(of: segment(j), matching: find.byType(Icon)),
+            findsOneWidget,
+          );
+        }
+      }
+      semantics.dispose();
+    },
+  );
 
   testWidgets(
     'all selections keep one frame width and expose selected semantics',

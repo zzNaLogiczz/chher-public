@@ -1,29 +1,41 @@
 import 'package:chh_app/data/user_block_index.dart';
 import 'package:chh_app/design/motion.dart';
+import 'package:chh_app/design/reading.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/models/models.dart';
 import 'package:chh_app/pages/thread_detail_page.dart';
+import 'package:chh_app/ui/quote.dart';
 import 'package:chh_app/ui/sheet_scaffold.dart';
+import 'package:chh_app/widgets/thread_comment_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Post _post(int pid, String text, {int? replyTo}) => Post(
+Post _post(
+  int pid,
+  String text, {
+  int? replyTo,
+  bool unlinkedQuote = false,
+  String? authorUid,
+}) => Post(
   pid: pid,
   floor: pid,
   author: '用户$pid',
-  authorUid: '$pid',
+  authorUid: authorUid ?? '$pid',
   timeRaw: '12:00',
   content: [
-    if (replyTo != null)
+    if (replyTo != null || unlinkedQuote)
       QuoteBlock(
-        const [TextBlock('原始引用')],
-        reference: PostReference(
-          tid: 123,
-          pid: replyTo,
-          url:
-              'https://www.chiphell.com/forum.php?mod=redirect&goto=findpost&tid=123&pid=$replyTo',
-        ),
+        [TextBlock(unlinkedQuote ? '合成无链接引文' : '原始引用')],
+        source: '用户${replyTo ?? 99}',
+        reference: replyTo == null
+            ? null
+            : PostReference(
+                tid: 123,
+                pid: replyTo,
+                url:
+                    'https://www.chiphell.com/forum.php?mod=redirect&goto=findpost&tid=123&pid=$replyTo',
+              ),
       ),
     TextBlock(text),
   ],
@@ -34,6 +46,8 @@ Future<void> _pump(
   BlockedUserSource? source,
   bool settle = true,
   String replyText = '其他人仍然可读',
+  bool unloadedReference = false,
+  bool unlinkedReference = false,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -51,12 +65,22 @@ Future<void> _pump(
           tid: 123,
           title: '示例帖子',
           fid: 1,
-          posts: [
-            _post(1, '主帖正文'),
-            _post(2, '被屏蔽的正文'),
-            _post(3, replyText, replyTo: 2),
-            _post(4, '无回复的屏蔽楼层'),
-          ],
+          posts: unloadedReference
+              ? [
+                  _post(1, '主帖正文'),
+                  _post(5, '未加载目标引用', replyTo: 99, authorUid: '1'),
+                ]
+              : unlinkedReference
+              ? [
+                  _post(1, '主帖正文'),
+                  _post(5, '无链接引用正文', unlinkedQuote: true, authorUid: '1'),
+                ]
+              : [
+                  _post(1, '主帖正文'),
+                  _post(2, '被屏蔽的正文'),
+                  _post(3, replyText, replyTo: 2),
+                  _post(4, '无回复的屏蔽楼层'),
+                ],
           page: const PageInfo(current: 1, hasNext: false),
         ),
       ),
@@ -105,6 +129,83 @@ void main() {
     expect(find.text('已屏蔽用户的发言'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     blocks.dispose();
+  });
+  testWidgets('unloaded references retain a signature card', (tester) async {
+    final blocks = UserBlockIndex.forTesting(null);
+    await _pump(tester, blocks, unloadedReference: true);
+    final expand = find.byKey(const ValueKey('thread-expand-replies-1'));
+    if (expand.evaluate().isNotEmpty) {
+      await tester.ensureVisible(expand);
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(QuoteView), findsOneWidget);
+    expect(find.text('用户99'), findsOneWidget);
+    expect(find.textContaining('未加载目标引用', findRichText: true), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('thread-reply-context-123-99')),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox());
+    blocks.dispose();
+  });
+  testWidgets('grouped loaded references stay nested without capsules', (
+    tester,
+  ) async {
+    final blocks = UserBlockIndex.forTesting(null);
+    await _pump(tester, blocks);
+    final expand = find.byKey(const ValueKey('thread-expand-replies-2'));
+    if (expand.evaluate().isNotEmpty) {
+      await tester.ensureVisible(expand);
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(QuoteView), findsNothing);
+    expect(find.byType(ThreadReplyContext), findsNothing);
+    expect(find.textContaining('原始引用', findRichText: true), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    blocks.dispose();
+  });
+  testWidgets('grouped unlinked references stay hidden without blanks', (
+    tester,
+  ) async {
+    final blocks = UserBlockIndex.forTesting(null);
+    await _pump(tester, blocks, unlinkedReference: true);
+    final expand = find.byKey(const ValueKey('thread-expand-replies-1'));
+    if (expand.evaluate().isNotEmpty) {
+      await tester.ensureVisible(expand);
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(QuoteView), findsNothing);
+    expect(find.byType(ThreadReplyContext), findsNothing);
+    expect(find.text('合成无链接引文'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is SizedBox && widget.height == ReadingMetrics.paragraphGap,
+      ),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox());
+    blocks.dispose();
+  });
+  testWidgets('floor and author modes keep unloaded signature cards', (
+    tester,
+  ) async {
+    for (final modeKey in ['comment-mode-1', 'comment-mode-2']) {
+      final blocks = UserBlockIndex.forTesting(null);
+      await _pump(tester, blocks, unloadedReference: true);
+      await tester.tap(find.byKey(ValueKey(modeKey)));
+      await tester.pumpAndSettle();
+      expect(find.byType(QuoteView), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('thread-reply-context-123-99')),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+      blocks.dispose();
+    }
   });
   testWidgets('directly opened blocked topic has an explicit hidden state', (
     tester,

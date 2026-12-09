@@ -1,5 +1,5 @@
 /// 日历日期、列表、详情和消息分组的显示规则。
-enum DisplayTimeStyle { list, detail, dateOnly, section }
+enum DisplayTimeStyle { list, detail, dateOnly, section, yearOnly }
 
 final _calendarTime = RegExp(
   r'^(?:(\d{4})([-/年]))?(\d{1,2})([-/月])(\d{1,2})(日)?'
@@ -39,10 +39,14 @@ String formatDisplayTime({
 
   final date = '${local.month}月${local.day}日';
   if (style == DisplayTimeStyle.dateOnly) return '${local.year}年$date';
-
   final today = DateTime(clock.year, clock.month, clock.day);
   final yesterday = DateTime(clock.year, clock.month, clock.day - 1);
   final day = DateTime(local.year, local.month, local.day);
+  if (style == DisplayTimeStyle.yearOnly) {
+    if (day == today) return '今天';
+    if (day == yesterday) return '昨天';
+    return local.year == clock.year ? date : '${local.year}年';
+  }
   if (style == DisplayTimeStyle.section) {
     if (day == today) return '今天';
     if (day == yesterday) return '昨天';

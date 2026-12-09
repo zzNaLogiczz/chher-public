@@ -26,6 +26,7 @@ import 'data/post_interaction_repository.dart';
 import 'data/user_block_index.dart';
 import 'data/space_repository.dart';
 import 'core/accounts.dart';
+import 'core/app_info.dart';
 import 'core/app_log.dart';
 import 'core/app_paths.dart';
 import 'core/appearance.dart';
@@ -238,6 +239,10 @@ Future<void> setupDependencies() {
   // 让会话顺带观察每次页面响应,从页头取账号与未读计数,不额外发请求
   chhClient.headerObserver = chhSession.observeHeader;
   messageNotifications.start();
+  AppLog.i(
+    'BOOT',
+    '版本 ${AppInfo.label} · ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+  );
   AppLog.i('BOOT', '页头观察已接线');
   // 日志目录靠平台通道异步解析,不能 await 阻塞冷启动;就绪前的日志留在内存缓冲,接线时补写
   unawaited(_attachLogStore());

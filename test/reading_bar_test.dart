@@ -226,7 +226,7 @@ void main() {
         .whereType<BoxDecoration>()
         .first;
     expect(quote.color, AppTokens.light.fill);
-    expect(quote.borderRadius, BorderRadius.circular(16));
+    expect(quote.borderRadius, BorderRadius.circular(18));
     expect(quote.border, isNull);
     expect(find.text('测试回复者甲'), findsOneWidget);
     expect(find.text('展开'), findsNothing);
@@ -245,11 +245,9 @@ void main() {
     );
     Text body() => tester.widget<Text>(find.textContaining('很长很长'));
     final collapsed = tester.getSize(find.byType(QuoteView)).height;
-    expect(find.text('展开'), findsOneWidget);
-    await tester.tap(find.text('展开'));
+    await tester.tap(find.byType(QuoteView));
     await tester.pumpAndSettle();
     expect(body().maxLines, isNull);
-    expect(find.text('收起'), findsOneWidget);
     expect(
       tester.getSize(find.byType(QuoteView)).height,
       greaterThan(collapsed),

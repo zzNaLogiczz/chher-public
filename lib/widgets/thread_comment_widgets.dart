@@ -3,16 +3,20 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:solar_icons/solar_icons.dart';
 import '../design/display_text.dart';
 import '../ui/press.dart';
 import '../ui/sheet_scaffold.dart' show HeaderTrailingRow;
-import 'package:solar_icons/solar_icons.dart';
-
+import '../design/icons.dart';
 import '../design/tokens.dart';
+import '../design/avatar_tokens.dart';
+import '../design/quote_tokens.dart';
+import '../design/shapes.dart';
 import '../design/thread_interaction_tokens.dart';
 import '../design/typography.dart';
 import '../models/models.dart';
 import 'comment_mode_bar.dart';
+import 'avatar_image.dart';
 
 export 'comment_mode_bar.dart' show CommentViewMode;
 
@@ -55,6 +59,7 @@ class ThreadCommentHeading extends StatelessWidget {
         mode: mode,
         onChanged: onModeChanged,
         showAuthor: showAuthor,
+        compact: true,
       ),
       leading: Row(
         mainAxisSize: MainAxisSize.min,
@@ -253,42 +258,112 @@ class ThreadReplyContext extends StatelessWidget {
     final t = AppTokens.of(context);
     final resolved = target?.pid == reference.pid ? target : null;
     final author = resolved?.author.trim() ?? '';
-    final label = author.isEmpty ? '查看引用楼层' : '回复 $author';
+    final floor = resolved?.floorIsKnown == true ? resolved!.floor : null;
+    final label = author.isEmpty
+        ? '查看引用楼层'
+        : floor == null
+        ? '回复 $author'
+        : '回复 $author #$floor';
     return PressScale(
       key: ValueKey('thread-reply-context-${reference.tid}-${reference.pid}'),
       semanticLabel: '$label，查看引用楼层',
       onTap: onOpen,
       scale: .985,
+      pressedColor: t.fill2,
       child: ExcludeSemantics(
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          height: QuoteTokens.capsuleHeight,
+          padding: const EdgeInsets.fromLTRB(9, 0, 10, 0),
+          decoration: ShapeDecoration(
+            color: t.fill,
+            shape: appShape(QuoteTokens.capsuleRadius),
+          ),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(SolarIconsBold.reply, size: 18, color: t.text3),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: AppType.sizeFootnote,
-                        height: 1.4,
-                        fontWeight: FontWeight.w600,
-                        color: t.text3,
-                      ),
-                    ),
-                  ],
+              Icon(
+                AppIcons.quoteReply,
+                size: QuoteTokens.arrowSize,
+                color: t.text3,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '回复',
+                style: TextStyle(
+                  fontSize: AppType.sizeFootnote,
+                  height: 1,
+                  color: t.text3,
                 ),
               ),
               const SizedBox(width: 6),
-              Icon(SolarIconsBold.altArrowRight, size: 16, color: t.text3),
+              _ReplyContextAvatar(author: author, url: resolved?.avatarUrl),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text.rich(
+                  TextSpan(
+                    text: author.isEmpty ? '引用楼层' : author,
+                    style: TextStyle(
+                      fontSize: AppType.sizeFootnote,
+                      height: 1,
+                      fontWeight: FontWeight.w600,
+                      color: t.text2,
+                    ),
+                    children: [
+                      if (floor != null)
+                        TextSpan(
+                          text: ' #$floor',
+                          style: TextStyle(
+                            fontSize: AppType.sizeFootnote,
+                            height: 1,
+                            fontWeight: FontWeight.w400,
+                            color: t.text3,
+                          ),
+                        ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(
+                AppIcons.forward,
+                size: QuoteTokens.arrowSize,
+                color: t.text3,
+              ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReplyContextAvatar extends StatelessWidget {
+  final String author;
+  final String? url;
+  const _ReplyContextAvatar({required this.author, this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    final imageUrl = url?.trim();
+    if (imageUrl?.isNotEmpty == true) {
+      return AvatarImage(
+        name: author,
+        url: imageUrl,
+        size: QuoteTokens.avatarSize,
+      );
+    }
+    final t = AppTokens.of(context);
+    return AvatarFrame(
+      size: QuoteTokens.avatarSize,
+      child: ColoredBox(
+        color: AvatarTokens.background(author, dark: t.isDark),
+        child: Center(
+          child: Text(
+            AvatarTokens.initial(author),
+            textScaler: TextScaler.noScaling,
+            style: AvatarTokens.text(QuoteTokens.avatarSize),
           ),
         ),
       ),

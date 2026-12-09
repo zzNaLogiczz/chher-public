@@ -118,14 +118,14 @@ void main() {
       );
       final collapsed = tester.getSize(find.byType(DiscussionQuote)).height;
       expect(find.text('展开后的独立尾段'), findsNothing);
-      await tester.tap(find.text('展开'));
+      await tester.tap(find.byType(DiscussionQuote));
       await tester.pumpAndSettle();
       expect(find.textContaining('展开后的独立尾段'), findsOneWidget);
       expect(
         tester.getSize(find.byType(DiscussionQuote)).height,
         greaterThan(collapsed),
       );
-      await tester.tap(find.text('收起'));
+      await tester.tap(find.byType(DiscussionQuote));
       await tester.pumpAndSettle();
       expect(
         tester.getSize(find.byType(DiscussionQuote)).height,
@@ -151,9 +151,9 @@ void main() {
       ),
     );
     final collapsed = tester.getSize(find.byType(DiscussionQuote)).height;
-    await tester.tap(find.text('展开'));
+    await tester.tap(find.byType(DiscussionQuote));
     await tester.pump(const Duration(milliseconds: 32));
-    await tester.tap(find.text('收起'));
+    await tester.tap(find.byType(DiscussionQuote));
     await tester.pumpAndSettle();
     expect(
       tester.getSize(find.byType(DiscussionQuote)).height,

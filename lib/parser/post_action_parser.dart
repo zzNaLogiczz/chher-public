@@ -16,11 +16,15 @@ String interactionHtml(String raw) {
 }
 
 dom.Document _document(String raw) => html.parse(interactionHtml(raw));
-Uri interactionPageUrl(PostInteractionKind kind, int tid, int pid) =>
-    kind == PostInteractionKind.supplement
+Uri interactionPageUrl(
+  PostInteractionKind kind,
+  int tid,
+  int pid, {
+  int? rpid,
+}) => kind == PostInteractionKind.supplement
     ? supplementPageUrl(tid, pid)
     : Uri.parse(
-        '${ChhUrls.base}/forum.php?mod=misc&action=${kind == PostInteractionKind.comment ? 'comment' : 'rate'}&tid=$tid&pid=$pid&infloat=yes&inajax=1${kind == PostInteractionKind.rating ? '&handlekey=rate&ajaxtarget=fwin_content_rate' : '&extra=&handlekey=comment&ajaxtarget=fwin_content_comment'}',
+        '${ChhUrls.base}/forum.php?mod=misc&action=${kind == PostInteractionKind.comment ? 'comment' : 'rate'}&tid=$tid&pid=$pid${rpid == null ? '' : '&rpid=$rpid'}&infloat=yes&inajax=1${kind == PostInteractionKind.rating ? '&handlekey=rate&ajaxtarget=fwin_content_rate' : '&extra=&handlekey=comment&ajaxtarget=fwin_content_comment'}',
       );
 Uri interactionSubmitUrl(PostInteractionKind kind, int tid, int pid) =>
     kind == PostInteractionKind.supplement
@@ -233,9 +237,12 @@ PostCommentForm? parsePostCommentForm(
   if (data == null) return null;
   final field = data.form.querySelector('[name=message]');
   final max = int.tryParse(field?.attributes['maxlength'] ?? '');
+  final hiddenRpid = int.tryParse(data.hidden['rpid'] ?? '');
+  final urlRpid = int.tryParse(pageUrl.queryParameters['rpid'] ?? '');
   return PostCommentForm(
     tid: tid,
     pid: pid,
+    rpid: hiddenRpid ?? urlRpid,
     action: data.action,
     pageUrl: pageUrl,
     formhash: data.hash,

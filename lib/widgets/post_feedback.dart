@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -15,6 +17,7 @@ import '../design/motion.dart';
 import '../design/tokens.dart';
 import '../design/thread_tokens.dart';
 import '../models/models.dart';
+import '../parser/space_parser.dart' show UserGroupPermissions;
 import '../ui/press.dart';
 import 'avatar_image.dart';
 import 'chhers_loader.dart';
@@ -53,6 +56,15 @@ List<RatingSummaryItem> _scores(PostRating rating) =>
 bool _hasRating(PostRating? rating) => rating != null && !rating.isEmpty;
 bool _negative(String score) => RegExp(r'^\s*[-−]').hasMatch(score);
 
+bool canReplyToComment(
+  Post post, {
+  required bool loggedIn,
+  UserGroupPermissions? permissions,
+}) =>
+    loggedIn &&
+    post.actions.commentUrl != null &&
+    permissions?.canComment != false;
+
 final _scoreSignSpacing = RegExp(r'^(\s*[+−-])\s+(?=\d)');
 String _displayScore(String score) =>
     score.replaceFirstMapped(_scoreSignSpacing, (match) => match[1]!);
@@ -73,11 +85,17 @@ class OpeningFeedback extends StatelessWidget {
   final PostRating? rating;
   final List<PostComment> comments;
   final RatingRepository? repository;
+  final bool canReply;
+  final Future<void> Function(PostComment comment)? onReply;
+  final String? highlightedCommentId;
   const OpeningFeedback({
     super.key,
     this.rating,
     this.comments = const [],
     this.repository,
+    this.canReply = false,
+    this.onReply,
+    this.highlightedCommentId,
   });
 
   @override
@@ -86,17 +104,36 @@ class OpeningFeedback extends StatelessWidget {
     comments: comments,
     opening: true,
     repository: repository,
+    canReply: canReply,
+    onReply: onReply,
+    highlightedCommentId: highlightedCommentId,
   );
 }
 
 class FloorFeedback extends StatelessWidget {
   final PostRating? rating;
   final List<PostComment> comments;
-  const FloorFeedback({super.key, this.rating, this.comments = const []});
+  final bool canReply;
+  final Future<void> Function(PostComment comment)? onReply;
+  final String? highlightedCommentId;
+  const FloorFeedback({
+    super.key,
+    this.rating,
+    this.comments = const [],
+    this.canReply = false,
+    this.onReply,
+    this.highlightedCommentId,
+  });
 
   @override
-  Widget build(BuildContext context) =>
-      _FeedbackCards(rating: rating, comments: comments, opening: false);
+  Widget build(BuildContext context) => _FeedbackCards(
+    rating: rating,
+    comments: comments,
+    opening: false,
+    canReply: canReply,
+    onReply: onReply,
+    highlightedCommentId: highlightedCommentId,
+  );
 }
 
 class _FeedbackCards extends StatelessWidget {
@@ -104,11 +141,17 @@ class _FeedbackCards extends StatelessWidget {
   final PostRating? rating;
   final List<PostComment> comments;
   final bool opening;
+  final bool canReply;
+  final Future<void> Function(PostComment comment)? onReply;
+  final String? highlightedCommentId;
   const _FeedbackCards({
     required this.rating,
     required this.comments,
     required this.opening,
     this.repository,
+    this.canReply = false,
+    this.onReply,
+    this.highlightedCommentId,
   });
 
   @override
@@ -137,7 +180,13 @@ class _FeedbackCards extends StatelessWidget {
             if (hasRating && comments.isNotEmpty)
               const SizedBox(height: FeedbackMetrics.cardGap),
             if (comments.isNotEmpty)
-              _CommentsCard(comments: comments, opening: opening),
+              _CommentsCard(
+                comments: comments,
+                opening: opening,
+                canReply: canReply,
+                onReply: onReply,
+                highlightedCommentId: highlightedCommentId,
+              ),
           ],
         ),
       ),
@@ -880,13 +929,115 @@ class _SingleRatingCapsule extends StatelessWidget {
 class _CommentsCard extends StatefulWidget {
   final List<PostComment> comments;
   final bool opening;
-  const _CommentsCard({required this.comments, required this.opening});
+  final bool canReply;
+  final Future<void> Function(PostComment comment)? onReply;
+  final String? highlightedCommentId;
+  const _CommentsCard({
+    required this.comments,
+    required this.opening,
+    this.canReply = false,
+    this.onReply,
+    this.highlightedCommentId,
+  });
   @override
   State<_CommentsCard> createState() => _CommentsCardState();
 }
 
 class _CommentsCardState extends State<_CommentsCard> {
   bool _expanded = false;
+  String? _focusedId;
+  Timer? _focusFade;
+  int _highlightEpoch = 0;
+  final _rowKeys = <String, GlobalKey>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _focusedId = widget.highlightedCommentId;
+    _expanded = widget.highlightedCommentId != null;
+  }
+
+  @override
+  void didUpdateWidget(_CommentsCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final highlighted = widget.highlightedCommentId;
+    if (highlighted != null && highlighted != oldWidget.highlightedCommentId) {
+      _focus(highlighted);
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusFade?.cancel();
+    super.dispose();
+  }
+
+  String _keyOf(PostComment comment, {bool forLookup = false}) {
+    final index = widget.comments.indexOf(comment);
+    return comment.id ?? (forLookup ? 'index-$index' : 'index-$index');
+  }
+
+  PostComment? _targetFor(PostComment comment) {
+    if (comment.replyToUid == null) return null;
+    final index = widget.comments.indexOf(comment);
+    return widget.comments.indexed
+        .where((entry) => entry.$1 > index)
+        .where((entry) => entry.$2.uid == comment.replyToUid)
+        .map((entry) => entry.$2)
+        .firstOrNull;
+  }
+
+  void _focus(String? id) {
+    if (id == null || _indexOf(id) < 0) return;
+    final index = _indexOf(id);
+    if (index >= FeedbackMetrics.compactFold) _expanded = true;
+    final epoch = ++_highlightEpoch;
+    _focusFade?.cancel();
+    _focusFade = Timer(AppMotion.noticeHighlightDuration, () {
+      if (mounted && epoch == _highlightEpoch) {
+        setState(() => _focusedId = null);
+      }
+    });
+    setState(() => _focusedId = id);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final target = _rowKeys[id]?.currentContext;
+      if (target == null || !target.mounted) return;
+      await Scrollable.ensureVisible(
+        target,
+        alignment: .2,
+        duration: MediaQuery.disableAnimationsOf(target)
+            ? Duration.zero
+            : AppMotion.revealDuration,
+        curve: AppMotion.revealCurve,
+      );
+    });
+  }
+
+  int _indexOf(String id) => widget.comments.indexWhere(
+    (comment) => _keyOf(comment, forLookup: true) == id,
+  );
+
+  Widget _row(PostComment comment) {
+    final keyId = _keyOf(comment);
+    final target = _targetFor(comment);
+    return _CommentRow(
+      key: _rowKeys.putIfAbsent(keyId, GlobalKey.new),
+      comment: comment,
+      highlighted: _focusedId == keyId,
+      canReply: widget.canReply && widget.onReply != null,
+      onReply: widget.onReply == null
+          ? null
+          : () async {
+              await widget.onReply!(comment);
+              if (!mounted) return;
+              final first = widget.comments.firstOrNull;
+              if (first != null) _focus(_keyOf(first, forLookup: true));
+            },
+      target: target,
+      onTarget: target == null ? null : () => _focus(target.id),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
@@ -919,7 +1070,7 @@ class _CommentsCardState extends State<_CommentsCard> {
           for (final comment in widget.comments.take(
             FeedbackMetrics.compactFold,
           ))
-            _CommentRow(comment: comment),
+            _row(comment),
           _Reveal(
             open: _expanded,
             child: Column(
@@ -927,7 +1078,7 @@ class _CommentsCardState extends State<_CommentsCard> {
                 for (final comment in widget.comments.skip(
                   FeedbackMetrics.compactFold,
                 ))
-                  _CommentRow(comment: comment),
+                  _row(comment),
               ],
             ),
           ),
@@ -946,82 +1097,251 @@ class _CommentsCardState extends State<_CommentsCard> {
 
 class _CommentRow extends StatelessWidget {
   final PostComment comment;
-  const _CommentRow({required this.comment});
+  final bool highlighted;
+  final bool canReply;
+  final Future<void> Function()? onReply;
+  final PostComment? target;
+  final VoidCallback? onTarget;
+  const _CommentRow({
+    super.key,
+    required this.comment,
+    this.highlighted = false,
+    this.canReply = false,
+    this.onReply,
+    this.target,
+    this.onTarget,
+  });
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: FeedbackMetrics.tinyGap),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _Avatar(
-            name: comment.author,
-            url: comment.avatarUrl,
-            size: FeedbackMetrics.smallAvatar,
-          ),
-          const SizedBox(width: FeedbackMetrics.gap),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
+    final content = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Avatar(
+          name: comment.author,
+          url: comment.avatarUrl,
+          size: FeedbackMetrics.smallAvatar,
+        ),
+        const SizedBox(width: FeedbackMetrics.gap),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      comment.author,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: FeedbackMetrics.commentSize,
+                        fontWeight: FontWeight.w600,
+                        color: t.text2,
+                      ),
+                    ),
+                  ),
+                  if (comment.timeRaw?.isNotEmpty == true) ...[
+                    const SizedBox(width: FeedbackMetrics.gap),
                     Flexible(
                       child: Text(
-                        comment.author,
+                        formatDisplayTime(raw: comment.timeRaw),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: FeedbackMetrics.commentSize,
-                          fontWeight: FontWeight.w600,
-                          color: t.text2,
+                          fontSize: FeedbackMetrics.labelSize,
+                          color: t.text3,
                         ),
                       ),
                     ),
-                    if (comment.timeRaw?.isNotEmpty == true) ...[
-                      const SizedBox(width: FeedbackMetrics.gap),
-                      Flexible(
-                        child: Text(
-                          formatDisplayTime(raw: comment.timeRaw),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: FeedbackMetrics.labelSize,
-                            color: t.text3,
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
-                ),
-                Text(
-                  comment.text,
+                ],
+              ),
+              Text.rich(
+                TextSpan(
                   style: TextStyle(
                     fontSize: FeedbackMetrics.commentSize,
                     height: FeedbackMetrics.lineHeight,
                     color: t.text,
                   ),
+                  children: [
+                    if (comment.replyToAuthor?.isNotEmpty == true)
+                      target == null
+                          ? TextSpan(
+                              text: '回复 ${comment.replyToAuthor}：',
+                              style: TextStyle(color: t.text3),
+                            )
+                          : WidgetSpan(
+                              alignment: PlaceholderAlignment.middle,
+                              child: GestureDetector(
+                                onTap: onTarget,
+                                child: Text(
+                                  '回复 ${comment.replyToAuthor}：',
+                                  style: TextStyle(
+                                    fontSize: FeedbackMetrics.commentSize,
+                                    color: t.text3,
+                                  ),
+                                ),
+                              ),
+                            ),
+                    TextSpan(text: comment.text),
+                  ],
                 ),
-              ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: FeedbackMetrics.gap),
+        if (canReply && onReply != null)
+          HitSlopTarget(
+            enabled: true,
+            slop: const EdgeInsets.symmetric(
+              horizontal: FeedbackMetrics.gap,
+              vertical: FeedbackMetrics.touchTarget / 2,
+            ),
+            child: GestureDetector(
+              onTap: onReply,
+              child: Text(
+                '回复',
+                style: TextStyle(
+                  fontSize: FeedbackMetrics.capsuleSize,
+                  fontWeight: FontWeight.w600,
+                  color: t.text2,
+                ),
+              ),
             ),
           ),
-        ],
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: FeedbackMetrics.tinyGap),
+      child: _HighlightBackground(
+        active: highlighted,
+        color: t.fill,
+        child: content,
       ),
     );
   }
 }
 
+class _HighlightBackground extends StatelessWidget {
+  final bool active;
+  final Color color;
+  final Widget child;
+
+  const _HighlightBackground({
+    required this.active,
+    required this.color,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: active ? 1.0 : 0.0),
+      duration: reduced ? Duration.zero : AppMotion.fade,
+      curve: Curves.easeOut,
+      builder: (context, value, child) => CustomPaint(
+        painter: _HighlightPainter(color: color, opacity: value),
+        child: child,
+      ),
+      child: child,
+    );
+  }
+}
+
+class _HighlightPainter extends CustomPainter {
+  final Color color;
+  final double opacity;
+
+  const _HighlightPainter({required this.color, required this.opacity});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (opacity <= 0) return;
+    final rect = Rect.fromLTWH(-6, -3, size.width + 12, size.height + 6);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        rect,
+        Radius.circular(FeedbackMetrics.floorRadius),
+      ),
+      Paint()..color = color.withValues(alpha: color.a * opacity),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_HighlightPainter oldDelegate) =>
+      color != oldDelegate.color || opacity != oldDelegate.opacity;
+}
+
 class CommentFeedback extends StatefulWidget {
   final PostRating? rating;
   final List<PostComment> comments;
-  const CommentFeedback({super.key, this.rating, this.comments = const []});
+  final bool canReply;
+  final Future<void> Function(PostComment comment)? onReply;
+  final String? highlightedCommentId;
+  const CommentFeedback({
+    super.key,
+    this.rating,
+    this.comments = const [],
+    this.canReply = false,
+    this.onReply,
+    this.highlightedCommentId,
+  });
   @override
   State<CommentFeedback> createState() => _CommentFeedbackState();
 }
 
 class _CommentFeedbackState extends State<CommentFeedback> {
   bool _commentsOpen = false;
+  String? _focusedId;
+  Timer? _focusFade;
+  int _highlightEpoch = 0;
+
+  PostComment? _targetFor(PostComment comment) {
+    if (comment.replyToUid == null) return null;
+    final index = widget.comments.indexOf(comment);
+    return widget.comments.indexed
+        .where((entry) => entry.$1 > index)
+        .where((entry) => entry.$2.uid == comment.replyToUid)
+        .map((entry) => entry.$2)
+        .firstOrNull;
+  }
+
+  void _focus(String? id) {
+    if (id == null) return;
+    setState(() {
+      _commentsOpen = true;
+      _focusedId = id;
+    });
+    final epoch = ++_highlightEpoch;
+    _focusFade?.cancel();
+    _focusFade = Timer(AppMotion.noticeHighlightDuration, () {
+      if (mounted && epoch == _highlightEpoch) {
+        setState(() => _focusedId = null);
+      }
+    });
+  }
+
+  Widget _row(PostComment comment) {
+    final target = _targetFor(comment);
+    return _CommentRow(
+      comment: comment,
+      highlighted: _focusedId == comment.id,
+      canReply: widget.canReply && widget.onReply != null,
+      onReply: widget.onReply == null
+          ? null
+          : () async {
+              await widget.onReply!(comment);
+              if (mounted) {
+                setState(() => _focusedId = widget.comments.firstOrNull?.id);
+              }
+            },
+      target: target,
+      onTarget: target == null ? null : () => _focus(target.id),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1059,8 +1379,7 @@ class _CommentFeedbackState extends State<CommentFeedback> {
                 color: t.fill3,
                 child: Column(
                   children: [
-                    for (final comment in widget.comments)
-                      _CommentRow(comment: comment),
+                    for (final comment in widget.comments) _row(comment),
                   ],
                 ),
               ),

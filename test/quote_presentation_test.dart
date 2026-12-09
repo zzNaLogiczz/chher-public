@@ -161,9 +161,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('发表于'), findsNothing);
+      expect(find.text('2001年1月2日'), findsOneWidget);
       expect(find.text('合成引用正文'), findsOneWidget);
       if (entry == 'post') {
-        await tester.tap(find.text('原楼层 ›'));
+        await tester.tap(find.byType(QuoteView));
         expect(opened, same(_reference));
       }
       expect(tester.takeException(), isNull);

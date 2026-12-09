@@ -694,7 +694,7 @@ class _ArticlePageState extends State<ArticlePage> {
                   ),
                   child: RichContentText(block: block, style: bodyStyle),
                 ),
-                QuoteBlock(:final source, :final children) => Padding(
+                QuoteBlock() => Padding(
                   padding: EdgeInsets.fromLTRB(
                     26,
                     8,
@@ -704,8 +704,9 @@ class _ArticlePageState extends State<ArticlePage> {
                         : ReadingMetrics.articleBlockVerticalSpacing,
                   ),
                   child: QuoteView(
-                    author: source ?? '',
-                    text: children
+                    author: quoteForDisplay(block).source ?? '',
+                    timeRaw: quoteForDisplay(block).timeRaw,
+                    text: quoteForDisplay(block).children
                         .whereType<TextBlock>()
                         .map((b) => b.text)
                         .join('\n'),
@@ -716,7 +717,9 @@ class _ArticlePageState extends State<ArticlePage> {
                     content: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (final child in children.whereType<TextBlock>())
+                        for (final child in quoteForDisplay(
+                          block,
+                        ).children.whereType<TextBlock>())
                           RichContentText(
                             block: child,
                             style: bodyStyle.copyWith(

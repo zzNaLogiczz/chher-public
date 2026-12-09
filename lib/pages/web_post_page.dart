@@ -219,8 +219,7 @@ class _WebPostPageState extends State<WebPostPage> {
                 incognito: false,
                 preferredContentMode: UserPreferredContentMode.MOBILE,
               ),
-              onReceivedServerTrustAuthRequest: (_, challenge) =>
-                  handleServerTrustChallenge(challenge),
+              onReceivedServerTrustAuthRequest: serverTrustHandler(),
               onWebViewCreated: (c) => _controller = c,
               onLoadStop: _onLoaded,
               onConsoleMessage: (_, message) {

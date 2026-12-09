@@ -91,17 +91,24 @@ class _UpdateSheetState extends State<UpdateSheet> with WidgetsBindingObserver {
     builder: (context, _) {
       final release = _c.release;
       if (release == null) return const SizedBox.shrink();
+      final external = _c.usesExternalInstaller;
       return SheetScaffold(
         title: '发现新版本',
-        contextLine: '${release.versionName}，${_megabytes(release.size)} MB',
-        body: _notes(context, release.notes),
+        contextLine: external
+            ? release.versionName
+            : '${release.versionName}，${_megabytes(release.size)} MB',
+        body: _notes(context, release.notes, external ? release.ipaSha256 : null),
         footer: _footer(context),
       );
     },
   );
 
-  Widget _notes(BuildContext context, String notes) {
+  Widget _notes(BuildContext context, String notes, String? ipaSha256) {
     final t = AppTokens.of(context);
+    final text = Text(
+      notes.isEmpty ? '修复问题并改进体验' : notes,
+      style: AppType.subhead.copyWith(color: t.text),
+    );
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * .4,
@@ -115,10 +122,19 @@ class _UpdateSheetState extends State<UpdateSheet> with WidgetsBindingObserver {
         ),
         child: SizedBox(
           width: double.infinity,
-          child: Text(
-            notes.isEmpty ? '修复问题并改进体验' : notes,
-            style: AppType.subhead.copyWith(color: t.text),
-          ),
+          child: ipaSha256 == null
+              ? text
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    text,
+                    const SizedBox(height: 8),
+                    SelectableText(
+                      'SHA-256\n$ipaSha256',
+                      style: AppType.footnote.copyWith(color: t.text2),
+                    ),
+                  ],
+                ),
         ),
       ),
     );
@@ -133,6 +149,15 @@ class _UpdateSheetState extends State<UpdateSheet> with WidgetsBindingObserver {
         child: AppButton(label: '正在安装', state: AppButtonState.busy),
       ),
       UpdatePhase.needsPermission => _permission(t),
+      UpdatePhase.handedOff => Semantics(
+        liveRegion: true,
+        child: Center(
+          child: Text(
+            '将在 TrollStore 中安装',
+            style: AppType.subhead.copyWith(color: t.text),
+          ),
+        ),
+      ),
       _ => _choices(t),
     };
     return Padding(
@@ -161,7 +186,9 @@ class _UpdateSheetState extends State<UpdateSheet> with WidgetsBindingObserver {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
-              updateFailureText(_c.failure),
+              _c.usesExternalInstaller && _c.failure == UpdateFailure.install
+                  ? '无法打开 TrollStore，可以重试'
+                  : updateFailureText(_c.failure),
               style: AppType.footnote.copyWith(color: t.red),
             ),
           ),
@@ -189,7 +216,9 @@ class _UpdateSheetState extends State<UpdateSheet> with WidgetsBindingObserver {
               key: const ValueKey('update-start'),
               label: failed ? '重试' : '立即更新',
               small: true,
-              onPressed: failed ? _c.retry : _c.download,
+              onPressed: failed
+                  ? _c.retry
+                  : (_c.usesExternalInstaller ? _c.install : _c.download),
             ),
           ],
         ),
@@ -294,7 +323,9 @@ class UpdateCheckLink extends StatelessWidget {
 
   /// 本次已拿到版本信息就直接弹出更新提示;否则先检查(上次记下的新版本也要重新取详情)
   Future<void> _open(BuildContext context, UpdateController c) async {
-    if (c.release != null && c.phase != UpdatePhase.upToDate) {
+    if (c.release != null &&
+        c.phase != UpdatePhase.upToDate &&
+        c.phase != UpdatePhase.handedOff) {
       await UpdateSheet.show(context, c);
       return;
     }

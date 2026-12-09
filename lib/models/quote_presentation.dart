@@ -37,6 +37,7 @@ QuoteBlock quoteForDisplay(QuoteBlock quote) {
   return QuoteBlock(
     children,
     source: author,
+    timeRaw: quote.timeRaw ?? signature[2],
     reference: quote.reference,
     unlinkedEvidence: quote.unlinkedEvidence,
     isNotice: quote.isNotice,

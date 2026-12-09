@@ -4,6 +4,8 @@
 /// 原生网页视图跟着动画移动会掉帧,而抽屉停稳之后它就是一个普通页面。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -15,6 +17,7 @@ import '../ui/chrome_button.dart';
 import '../ui/side_drawer.dart';
 import '../widgets/chhers_loading_transition.dart';
 import '../widgets/state_view.dart';
+import '../network/webview_reload.dart';
 import '../network/webview_trust.dart';
 
 /// 帖子的手机版原页面
@@ -88,7 +91,9 @@ class _SourcePageDrawerState extends State<SourcePageDrawer> {
       _failed = false;
       _progress = 0;
     });
-    _controller?.reload();
+    if (_controller case final controller?) {
+      unawaited(reloadOrReopen(controller, WebUri.uri(widget.url)));
+    }
   }
 
   @override
@@ -157,8 +162,8 @@ class _SourcePageDrawerState extends State<SourcePageDrawer> {
                                 UserPreferredContentMode.MOBILE,
                             useShouldOverrideUrlLoading: true,
                           ),
-                          onReceivedServerTrustAuthRequest: (_, challenge) =>
-                              handleServerTrustChallenge(challenge),
+                          onReceivedServerTrustAuthRequest:
+                              serverTrustHandler(),
                           onWebViewCreated: (c) =>
                               setState(() => _controller = c),
                           // 页面里拉起其他 App 的协议链接直接拦下,免得出现无法打开的错误页

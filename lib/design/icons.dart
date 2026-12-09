@@ -11,6 +11,7 @@ abstract final class AppIcons {
   static const search = SolarIconsOutline.magnifier;
   static const comments = SolarIconsOutline.chatRoundDots;
   static const reply = SolarIconsOutline.chatSquareArrow;
+  static const quoteReply = SolarIconsOutline.reply;
   static const send = SolarIconsOutline.plain2;
   static const close = SolarIconsOutline.closeCircle;
   static const back = SolarIconsOutline.altArrowLeft;

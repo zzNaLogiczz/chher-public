@@ -12,13 +12,19 @@ const String _definedEndpoints = String.fromEnvironment('CHH_UPDATE_ENDPOINTS');
 List<String> get injectedUpdateEndpoints =>
     normalizeEndpoints(_definedEndpoints.split(','));
 
+/// 正式通道的包名：Android 的 applicationId 和 iOS 巨魔正式包的 bundle id
+const Set<String> _officialPackages = {
+  'com.chhreader.chh_app',
+  'com.chhreader.chhApp',
+};
+
 ({bool isOfficial, List<String> endpoints}) resolveUpdateChannel({
   required String? packageName,
   required bool isRelease,
   required Iterable<String> injectedEndpoints,
   required Iterable<String> storedEndpoints,
 }) {
-  final isOfficial = packageName == 'com.chhreader.chh_app' && isRelease;
+  final isOfficial = _officialPackages.contains(packageName) && isRelease;
   final injected = normalizeEndpoints(injectedEndpoints);
   return (
     isOfficial: isOfficial,

@@ -1,4 +1,4 @@
-/// 应用内更新的状态机:检查 → 有新版本 → 下载 → 核对 → 交给系统安装
+/// 应用内更新的状态机:检查 → 有新版本 → 本地安装或交给外部安装器
 ///
 /// 全局一份,下载在弹层关闭后继续进行;设置页和更新弹层都只是它的视图。
 library;
@@ -10,6 +10,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core/app_log.dart';
+import 'troll_store_update_platform.dart';
 import 'update_client.dart';
 import 'update_endpoints.dart';
 import 'update_models.dart';
@@ -25,15 +26,16 @@ enum UpdatePhase {
   verifying,
   needsPermission,
   installing,
+  handedOff,
   failed,
 }
 
 final UpdateController appUpdater = defaultTargetPlatform == TargetPlatform.iOS
-    ? UpdateController._disabled()
+    ? UpdateController(platform: TrollStoreUpdatePlatform())
     : UpdateController();
 
 class UpdateController extends ChangeNotifier {
-  final UpdatePlatform? _platform;
+  final UpdatePlatform _platform;
   late final UpdateClient _client;
   final List<String> _injectedEndpoints;
   final bool _isRelease;
@@ -56,11 +58,8 @@ class UpdateController extends ChangeNotifier {
          storeFor,
        );
 
-  UpdateController._disabled()
-    : this._(null, null, const [], kReleaseMode, null, null);
-
   UpdateController._(
-    UpdatePlatform? platform,
+    UpdatePlatform platform,
     UpdateClient? client,
     List<String>? injectedEndpoints,
     bool isRelease,
@@ -71,7 +70,7 @@ class UpdateController extends ChangeNotifier {
       _isRelease = isRelease,
       _now = now ?? DateTime.now,
       _storeFor = storeFor ?? ((id) => UpdateStore.inDirectory(id.filesDir)) {
-    if (platform != null) _client = client ?? UpdateClient(platform: platform);
+    _client = client ?? UpdateClient(platform: platform);
   }
 
   UpdatePhase phase = UpdatePhase.idle;
@@ -90,6 +89,9 @@ class UpdateController extends ChangeNotifier {
   CancelToken? _cancel;
   StreamSubscription<InstallStatus>? _installSub;
   String? _justUpdatedFrom;
+  bool _handingOff = false;
+
+  bool get usesExternalInstaller => _platform is TrollStoreUpdatePlatform;
 
   /// 没有更新平台或拿不到本机信息时，整个功能静默停用。
   bool get available => identity != null && _loaded && endpoints.isNotEmpty;
@@ -111,10 +113,9 @@ class UpdateController extends ChangeNotifier {
 
   Future<void> _init() async {
     final platform = _platform;
-    if (platform == null || normalizeEndpoints(_injectedEndpoints).isEmpty) {
-      return;
-    }
+    if (normalizeEndpoints(_injectedEndpoints).isEmpty) return;
     try {
+      if (usesExternalInstaller && !await platform.canInstall()) return;
       identity = await platform.identity();
     } catch (error) {
       AppLog.w('UPDATE', '更新不可用 ${error.runtimeType}');
@@ -156,12 +157,14 @@ class UpdateController extends ChangeNotifier {
     ]);
   }
 
-  bool get busy => const {
-    UpdatePhase.checking,
-    UpdatePhase.downloading,
-    UpdatePhase.verifying,
-    UpdatePhase.installing,
-  }.contains(phase);
+  bool get busy =>
+      _handingOff ||
+      const {
+        UpdatePhase.checking,
+        UpdatePhase.downloading,
+        UpdatePhase.verifying,
+        UpdatePhase.installing,
+      }.contains(phase);
 
   /// 启动后调用一次:刚完成更新时返回新版本名,只返回一次
   Future<String?> takeJustUpdated() async {
@@ -190,6 +193,7 @@ class UpdateController extends ChangeNotifier {
   Future<void> checkManually() async {
     await _ready;
     if (!available) {
+      if (usesExternalInstaller) return;
       failure = UpdateFailure.notConfigured;
       _set(UpdatePhase.failed);
       return;
@@ -200,6 +204,8 @@ class UpdateController extends ChangeNotifier {
   Future<void> _check({required bool manual}) async {
     if (busy) return;
     if (phase == UpdatePhase.available && !manual) return;
+    final external = usesExternalInstaller;
+    if (phase == UpdatePhase.handedOff) release = null;
     _set(UpdatePhase.checking);
     try {
       final id = identity!;
@@ -211,21 +217,40 @@ class UpdateController extends ChangeNotifier {
       );
       _respondingEndpoint = endpoint;
       _applyServerConfig(check);
+      final latest = check.latestVersionCode;
+      final update = check.update && (!external || latest! > id.versionCode);
       _state = _state.copyWith(
         lastCheckAt: _now().millisecondsSinceEpoch,
-        knownLatestVersionCode: check.update ? check.latestVersionCode : 0,
+        // The external offer is known only after its release contains an IPA.
+        knownLatestVersionCode: update && external
+            ? null
+            : (update ? latest : 0),
       );
       await _save();
-      if (!check.update) {
+      if (!update) {
         release = null;
         _set(UpdatePhase.upToDate);
         return;
       }
-      release = await _client.release(
+      final target = await _client.release(
         endpoints,
-        versionCode: check.latestVersionCode!,
+        versionCode: latest!,
         abi: id.abi,
       );
+      if (external) {
+        final offered = target.versionCode == latest && target.ipaUrl != null;
+        _state = _state.copyWith(
+          knownLatestVersionCode: offered ? target.versionCode : 0,
+        );
+        await _save();
+        if (!offered) {
+          release = null;
+          force = false;
+          _set(UpdatePhase.upToDate);
+          return;
+        }
+      }
+      release = target;
       force = check.force;
       _set(UpdatePhase.available);
     } on UpdateException catch (error) {
@@ -253,6 +278,10 @@ class UpdateController extends ChangeNotifier {
 
   /// 下载并在完成后直接进入安装
   Future<void> download() async {
+    if (usesExternalInstaller) {
+      await install();
+      return;
+    }
     await _ready;
     if (!available) {
       failure = UpdateFailure.notConfigured;
@@ -314,8 +343,47 @@ class UpdateController extends ChangeNotifier {
   Future<void> install() async {
     await _ready;
     final platform = _platform;
-    if (!available || platform == null) return;
+    if (!available) return;
     final target = release;
+    if (platform is TrollStoreUpdatePlatform) {
+      if (target == null ||
+          target.ipaUrl == null ||
+          busy ||
+          phase == UpdatePhase.handedOff) {
+        return;
+      }
+      _handingOff = true;
+      UpdateFailure? problem = UpdateFailure.install;
+      try {
+        // 下载链接的签名有时效，检查时拿到的可能已过期：交给 TrollStore 前现取一条
+        final fresh = await _client.release(
+          endpoints,
+          versionCode: target.versionCode,
+          abi: identity!.abi,
+        );
+        final ipaUrl = fresh.versionCode == target.versionCode
+            ? fresh.ipaUrl
+            : null;
+        if (ipaUrl != null) {
+          release = fresh;
+          if (await platform.installIpa(ipaUrl)) problem = null;
+        }
+      } on UpdateException catch (error) {
+        AppLog.w('UPDATE', '取安装链接失败 ${error.kind.name}');
+        problem = error.kind;
+      } catch (error) {
+        AppLog.w('UPDATE', '无法打开安装器 ${error.runtimeType}');
+      } finally {
+        _handingOff = false;
+      }
+      if (problem == null) {
+        _set(UpdatePhase.handedOff);
+      } else {
+        failure = problem;
+        _set(UpdatePhase.failed);
+      }
+      return;
+    }
     final apk = _apk;
     if (target == null || apk == null) return;
     if (!await platform.canInstall()) {
@@ -359,11 +427,11 @@ class UpdateController extends ChangeNotifier {
   /// 用户从“允许安装未知应用”设置页返回后调用
   Future<void> resumeAfterPermission() async {
     if (!available || phase != UpdatePhase.needsPermission) return;
-    if (await _platform?.canInstall() == true) await install();
+    if (await _platform.canInstall()) await install();
   }
 
   Future<void> openInstallPermission() async {
-    if (available) await _platform?.openInstallPermission();
+    if (available) await _platform.openInstallPermission();
   }
 
   /// 失败后重试:安装包已下好就直接安装,否则继续下载

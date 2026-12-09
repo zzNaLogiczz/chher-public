@@ -342,9 +342,8 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('composer-context')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('展开'));
+      await tester.tap(find.byType(QuoteView));
       await tester.pumpAndSettle();
-      expect(find.text('收起'), findsOneWidget);
       await tester.tap(find.byTooltip('关闭'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '保留输入内容');
@@ -482,15 +481,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('composer-context')));
       await tester.pumpAndSettle();
       // 四行后通过展开按钮继续阅读
-      final expand = find.text('展开');
-      expect(expand, findsOneWidget);
       expect(
         tester.getSize(find.byType(QuoteView)).height,
         greaterThanOrEqualTo(44),
       );
-      await tester.tap(expand);
+      await tester.tap(find.byType(QuoteView));
       await tester.pumpAndSettle();
-      expect(find.text('收起'), findsOneWidget);
+      expect(
+        find.textContaining('引用评论的上下文内容。', findRichText: true),
+        findsWidgets,
+      );
       await tester.tap(find.byTooltip('关闭'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '登录后继续的草稿');

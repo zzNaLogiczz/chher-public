@@ -24,6 +24,7 @@ class CommentModeBar extends StatefulWidget {
   final ValueChanged<CommentViewMode> onChanged;
   final String authorLabel;
   final bool showAuthor;
+  final bool compact;
 
   const CommentModeBar({
     super.key,
@@ -31,6 +32,7 @@ class CommentModeBar extends StatefulWidget {
     required this.onChanged,
     this.authorLabel = '楼主',
     this.showAuthor = true,
+    this.compact = false,
   });
 
   @override
@@ -166,7 +168,9 @@ class _CommentModeBarState extends State<CommentModeBar>
         )
         .toList();
     const insets = 2 * CommentModeTokens.inset;
-    final fullWidth = segmentWidths.reduce((a, b) => a + b) + insets;
+    final fullWidth = widget.compact
+        ? double.infinity
+        : segmentWidths.reduce((a, b) => a + b) + insets;
     final compactWidth =
         segmentWidths.reduce(math.max) +
         (_count - 1) * CommentModeTokens.minimumSegment +
@@ -288,6 +292,7 @@ class _CommentModeBarState extends State<CommentModeBar>
                               label: _labels[i],
                               icon: _icons[i],
                               selected: i == _target,
+                              compact: widget.compact,
                               labelWidth: widths[i],
                               labelShift: geometry.labelShift(
                                 segments[i],
@@ -409,6 +414,7 @@ class _ModeSegment extends StatefulWidget {
   final IconData icon;
   final bool selected;
   final bool iconsOnly;
+  final bool compact;
   final double labelWidth;
   final double labelShift;
   final double emphasis;
@@ -421,6 +427,7 @@ class _ModeSegment extends StatefulWidget {
     required this.icon,
     required this.selected,
     required this.iconsOnly,
+    required this.compact,
     required this.labelWidth,
     required this.labelShift,
     required this.emphasis,
@@ -509,7 +516,10 @@ class _ModeSegmentState extends State<_ModeSegment>
                           color: color,
                         ),
                       ),
-                      if (!widget.iconsOnly)
+                      if (!widget.iconsOnly &&
+                          (!widget.compact ||
+                              widget.selected ||
+                              widget.reveal > 0))
                         SizedBox(
                           width:
                               (widget.labelWidth + CommentModeTokens.labelGap) *

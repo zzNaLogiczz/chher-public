@@ -23,6 +23,7 @@ class PostActionCapabilities {
 class PostCommentForm {
   final int tid;
   final int pid;
+  final int? rpid;
   final Uri action;
   final Uri pageUrl;
   final String formhash;
@@ -33,6 +34,7 @@ class PostCommentForm {
   const PostCommentForm({
     required this.tid,
     required this.pid,
+    this.rpid,
     required this.action,
     required this.pageUrl,
     required this.formhash,

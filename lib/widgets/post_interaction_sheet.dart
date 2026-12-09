@@ -36,6 +36,7 @@ Future<PostResult?> showPostInteractionSheet(
   PostInteractionDraftStore? drafts,
   Uri? pageUrl,
   PostRateForm? initialRatingForm,
+  PostComment? replyTo,
 }) => showExpressiveComposerRoute(
   context,
   builder: (_) => PostInteractionSheet(
@@ -50,6 +51,7 @@ Future<PostResult?> showPostInteractionSheet(
     drafts: drafts,
     pageUrl: pageUrl,
     initialRatingForm: initialRatingForm,
+    replyTo: replyTo,
   ),
 );
 
@@ -65,6 +67,7 @@ class PostInteractionSheet extends StatefulWidget {
   final PostInteractionDraftStore? drafts;
   final Uri? pageUrl;
   final PostRateForm? initialRatingForm;
+  final PostComment? replyTo;
   const PostInteractionSheet({
     super.key,
     required this.kind,
@@ -78,6 +81,7 @@ class PostInteractionSheet extends StatefulWidget {
     this.drafts,
     this.pageUrl,
     this.initialRatingForm,
+    this.replyTo,
   });
   @override
   State<PostInteractionSheet> createState() => _PostInteractionSheetState();
@@ -98,7 +102,9 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
     _actor ?? '',
     widget.tid,
     widget.post.pid,
-    widget.kind.name,
+    widget.kind == PostInteractionKind.comment && widget.replyTo?.id != null
+        ? '${widget.kind.name}-${widget.replyTo!.id}'
+        : widget.kind.name,
   );
   PostCommentForm? _comment;
   PostSupplementForm? _supplement;
@@ -122,7 +128,9 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
   String get _title => _isSupplement
       ? '补充'
       : _isComment
-      ? '点评'
+      ? _isComment && widget.replyTo != null
+            ? '回复 ${widget.replyTo!.author}'
+            : '点评'
       : '评分';
   bool get _sameActor =>
       _actor != null &&
@@ -270,6 +278,9 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
           tid: widget.tid,
           pid: widget.post.pid,
           pageUrl: widget.pageUrl,
+          rpid: widget.replyTo?.id == null
+              ? null
+              : int.tryParse(widget.replyTo!.id!),
         );
       } else {
         final initial = !_initialRatingUsed ? widget.initialRatingForm : null;
@@ -347,6 +358,9 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
           ? await widget.repository.submitComment(
               form: _comment!,
               message: _text.text.trim(),
+              rpid: widget.replyTo?.id == null
+                  ? null
+                  : int.tryParse(widget.replyTo!.id!),
             )
           : await widget.repository.submitRating(
               form: _rating!,
@@ -619,6 +633,16 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
   Widget _commentEditor(AppTokens t) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (_isComment && widget.replyTo != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            widget.replyTo!.text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppType.footnote.copyWith(color: t.text2),
+          ),
+        ),
       ComposerEditor(
         fieldKey: const ValueKey('interaction-comment'),
         horizontalInset: 0,

@@ -64,6 +64,7 @@ class _Interactions extends PostInteractionRepository {
     required int tid,
     required int pid,
     Uri? pageUrl,
+    int? rpid,
   }) async {
     commentReads.add(pid);
     return PostCommentForm(
@@ -79,6 +80,7 @@ class _Interactions extends PostInteractionRepository {
   Future<PostResult> submitComment({
     required PostCommentForm form,
     required String message,
+    int? rpid,
   }) async {
     sends++;
     throw StateError('Entry regression must not submit.');

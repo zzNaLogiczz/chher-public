@@ -194,6 +194,10 @@ class ChhUrls {
   static Uri archiverThread(int tid, {int page = 1}) =>
       Uri.parse('$base/archiver/tid-$tid.html?page=$page');
 
+  static Uri findPost({required int tid, required int pid}) => Uri.parse(
+    '$base/forum.php?mod=redirect&goto=findpost&ptid=$tid&pid=$pid',
+  );
+
   /// 由 uid 推出头像地址
   ///
   /// 站点自己就用这个形态(样本里 8/8 吻合):uid 补零到 9 位,按 3/2/2/2 切分,
