@@ -1,3 +1,13 @@
+# Chhers 1.0.23 更新日志
+
+这一版只更新 iOS 巨魔版，已经装了巨魔版的请下载后用 TrollStore 覆盖安装。安卓版仍是 1.0.22，到 [Chhers 1.0.22](https://github.com/zzNaLogiczz/chher-public/releases/tag/v1.0.22) 下载 APK。
+
+## 优化与修复
+
+- 修复巨魔版在部分手机上收不到应用内更新的问题
+
+---
+
 # Chhers 1.0.22 更新日志
 
 ## 内容更新

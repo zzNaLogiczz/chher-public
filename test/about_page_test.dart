@@ -73,7 +73,7 @@ void main() {
     expect(scaffold.showBack, isTrue);
     final logo = find.bySemanticsLabel('Chhers 图标');
     final version = find.byKey(const ValueKey('about-version'));
-    final intro = find.textContaining('第三方 Android 客户端');
+    final intro = find.textContaining('Chiphell 论坛的第三方客户端');
     expect(logo, findsOneWidget);
     const logoPath = 'assets/brand/chhers-logo.png';
     final logoImage = find.ancestor(of: logo, matching: find.byType(Image));

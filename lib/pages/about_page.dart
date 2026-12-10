@@ -100,7 +100,7 @@ class AboutPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '$appDisplayName 是 Chiphell 论坛的第三方 Android 客户端，'
+                      '$appDisplayName 是 Chiphell 论坛的第三方客户端，'
                       '为在手机上阅读和参与讨论而做，由坛友自制。',
                       style: body,
                     ),

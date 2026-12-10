@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/app_log.dart';
 import 'update_platform.dart';
 
 class TrollStoreUpdatePlatform extends ChannelUpdatePlatform {
@@ -22,9 +23,15 @@ class TrollStoreUpdatePlatform extends ChannelUpdatePlatform {
 
   @override
   Future<bool> canInstall() async {
-    if (!await _canLaunch(_installer)) return false;
+    if (!await _canLaunch(_installer)) {
+      AppLog.w('UPDATE', '巨魔更新不可用：打不开 apple-magnifier');
+      return false;
+    }
     // Magnifier also uses this scheme. Check that TrollStore manages this app.
-    return await _channel.invokeMethod<bool>('isTrollStoreManaged') ?? false;
+    final managed =
+        await _channel.invokeMethod<bool>('isTrollStoreManaged') ?? false;
+    if (!managed) AppLog.w('UPDATE', '巨魔更新不可用：没认出是 TrollStore 安装的');
+    return managed;
   }
 
   Future<bool> installIpa(Uri ipaUrl) =>

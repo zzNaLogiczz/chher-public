@@ -73,6 +73,14 @@ Future<void> main() async {
       }
     });
   }
+  if (Platform.isIOS) {
+    // OrderedSet.framework 是 flutter_inappwebview_ios 带进 IPA 的 CocoaPods 组件
+    LicenseRegistry.addLicense(() async* {
+      yield LicenseEntryWithLineBreaks([
+        'OrderedSet',
+      ], await rootBundle.loadString('third_party/orderedset/LICENSE'));
+    });
+  }
   TouchSampling(frames: 2);
   FrameMetrics.install();
   await editorialCoverCache.load();

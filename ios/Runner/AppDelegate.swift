@@ -25,10 +25,8 @@ import UIKit
           }
           UIApplication.shared.open(url, options: [:]) { result($0) }
         case "isTrollStoreManaged":
-          // The scheme also belongs to Magnifier, so check this app's install marker.
-          let marker = Bundle.main.bundleURL.deletingLastPathComponent()
-            .appendingPathComponent("_TrollStore")
-          result(FileManager.default.fileExists(atPath: marker.path))
+          // The scheme also belongs to Magnifier, so check how this app was installed.
+          result(AppDelegate.isTrollStoreManaged())
         case "verifySignature":
           result(AppDelegate.verifyUpdateSignature(call.arguments))
         case "appInfo":
@@ -86,6 +84,23 @@ import UIKit
           image, self, #selector(self.photo(_:didFinishSavingWithError:contextInfo:)), context
         )
       }
+  }
+
+  /// TrollStore marks the bundle container with `_TrollStore` (TrollStore Lite uses
+  /// `_TrollStoreLite`), but the sandbox may hide that file from the app. On a device,
+  /// an app without a provisioning profile also counts: the IPA is ldid-signed, and only
+  /// TrollStore (or a jailbreak) installs it unchanged. Re-signed sideloads embed a profile.
+  private static func isTrollStoreManaged() -> Bool {
+    let container = Bundle.main.bundleURL.deletingLastPathComponent()
+    let marked = ["_TrollStore", "_TrollStoreLite"].contains {
+      FileManager.default.fileExists(atPath: container.appendingPathComponent($0).path)
+    }
+    #if targetEnvironment(simulator)
+      return marked
+    #else
+      let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+      return marked || profile == nil
+    #endif
   }
 
   private static func verifyUpdateSignature(_ arguments: Any?) -> Bool {
