@@ -39,26 +39,28 @@ void main() {
       expect(video.aid, 1001);
     });
 
-    test('句中的站内链接：网址文字去掉，卡片跟在段落后', () {
+    test('句中的站内链接：网址留在句子里可点，不出卡片', () {
       final blocks = _post('1003');
-      expect(blocks, hasLength(2));
-      expect((blocks[0] as TextBlock).text, '这里是一条示例讨论链接，');
-      final card = blocks[1] as SiteLinkBlock;
-      expect((card.target as ThreadLink).tid, 2001);
-      expect(card.label, isEmpty);
+      final text = blocks.single as TextBlock;
+      expect(text.text, startsWith('这里是一条示例讨论链接，'));
+      final link = text.nodes.whereType<InlineLink>().single;
+      expect((link.target as ThreadLink).tid, 2001);
+      expect(text.text, contains(link.text));
     });
 
-    test('单独成段、文字是标题的站内链接：卡片替代整段', () {
+    test('有文字的楼层里，单独成段的站内链接也留成可点文字', () {
       final blocks = _post('1006');
-      final cards = blocks.whereType<SiteLinkBlock>().toList();
-      expect(cards.map((c) => (c.target as ThreadLink).tid), [
+      expect(blocks.whereType<SiteLinkBlock>(), isEmpty);
+      final links = blocks
+          .whereType<TextBlock>()
+          .expand((block) => block.nodes.whereType<InlineLink>())
+          .toList();
+      expect(links.map((link) => (link.target as ThreadLink).tid), [
         2002,
         2003,
         2004,
       ]);
-      expect(cards.first.label, '示例装机记录');
-      // 标题只出现在卡片上，不再作为文字段落重复
-      expect(_plain(blocks), isNot(contains('示例装机记录')));
+      expect(links.first.text, '示例装机记录');
       expect(_plain(blocks), contains('合成帖子索引'));
     });
 
@@ -77,12 +79,75 @@ void main() {
   });
 
   group('合成片段', () {
-    test('句中带标题文字的站内链接：文字留在句子里', () {
+    test('句中带标题文字的站内链接：文字留在句子里且可点', () {
       final blocks = _html('我在<a href="thread-100-1-1.html">上一帖</a>里说过温度。');
-      expect((blocks[0] as TextBlock).text, '我在上一帖里说过温度。');
-      // 文字留在句子里时不再是可点的行内链接，入口只有卡片
-      expect((blocks[0] as TextBlock).nodes.whereType<InlineLink>(), isEmpty);
-      expect((blocks[1] as SiteLinkBlock).label, '上一帖');
+      final text = blocks.single as TextBlock;
+      expect(text.text, '我在上一帖里说过温度。');
+      final link = text.nodes.whereType<InlineLink>().single;
+      expect(link.text, '上一帖');
+      expect(link.target.key, 'thread:100');
+    });
+
+    test('文字和链接分行时，链接也留在文字里可点', () {
+      final blocks = _html(
+        '散热测试的完整记录见：<br><a href="thread-100-1-1.html">上一帖</a>',
+      );
+      expect(blocks, hasLength(2));
+      expect((blocks[0] as TextBlock).text, '散热测试的完整记录见：');
+      final link = (blocks[1] as TextBlock).nodes
+          .whereType<InlineLink>()
+          .single;
+      expect(link.text, '上一帖');
+      expect(link.target.key, 'thread:100');
+    });
+
+    test('回复里文字之后另起一行贴网址：网址可点，不出卡片', () {
+      final blocks = _html(
+        'ok 的<br><a href="https://www.chiphell.com/thread-100-1-1.html" '
+        'target="_blank">https://www.chiphell.com/thread-100-1-1.html</a>',
+      );
+      expect(blocks.whereType<SiteLinkBlock>(), isEmpty);
+      expect((blocks[0] as TextBlock).text, 'ok 的');
+      final link = (blocks[1] as TextBlock).nodes
+          .whereType<InlineLink>()
+          .single;
+      expect(link.text, 'https://www.chiphell.com/thread-100-1-1.html');
+      expect(link.target.key, 'thread:100');
+    });
+
+    test('只有链接的楼层仍是卡片，按原顺序排列', () {
+      final blocks = _html(
+        '<a href="thread-100-1-1.html">上一帖</a><br>'
+        'https://www.chiphell.com/thread-200-1-1.html',
+      );
+      expect(blocks.map((block) => (block as SiteLinkBlock).target.key), [
+        'thread:100',
+        'thread:200',
+      ]);
+      expect((blocks.first as SiteLinkBlock).label, '上一帖');
+    });
+
+    test('引用之外只有链接时仍是卡片', () {
+      final blocks = _html(
+        '<div class="quote"><blockquote>别人说的话</blockquote></div>'
+        '<a href="thread-100-1-1.html">上一帖</a>',
+      );
+      expect(blocks.first, isA<QuoteBlock>());
+      expect((blocks.last as SiteLinkBlock).target.key, 'thread:100');
+    });
+
+    test('同一目标在有文字的楼层里出现两次，两处都可点', () {
+      final blocks = _html(
+        '先看 https://www.chiphell.com/thread-100-1-1.html 再说<br>'
+        'https://www.chiphell.com/thread-100-1-1.html',
+      );
+      expect(blocks.whereType<SiteLinkBlock>(), isEmpty);
+      for (final block in blocks.cast<TextBlock>()) {
+        expect(
+          block.nodes.whereType<InlineLink>().single.target.key,
+          'thread:100',
+        );
+      }
     });
 
     test('门户文章链接（样本里没有，合成片段）', () {
@@ -96,7 +161,7 @@ void main() {
     test('同一目标在同一楼层只出一张卡片', () {
       final blocks = _html(
         '<a href="thread-100-1-1.html">thread-100</a><br>'
-        '再说一次 https://www.chiphell.com/thread-100-1-1.html',
+        'https://www.chiphell.com/thread-100-1-1.html',
       );
       expect(blocks.whereType<SiteLinkBlock>(), hasLength(1));
     });
@@ -121,8 +186,11 @@ void main() {
 
     test('裸网址后面紧跟中文时，中文不算进网址', () {
       final blocks = _html('地址https://www.chiphell.com/thread-1-1-1.html这个帖子');
-      expect((blocks[0] as TextBlock).text, '地址这个帖子');
-      expect((blocks[1] as SiteLinkBlock).target.key, 'thread:1');
+      final text = blocks.single as TextBlock;
+      expect(text.text, '地址https://www.chiphell.com/thread-1-1-1.html这个帖子');
+      final link = text.nodes.whereType<InlineLink>().single;
+      expect(link.text, 'https://www.chiphell.com/thread-1-1-1.html');
+      expect(link.target.key, 'thread:1');
     });
 
     test('裸网址外面的括号和句末标点不算进网址', () {

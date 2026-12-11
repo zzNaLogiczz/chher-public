@@ -9,7 +9,7 @@
 <p align="center">非官方 Chiphell 客户端。原生的阅读界面，手机上也能排版、拼图、按住说话。</p>
 
 <p align="center">
-  <a href="https://github.com/zzNaLogiczz/chher-public/releases/latest"><img src="https://img.shields.io/badge/version-1.0.23-646464?labelColor=60646c" alt="Version 1.0.23" /></a>
+  <a href="https://github.com/zzNaLogiczz/chher-public/releases/latest"><img src="https://img.shields.io/badge/version-1.0.24-646464?labelColor=60646c" alt="Version 1.0.24" /></a>
   <a href="https://github.com/zzNaLogiczz/chher-public/releases/latest"><img src="https://img.shields.io/badge/Android-9.0%2B-218358?logo=android&amp;logoColor=ffffff&amp;labelColor=60646c" alt="Android 9.0+" /></a>
   <a href="https://github.com/zzNaLogiczz/chher-public/releases/latest"><img src="https://img.shields.io/badge/iOS-TrollStore-0d74ce?logo=apple&amp;logoColor=ffffff&amp;labelColor=60646c" alt="iOS（TrollStore）" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm_NC_1.0.0-8145b5?labelColor=60646c" alt="License: PolyForm Noncommercial 1.0.0" /></a>

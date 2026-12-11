@@ -7,12 +7,21 @@ final parsedThreadReading = Expando<ThreadPageReading>();
 
 /// Account-independent reading data for one parsed source page.
 class ThreadPageReading {
-  ThreadPageReading(ThreadDetail detail)
-    : index = ThreadConversationIndex.build(
-        tid: detail.tid,
-        posts: detail.posts,
-        sourceComplete: detail.page.current == 1 && !detail.page.hasNext,
-      ) {
+  ThreadPageReading(
+    ThreadDetail detail, {
+    List<ThreadDetail> prefixPages = const [],
+  }) : index = ThreadConversationIndex.build(
+         tid: detail.tid,
+         posts: [
+           for (final page in prefixPages) ...page.posts,
+           ...detail.posts,
+         ],
+         sourceComplete: prefixPages.isEmpty
+             ? detail.page.current == 1 && !detail.page.hasNext
+             : prefixPages.first.page.current == 1 &&
+                   prefixPages.length == detail.page.current &&
+                   !detail.page.hasNext,
+       ) {
     for (final post in index.postsByPid.values) {
       final opening = postIsOpening(post);
       if (opening) {
@@ -32,6 +41,16 @@ class ThreadPageReading {
       }
     }
     rootPids = Set.unmodifiable(index.roots.map((post) => post.pid));
+  }
+
+  /// A landing projection built from every source page read before first
+  /// paint. Original page details are kept separately for pagination state.
+  factory ThreadPageReading.merged(List<ThreadDetail> details) {
+    final last = details.last;
+    return ThreadPageReading(
+      last,
+      prefixPages: details.take(details.length - 1).toList(),
+    );
   }
 
   final ThreadConversationIndex index;

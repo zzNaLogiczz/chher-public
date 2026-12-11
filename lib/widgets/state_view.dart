@@ -101,10 +101,17 @@ class StateView extends StatelessWidget {
 
   static Widget error(Object e, {VoidCallback? onRetry}) {
     final networkFailure = e is ChhAllBlockedError;
-    final blocked = networkFailure && !e.isConnectionFailure;
+    final maintenance = networkFailure && e.isMaintenance;
+    final blocked = networkFailure && !maintenance && !e.isConnectionFailure;
     return StateView(
-      icon: blocked ? AppIcons.verified : AppIcons.warning,
-      message: networkFailure
+      icon: maintenance
+          ? AppIcons.maintenance
+          : blocked
+          ? AppIcons.verified
+          : AppIcons.warning,
+      message: maintenance
+          ? '论坛维护中，请稍后重试'
+          : networkFailure
           ? (blocked ? '网络被拦截，请稍后重试' : '无法连接论坛，请稍后重试')
           : '加载失败',
       actionLabel: onRetry == null ? null : '重试',

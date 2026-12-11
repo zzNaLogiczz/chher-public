@@ -179,7 +179,7 @@ void main() {
     final forum = _Forum();
     await _mount(tester, forum, replies: 2);
     await _bottom(tester);
-    final marker = find.text('已读到这里');
+    final marker = find.text('已经到底啦');
     final restingY = tester.getTopLeft(marker).dy;
     final response = forum.tailResponse = Completer<void>();
 

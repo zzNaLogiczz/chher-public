@@ -63,6 +63,22 @@ class ChhResponse {
 
   bool get isBlocked => status <= 0 || body.isEmpty || hasWafFeatures;
 
+  /// 源站停机维护：网关类 5xx，或站点自己的「50x错误」页
+  ///
+  /// 隐藏 WebView 读不到状态码，只能认页面标题。Discuz 的「含有非法字符」
+  /// 也回 503，那是请求被拒，不算维护；拦截页与机器人挑战同理。
+  bool get isServerDown {
+    if (hasWafFeatures ||
+        body.contains('含有非法字符') ||
+        body.contains('EO_Bot_Ssid')) {
+      return false;
+    }
+    return status == 502 ||
+        status == 503 ||
+        status == 504 ||
+        RegExp(r'<title>\s*Chiphell\s*--\s*50\d错误').hasMatch(body);
+  }
+
   /// Full CHH documents need site structure; AJAX fragments keep their own protocol.
   String? getPageRejection(
     Uri url, {
@@ -184,8 +200,20 @@ class UploadFile {
 class ChhAllBlockedError implements Exception {
   final String url;
   final bool isConnectionFailure;
-  ChhAllBlockedError(this.url, {this.isConnectionFailure = false});
+
+  /// 至少一个通道读到了源站停机页，比拦截或断网更能说明原因
+  final bool isMaintenance;
+  ChhAllBlockedError(
+    this.url, {
+    this.isConnectionFailure = false,
+    this.isMaintenance = false,
+  });
 
   @override
-  String toString() => '${isConnectionFailure ? '无法连接论坛' : '所有获取器均被拦'}: $url';
+  String toString() =>
+      '${isMaintenance
+          ? '论坛维护中'
+          : isConnectionFailure
+          ? '无法连接论坛'
+          : '所有获取器均被拦'}: $url';
 }

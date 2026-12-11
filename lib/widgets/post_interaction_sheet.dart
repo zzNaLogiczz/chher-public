@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
 
@@ -9,6 +10,7 @@ import '../data/post_interaction_repository.dart';
 import '../data/post_interaction_drafts.dart';
 import '../design/loading_tokens.dart';
 import '../design/motion.dart';
+import '../design/rating_tokens.dart';
 import '../ui/sheet_scaffold.dart';
 import '../design/tokens.dart';
 import '../design/typography.dart';
@@ -16,12 +18,15 @@ import '../models/models.dart';
 import '../models/post_interaction.dart';
 import '../ui/app_button.dart';
 import '../ui/editor_touch.dart';
+import '../ui/press.dart';
+import 'avatar_image.dart';
 import 'composer/composer_dictation_binding.dart';
 import 'composer/composer_editor.dart';
 import 'composer/composer_tool_strip.dart';
 import 'composer/smiley_editing_controller.dart';
 import 'expressive_composer.dart';
 import 'chhers_loader.dart';
+import 'rating_scale.dart';
 
 Future<PostResult?> showPostInteractionSheet(
   BuildContext context, {
@@ -68,6 +73,9 @@ class PostInteractionSheet extends StatefulWidget {
   final Uri? pageUrl;
   final PostRateForm? initialRatingForm;
   final PostComment? replyTo;
+
+  /// Shown under the target line; the test build's rating preview uses it.
+  final Widget? notice;
   const PostInteractionSheet({
     super.key,
     required this.kind,
@@ -82,6 +90,7 @@ class PostInteractionSheet extends StatefulWidget {
     this.pageUrl,
     this.initialRatingForm,
     this.replyTo,
+    this.notice,
   });
   @override
   State<PostInteractionSheet> createState() => _PostInteractionSheetState();
@@ -91,7 +100,6 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
   final _sheet = SheetController();
   final _text = SmileyEditingController();
   final _reason = TextEditingController();
-  final _score = TextEditingController();
   final _focus = FocusNode();
   ComposerDictationBinding? _dictation;
   PostInteractionDraftStore get _drafts =>
@@ -112,6 +120,7 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
   bool _loading = true, _busy = false, _uncertain = false, _notify = false;
   bool _checking = false, _ready = false;
   bool _initialRatingUsed = false;
+  int _points = 0;
   String? _storageWarning;
   PostResult? _failure;
   int _epoch = 0;
@@ -138,7 +147,6 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
       (widget.sessionRevision == null ||
           widget.sessionRevision!() == _revision);
   RateScoreType? get _evil => _rating?.evilScoreType;
-  int? get _scoreValue => int.tryParse(_score.text.trim());
   bool get _canSend {
     if (_loading ||
         _busy ||
@@ -152,11 +160,7 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
           _text.text.trim().isNotEmpty &&
           (_textMax == null || _text.text.length <= _textMax!);
     }
-    final value = _scoreValue;
-    return _evil != null &&
-        value != null &&
-        value != 0 &&
-        _evil!.accepts(value);
+    return _evil != null && _points != 0 && _evil!.accepts(_points);
   }
 
   String? get _validation {
@@ -165,9 +169,8 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
           ? '$_title不能超过 $_textMax 字'
           : null;
     }
-    final e = _evil, v = _scoreValue;
-    if (e == null || _score.text.trim().isEmpty) return null;
-    if (v == null) return '请输入整数分值';
+    final e = _evil, v = _points;
+    if (e == null || v == 0) return null;
     if (v < e.min || v > e.max) return '分值须在 ${e.min} 至 ${e.max} 之间';
     if (v.abs() > e.remaining) return '超过剩余可用额度 ${e.remaining}';
     return null;
@@ -188,7 +191,6 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
       );
     }
     _reason.addListener(_edited);
-    _score.addListener(_edited);
     _load();
   }
 
@@ -226,9 +228,7 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
 
   PostInteractionDraft _snapshot({bool? uncertain}) => PostInteractionDraft(
     text: _text.text,
-    scores: {
-      if (_evil != null && _scoreValue != null) _evil!.fieldName: _scoreValue!,
-    },
+    scores: {if (_evil != null) _evil!.fieldName: _points},
     reason: _reason.text,
     notify: _notify,
     uncertain: uncertain ?? _uncertain,
@@ -300,7 +300,7 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
         if (!mounted || epoch != _epoch || !_sameActor) return;
         _rating = form;
         if (!_ready) {
-          _score.text = '${saved?.scores[form.evilScoreType?.fieldName] ?? 0}';
+          _points = saved?.scores[form.evilScoreType?.fieldName] ?? 0;
         }
       }
       if (!mounted || epoch != _epoch) return;
@@ -364,10 +364,7 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
             )
           : await widget.repository.submitRating(
               form: _rating!,
-              scores: {
-                ..._rating!.initialScores,
-                _evil!.fieldName: _scoreValue!,
-              },
+              scores: {..._rating!.initialScores, _evil!.fieldName: _points},
               reason: _reason.text,
               notify: _notify,
             );
@@ -439,7 +436,6 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
     _dictation?.dispose();
     _text.dispose();
     _reason.dispose();
-    _score.dispose();
     _focus.dispose();
     _sheet.dispose();
     super.dispose();
@@ -505,14 +501,21 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      '${widget.post.author} / ${widget.post.floorIsKnown && widget.post.floor == 1
-                          ? '主帖'
-                          : widget.post.floorIsKnown
-                          ? '#${widget.post.floor}'
-                          : '原帖'}',
-                      style: AppType.footnote.copyWith(color: t.text2),
-                    ),
+                    if (!_textAction)
+                      _ratingTarget(t)
+                    else
+                      Text(
+                        '${widget.post.author} / ${widget.post.floorIsKnown && widget.post.floor == 1
+                            ? '主帖'
+                            : widget.post.floorIsKnown
+                            ? '#${widget.post.floor}'
+                            : '原帖'}',
+                        style: AppType.footnote.copyWith(color: t.text2),
+                      ),
+                    if (widget.notice case final notice?) ...[
+                      const SizedBox(height: 12),
+                      notice,
+                    ],
                     const SizedBox(height: 16),
                     if (_loading)
                       const Center(
@@ -663,118 +666,389 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
         ),
     ],
   );
+  Widget _ratingTarget(AppTokens t) {
+    final post = widget.post;
+    final floor = post.floorIsKnown && post.floor == 1
+        ? '主帖'
+        : post.floorIsKnown
+        ? '#${post.floor}'
+        : '原帖';
+    return Row(
+      children: [
+        AvatarImage(
+          url: post.avatarUrl,
+          name: post.author,
+          size: RatingTokens.avatar,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                const TextSpan(text: '评给 '),
+                TextSpan(
+                  text: post.author,
+                  style: TextStyle(color: t.text, fontWeight: FontWeight.w600),
+                ),
+                TextSpan(text: ' · $floor'),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppType.subhead.copyWith(color: t.text2),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _setPoints(int value) {
+    if (value == _points) return;
+    _points = value;
+    _edited();
+  }
+
+  void _setNotify(bool value) {
+    setState(() => _notify = value);
+    _edited();
+  }
+
+  InlineSpan _budget(AppTokens t, RateScoreType evil) {
+    final strong = TextStyle(
+      color: t.text2,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final left = evil.remaining, used = _points.abs();
+    if (left <= 0) return const TextSpan(text: '今日额度已用完');
+    if (used == 0 || used > left) {
+      return TextSpan(
+        children: [
+          const TextSpan(text: '今日还可评 '),
+          TextSpan(text: '$left', style: strong),
+          const TextSpan(text: ' 分'),
+        ],
+      );
+    }
+    return TextSpan(
+      children: [
+        TextSpan(text: '今日还可评 $left 分，评后剩 '),
+        TextSpan(text: '${left - used}', style: strong),
+      ],
+    );
+  }
+
+  Widget _fineStep(
+    AppTokens t,
+    RatingScalePlan plan,
+    int direction,
+    bool locked,
+  ) {
+    final next = plan.clamp(_points + direction);
+    final enabled = !locked && next != _points;
+    final bar = Container(
+      width: RatingTokens.stepBar,
+      height: RatingTokens.stepStroke,
+      decoration: BoxDecoration(
+        color: t.text,
+        borderRadius: BorderRadius.circular(RatingTokens.stepBarRadius),
+      ),
+    );
+    return Opacity(
+      opacity: enabled ? 1 : RatingTokens.blockedOpacity,
+      child: PressScale(
+        key: ValueKey(direction < 0 ? 'rating-step-down' : 'rating-step-up'),
+        semanticLabel: direction < 0 ? '减 1 分' : '加 1 分',
+        onTap: enabled ? () => _setPoints(next) : null,
+        child: SizedBox.square(
+          dimension: RatingTokens.stepTouch,
+          child: Center(
+            child: Container(
+              width: RatingTokens.stepDot,
+              height: RatingTokens.stepDot,
+              decoration: BoxDecoration(
+                color: t.isDark ? t.surface2 : t.fill3,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: direction < 0
+                  ? bar
+                  : Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        bar,
+                        RotatedBox(quarterTurns: 1, child: bar),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _reasonSuggestions(AppTokens t, bool locked) {
+    final current = _reason.text.trim();
+    const fade = RatingTokens.suggestionFade;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => LinearGradient(
+        colors: RatingTokens.fadeMask,
+        stops: [
+          0,
+          rect.width <= fade ? 0 : (rect.width - fade) / rect.width,
+          1,
+        ],
+      ).createShader(rect),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(right: fade - 4),
+        child: Row(
+          children: [
+            for (final (i, reason) in _rating!.reasons.indexed) ...[
+              if (i > 0) const SizedBox(width: 8),
+              _reasonChip(t, reason, reason == current, locked),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _reasonChip(AppTokens t, String reason, bool selected, bool locked) =>
+      Semantics(
+        selected: selected,
+        child: PressScale(
+          key: ValueKey('rating-reason-$reason'),
+          semanticLabel: reason,
+          onTap: locked ? null : () => _reason.text = selected ? '' : reason,
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : RatingTokens.chipFade,
+            constraints: const BoxConstraints(
+              minHeight: RatingTokens.chipHeight,
+            ),
+            padding: RatingTokens.chipPadding,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(RatingTokens.chipRadius),
+              border: Border.all(
+                color: selected ? t.accent : t.fill,
+                width: selected
+                    ? RatingTokens.chipSelectedBorder
+                    : RatingTokens.chipBorder,
+              ),
+            ),
+            child: Text(
+              reason,
+              maxLines: 1,
+              style: AppType.subhead.copyWith(
+                fontSize: RatingTokens.chipSize,
+                height: 1.2,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? t.accent : t.text2,
+              ),
+            ),
+          ),
+        ),
+      );
+
   Widget _ratingEditor(AppTokens t) {
     final evil = _evil;
     if (evil == null) return _message(t, '当前表单没有可用的邪恶指数评分项');
+    final plan = RatingScalePlan.of(evil);
+    if (plan.cells.isEmpty) return _message(t, '当前账号不能评${evil.label}');
     final locked = _busy || _uncertain;
+    final note = AppType.caption.copyWith(
+      fontWeight: FontWeight.w400,
+      color: t.text3,
+    );
+    final reasonFill = t.isDark ? t.surface2 : t.fill3;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(evil.label, style: AppType.headline.copyWith(color: t.text)),
-        const SizedBox(height: 8),
+        const SizedBox(height: 2),
         Text(
-          '范围 ${evil.min} 至 ${evil.max}，可用 ${evil.remaining}',
-          style: AppType.footnote.copyWith(color: t.text2),
+          evil.label,
+          textAlign: TextAlign.center,
+          style: AppType.footnote.copyWith(
+            fontWeight: FontWeight.w600,
+            color: t.text2,
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 4),
         Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            IconButton(
-              tooltip: '减少分值',
-              onPressed: locked
-                  ? null
-                  : () => _score.text = '${(_scoreValue ?? 0) - 1}',
-              icon: const Icon(Icons.remove),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 88,
-              child: TextField(
-                key: const ValueKey('interaction-score'),
-                controller: _score,
-                readOnly: locked,
-                keyboardType: const TextInputType.numberWithOptions(
-                  signed: true,
+            if (plan.fine) _fineStep(t, plan, -1, locked),
+            if (plan.fine) const SizedBox(width: 4),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: RatingTokens.readingMaxScale,
+                  child: Text(
+                    formatRatingPoints(_points),
+                    key: const ValueKey('rating-points'),
+                    maxLines: 1,
+                    style: AppType.largeTitle.copyWith(
+                      fontSize: RatingTokens.readingSize,
+                      height: RatingTokens.readingHeight,
+                      letterSpacing: RatingTokens.readingTracking,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: _points == 0
+                          ? t.text3
+                          : _points < 0
+                          ? t.text
+                          : t.accent,
+                    ),
+                  ),
                 ),
-                textAlign: TextAlign.center,
-                style: AppType.body.copyWith(color: t.text),
-                decoration: const InputDecoration(labelText: '分值'),
               ),
             ),
-            const SizedBox(width: 8),
-            IconButton(
-              tooltip: '增加分值',
-              onPressed: locked
-                  ? null
-                  : () => _score.text = '${(_scoreValue ?? 0) + 1}',
-              icon: const Icon(Icons.add),
+            if (plan.fine) const SizedBox(width: 4),
+            if (plan.fine) _fineStep(t, plan, 1, locked),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text.rich(
+          _budget(t, evil),
+          key: const ValueKey('rating-budget'),
+          textAlign: TextAlign.center,
+          style: AppType.footnote.copyWith(color: t.text3),
+        ),
+        const SizedBox(height: 22),
+        RatingScale(
+          key: const ValueKey('interaction-score'),
+          plan: plan,
+          value: _points,
+          enabled: !locked && plan.usable,
+          label: evil.label,
+          onChanged: _setPoints,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(plan.fine ? '拖动可停在任意分值' : '点或在刻度上拖动', style: note),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              evil.min < 0
+                  ? '单次 ${formatRatingPoints(evil.min)}~${formatRatingPoints(evil.max)} 分'
+                  : '单次最多 ${evil.max} 分',
+              textAlign: TextAlign.end,
+              style: note,
             ),
           ],
         ),
-        if (evil.options.isNotEmpty)
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final n in evil.options)
-                AppButton(
-                  label: n > 0 ? '+$n' : '$n',
-                  small: true,
-                  variant: AppButtonVariant.tinted,
-                  onPressed: locked ? null : () => _score.text = '$n',
-                ),
-            ],
+        const SizedBox(height: 26),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              '评分理由',
+              style: AppType.footnote.copyWith(
+                fontWeight: FontWeight.w600,
+                color: t.text2,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text('可不填', style: note),
+          ],
+        ),
+        const SizedBox(height: 8),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: reasonFill,
+            borderRadius: BorderRadius.circular(RatingTokens.reasonRadius),
           ),
-        const SizedBox(height: 20),
-        Text('评分理由', style: AppType.headline.copyWith(color: t.text)),
-        EditorTouchGuard(
-          focusNode: _focus,
-          enabled: !locked,
-          builder: (context, focus, onTap) => TextField(
-            key: const ValueKey('interaction-reason'),
-            controller: _reason,
-            focusNode: focus,
-            onTap: onTap,
-            onTapAlwaysCalled: true,
-            readOnly: locked,
-            minLines: 2,
-            maxLines: null,
-            style: AppType.body.copyWith(color: t.text),
-            decoration: const InputDecoration(
-              hintText: '填写理由',
-              border: InputBorder.none,
-              filled: false,
+          child: Padding(
+            padding: RatingTokens.reasonPadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                EditorTouchGuard(
+                  focusNode: _focus,
+                  enabled: !locked,
+                  builder: (context, focus, onTap) => TextField(
+                    key: const ValueKey('interaction-reason'),
+                    controller: _reason,
+                    focusNode: focus,
+                    onTap: onTap,
+                    onTapAlwaysCalled: true,
+                    readOnly: locked,
+                    minLines: 2,
+                    maxLines: null,
+                    style: AppType.callout.copyWith(height: 1.5, color: t.text),
+                    decoration: InputDecoration(
+                      hintText: '说点什么',
+                      hintStyle: AppType.callout.copyWith(
+                        height: 1.5,
+                        color: t.text3,
+                      ),
+                      isCollapsed: true,
+                      contentPadding: EdgeInsets.zero,
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                    ),
+                  ),
+                ),
+                if (_rating!.reasons.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _reasonSuggestions(t, locked),
+                ],
+              ],
             ),
           ),
         ),
-        if (_rating!.reasons.isNotEmpty)
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final reason in _rating!.reasons)
-                AppButton(
-                  label: reason,
-                  small: true,
-                  variant: AppButtonVariant.tinted,
-                  onPressed: locked ? null : () => _reason.text = reason,
-                ),
-            ],
+        const SizedBox(height: 14),
+        MergeSemantics(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: locked ? null : () => _setNotify(!_notify),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: RatingTokens.switchRowHeight,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '通知对方评分理由',
+                          style: AppType.callout.copyWith(
+                            height: 1.3,
+                            color: t.text,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text('对方会在提醒里看到理由', style: note),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  CupertinoSwitch(
+                    key: const ValueKey('interaction-notify'),
+                    value: _notify,
+                    activeTrackColor: t.accent,
+                    inactiveTrackColor: t.fill2,
+                    onChanged: locked ? null : _setNotify,
+                  ),
+                ],
+              ),
+            ),
           ),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(
-            '通知对方评分理由',
-            style: AppType.footnote.copyWith(color: t.text2),
-          ),
-          value: _notify,
-          onChanged: locked
-              ? null
-              : (v) {
-                  setState(() => _notify = v ?? false);
-                  _edited();
-                },
-          controlAffinity: ListTileControlAffinity.leading,
         ),
       ],
     );

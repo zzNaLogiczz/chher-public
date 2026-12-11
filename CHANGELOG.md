@@ -1,3 +1,16 @@
+# Chhers 1.0.24 更新日志
+
+## 内容更新
+
+- 新增接着读功能，阅读过的帖子有更新，自动接着读
+- 新增「帖内搜索」
+
+## 优化与修复
+
+- 修复评分范围显示不正确的问题
+
+---
+
 # Chhers 1.0.23 更新日志
 
 这一版只更新 iOS 巨魔版，已经装了巨魔版的请下载后用 TrollStore 覆盖安装。安卓版仍是 1.0.22，到 [Chhers 1.0.22](https://github.com/zzNaLogiczz/chher-public/releases/tag/v1.0.22) 下载 APK。

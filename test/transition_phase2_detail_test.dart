@@ -722,7 +722,11 @@ void main() {
         blockIndex: blocks,
         preloadPages: 1,
         loadGoto: (_) => initial.future,
-        loadPage: (_, _, _) => next.future,
+        // Page one is unavailable, so the comment-mode notice keeps its
+        // response page alone; page three stays pending as the continuation.
+        loadPage: (n, _, _) => n == 1
+            ? Future.error(StateError('prefix unavailable'))
+            : next.future,
       ),
     );
     initial.complete(

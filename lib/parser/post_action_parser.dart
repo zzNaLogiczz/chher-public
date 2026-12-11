@@ -278,7 +278,13 @@ PostRateForm? parsePostRateForm(
       continue;
     }
     final label = cleanText(cells.first.text);
-    final range = RegExp(r'(-?\d+)\s*~\s*(-?\d+)').firstMatch(row.text);
+    // Match inside one cell: the source prints the cells back to back, so
+    // the row text runs "0 ~ 10" into the remaining "100" ("0 ~ 10100").
+    final range = cells
+        .sublist(1, cells.length - 1)
+        .map((cell) => RegExp(r'(-?\d+)\s*~\s*(-?\d+)').firstMatch(cell.text))
+        .nonNulls
+        .firstOrNull;
     final min = int.tryParse(range?.group(1) ?? '');
     final max = int.tryParse(range?.group(2) ?? '');
     final remaining = int.tryParse(cells.last.text.trim());

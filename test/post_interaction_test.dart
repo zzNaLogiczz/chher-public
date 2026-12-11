@@ -76,6 +76,22 @@ void main() {
         expect(f.initialScores, {'score1': 0, 'score8': 0});
       },
     );
+    test('adjacent range and remaining cells do not run together', () {
+      const raw =
+          '<form id="rateform" action="forum.php?mod=misc&amp;action=rate">'
+          '<input type="hidden" name="formhash" value="h">'
+          '<table class="dt"><tr><td>邪恶指数</td><td><input name="score2" value="0">'
+          '<ul id="scoreoption2"><li>+10</li><li>+1</li></ul></td>'
+          '<td>0 ~ 10</td><td>100</td></tr></table></form>';
+      final type = parsePostRateForm(
+        raw,
+        tid: tid,
+        pid: pid,
+        pageUrl: interactionPageUrl(PostInteractionKind.rating, tid, pid),
+      )!.evilScoreType!;
+      expect((type.min, type.max, type.remaining), (0, 10, 100));
+      expect(type.options, [10, 1]);
+    });
     test('no invented bounds or evil item for missing/other fields', () {
       expect(
         parsePostRateForm(

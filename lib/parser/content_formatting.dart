@@ -270,6 +270,8 @@ void _normalizeFontSizes(List<ContentBlock> blocks, String? quoteSource) {
   for (var i = 0; i < visible.length; i++) {
     final block = visible[i];
     if (block is! TextBlock || _isImageCaption(visible, i, block)) continue;
+    // 只有站内链接的一段原本是卡片，不参与判断正文字号
+    if (_siteLinksOnly(block)) continue;
     if (!block.hasInline) {
       count(block.text, 1);
       continue;
@@ -360,3 +362,17 @@ ContentHeading? _heading(List<InlineNode> nodes, double mainScale) {
   }
   return hasText ? heading : null;
 }
+
+bool _siteLinksOnly(TextBlock block) =>
+    block.hasInline &&
+    block.nodes.any((node) => node is InlineLink) &&
+    block.nodes.every(
+      (node) => switch (node) {
+        InlineLink(:final target) =>
+          target is ThreadLink ||
+              target is ArticleLink ||
+              target is BilibiliVideo,
+        InlineText(:final text) => text.trim().isEmpty,
+        InlineSmiley() => false,
+      },
+    );

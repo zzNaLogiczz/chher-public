@@ -49,6 +49,7 @@ import '../widgets/chhers_refresh_indicator.dart';
 import '../widgets/post_action_menu.dart';
 import '../widgets/comment_row_interaction.dart';
 import '../widgets/post_interaction_sheet.dart';
+import '../widgets/rating_preview_sheet.dart';
 import '../attachments/attachment_controller.dart';
 import '../widgets/composer_sheet.dart';
 import 'source_page_drawer.dart';
@@ -68,6 +69,9 @@ import '../widgets/password_sheet.dart';
 import '../data/thread_read_index.dart';
 import '../widgets/thread_comment_widgets.dart';
 import '../widgets/anchored_reading_list.dart';
+import '../search/thread_search.dart';
+import '../search/thread_search_highlight.dart';
+import '../search/thread_search_sheet.dart';
 import '../widgets/thread_landing.dart';
 import '../widgets/route_entry_gate.dart';
 
@@ -122,6 +126,7 @@ class ThreadDetailPage extends StatefulWidget {
   final ForumRepository? repository;
   final PostInteractionRepository? interactions;
   final UserBlockIndex? blockIndex;
+  final ThreadReadPosition? debugResumePosition;
 
   const ThreadDetailPage({
     super.key,
@@ -149,6 +154,7 @@ class ThreadDetailPage extends StatefulWidget {
     this.repository,
     this.interactions,
     this.blockIndex,
+    this.debugResumePosition,
   });
 
   @override
@@ -290,6 +296,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       !_landingPaintPending &&
       _pendingMode == null &&
       !_composerOpen &&
+      !_searchOpen &&
       !_postActionOpen &&
       _unlocking.isEmpty &&
       _error == null &&
@@ -339,10 +346,296 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _schedulePreload();
+    if (state != AppLifecycleState.resumed) {
+      _rememberReadingPosition();
+      threadReadIndex.flush();
+    }
+  }
+
+  void _openThreadSearch() {
+    if (_searchOpen) return;
+    _searchHighlightFade.stop();
+    _searchHighlightClosing = false;
+    _searchHighlightFade.value = 0;
+    final anchor = _readingAnchor();
+    final index = anchor == null ? null : _entryIndices[anchor.key];
+    final post = index == null ? null : _entries[index - 1].post;
+    _searchPositionFloor = post?.floorIsKnown == true ? post!.floor : null;
+    if (_scroll.hasClients) {
+      _searchReturn = (
+        pid: post?.pid,
+        floor: _searchPositionFloor ?? 1,
+        offset: _scroll.offset,
+      );
+    }
+    _showReadingBar.value = false;
+    _update(() {
+      _searchOpen = true;
+      _searchSheetLeaving = false;
+      _searchHeight = .input;
+    });
+    if (_searchQuery.trim().isEmpty) {
+      _scheduleThreadSearch();
+    } else {
+      if (_searchScanner?.isRunning != true) _startThreadSearchScan();
+    }
+  }
+
+  void _closeThreadSearch() {
+    _searchDebounce?.cancel();
+    _searchScanner?.cancel();
+    if (!_searchOpen) return;
+    _showReadingBar.value = true;
+    final moved =
+        _scroll.hasClients &&
+        _searchReturn != null &&
+        (_searchReturn!.offset - _scroll.offset).abs() >
+            _scroll.position.viewportDimension * .5;
+    _update(() {
+      _searchOpen = false;
+      _searchSheetLeaving = !MediaQuery.disableAnimationsOf(context);
+      _searchReturnVisible = moved;
+    });
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _searchHighlightClosing = false;
+      _searchHighlightFade.value = 0;
+    } else {
+      _searchHighlightClosing = true;
+      unawaited(
+        _searchHighlightFade
+            .forward(from: 0)
+            .orCancel
+            .then((_) {
+              if (mounted) _update(() => _searchHighlightClosing = false);
+            })
+            .catchError((Object error) {}),
+      );
+    }
+    if (moved) {
+      _searchReturnTimer?.cancel();
+      _searchReturnTimer = Timer(AppMotion.searchReturnHold, () {
+        if (mounted) _update(() => _searchReturnVisible = false);
+      });
+    }
+  }
+
+  int? get _searchLastFloor {
+    var last = 0;
+    for (final post in _orderedPosts) {
+      if (post.floorIsKnown && post.floor > last) last = post.floor;
+    }
+    return last > 0 ? last : null;
+  }
+
+  /// Floors on a full page; only pages followed by another page are full.
+  int get _searchFloorsPerPage {
+    var floors = 0;
+    for (final detail in _pages.values) {
+      if (detail.page.hasNext && detail.posts.length > floors) {
+        floors = detail.posts.length;
+      }
+    }
+    return floors;
+  }
+
+  void _setSearchHeight(ThreadSearchSheetHeight height) {
+    if (!(_searchHits.isNotEmpty && _searchSelected >= 0) && height == .mini) {
+      height = .half;
+    }
+    if (height != _searchHeight) _update(() => _searchHeight = height);
+  }
+
+  void _scheduleThreadSearch() {
+    _searchDebounce?.cancel();
+    _searchScanner?.cancel();
+    _searchDebounce = Timer(AppMotion.searchDebounce, () {
+      if (!mounted) return;
+      _refreshThreadSearch();
+      if (_searchQuery.trim().isNotEmpty && mounted && _pages.isNotEmpty) {
+        _startThreadSearchScan();
+      }
+    });
+  }
+
+  void _refreshThreadSearch() {
+    final terms = searchTerms(_searchQuery);
+    final floorJump = parseFloorJump(_searchQuery);
+    final seen = <(int, ThreadSearchHitKind, int)>{};
+    final hits = <ThreadSearchHit>[
+      for (final detail in _pages.values)
+        for (final hit in hitsInDetail(detail, terms))
+          if (seen.add((hit.pid, hit.kind, hit.commentIndex))) hit,
+    ]..sort((a, b) => a.floor.compareTo(b.floor));
+    final jumpPost = floorJump == null
+        ? null
+        : _orderedPosts
+              .where((post) => post.floorIsKnown && post.floor == floorJump)
+              .firstOrNull;
+    if (jumpPost != null) {
+      hits.insert(
+        0,
+        ThreadSearchHit(
+          pid: jumpPost.pid,
+          floor: floorJump!,
+          page: _pageForPost(jumpPost.pid) ?? 1,
+          kind: .floorJump,
+          author: jumpPost.author,
+          timeRaw: jumpPost.timeRaw,
+          source: searchablePostText(jumpPost) ?? '',
+        ),
+      );
+    }
+    _update(() {
+      _searchHits = hits;
+      if (_searchSelected >= hits.length) _searchSelected = -1;
+    });
+  }
+
+  void _startThreadSearchScan() {
+    _searchScanner?.cancel();
+    final author = _authorUid;
+    final scanner = ThreadSearchScanner(
+      loadPage: (page, retry) => _readAs(
+        author,
+        page,
+        refresh: retry,
+        shouldContinue: () => mounted && _searchOpen,
+      ),
+      onPageLoaded: (detail) {
+        if (!mounted || !_searchOpen || detail.tid != widget.tid) return;
+        _remember(detail);
+        _refreshThreadSearch();
+      },
+    );
+    _searchScanner = scanner;
+    unawaited(
+      scanner
+          .start(
+            landingPage: _lastPage,
+            landingHasNext: _hasNext,
+            landingHasPrevious: _firstPage > 1,
+          )
+          .then((_) {
+            if (mounted && _searchOpen) _update(() {});
+          }),
+    );
+  }
+
+  void _moveThreadSearchSelection(int delta) {
+    final next = (_searchSelected + delta).clamp(0, _searchHits.length - 1);
+    if (next == _searchSelected) return;
+    _selectThreadSearchHit(_searchHits[next]);
+  }
+
+  Future<void> _revealThreadSearchHit(ThreadSearchHit hit) async {
+    if (!_pages.containsKey(hit.page)) {
+      final detail = await _readAs(
+        _authorUid,
+        hit.page,
+        shouldContinue: () => mounted && _searchOpen,
+      );
+      if (!mounted || !_searchOpen || detail.tid != widget.tid) return;
+      _remember(detail);
+    }
+    if (!mounted || !_searchOpen) return;
+    _update(() {
+      _searchHeight = .half;
+      _searchSelected = _searchHits.indexOf(hit);
+      _focusTargetPid = hit.pid;
+      _highlightPid = null;
+      _focusDone = false;
+      if (hit.kind == .comment && hit.commentId != null) {
+        _commentHighlights[hit.pid] = hit.commentId!;
+      }
+      _expandToFocus(hit.pid);
+      _rebuildReadIndex();
+    });
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) await _locateFocusedPost();
+  }
+
+  void _retryThreadSearch() {
+    final failed = _searchScanner?.progress.failedPage;
+    if (failed == null) return;
+    unawaited(
+      _searchScanner!.retry(failed).then((_) {
+        if (mounted && _searchOpen) _update(() {});
+      }),
+    );
+  }
+
+  void _returnToSearchOrigin() {
+    final anchor = _searchReturn;
+    if (anchor == null || !_scroll.hasClients) return;
+    _scroll.jumpTo(
+      anchor.offset.clamp(
+        _scroll.position.minScrollExtent,
+        _scroll.position.maxScrollExtent,
+      ),
+    );
+    _searchReturnTimer?.cancel();
+    _update(() => _searchReturnVisible = false);
+  }
+
+  void _hideSearchReturn() {
+    _searchReturnTimer?.cancel();
+    if (_searchReturnVisible) _update(() => _searchReturnVisible = false);
+  }
+
+  void _selectThreadSearchHit(ThreadSearchHit hit) {
+    if (hit.kind == .floorJump) {
+      _closeThreadSearch();
+      _update(() {
+        _focusTargetPid = hit.pid;
+        _highlightPid = null;
+        _focusDone = false;
+        _rebuildReadIndex();
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _locateFocusedPost());
+      return;
+    }
+    unawaited(_revealThreadSearchHit(hit));
   }
 
   bool _markedRead = false;
   bool _historyRecorded = false;
+  // Positions live only in the file-backed index; a memory-only index (tests,
+  // or before di.dart attaches the file) neither restores nor records them.
+  bool get _acceptsResume =>
+      widget.initialDetail == null &&
+      (widget.debugResumePosition != null || threadReadIndex.persistent);
+  bool get _recordsPositions => threadReadIndex.persistent;
+  String? _resumeGotoUrl;
+  int? _previousRepliesAtOpen;
+  ThreadReadPosition? _resumePosition;
+  bool _quietResume = false;
+  bool _quietLayingOut = false;
+  ThreadDetail? _resumeLandingDetail;
+  List<ThreadDetail> _resumePages = const [];
+  String? _resumeTargetAuthor;
+  String? _resumeTargetKey;
+  bool _resumePlaced = false;
+  double? _resumeRowRatio;
+  int? _resumeAnchorPid;
+  final _resumeMarkerKey = GlobalKey();
+  bool _searchOpen = false;
+  // The sheet stays mounted while it slides away after closing.
+  bool _searchSheetLeaving = false;
+  String _searchQuery = '';
+  List<ThreadSearchHit> _searchHits = const [];
+  int _searchSelected = -1;
+  int? _searchPositionFloor;
+  Timer? _searchDebounce;
+  ThreadSearchScanner? _searchScanner;
+  ThreadSearchSheetHeight _searchHeight = .input;
+  ({int? pid, int floor, double offset})? _searchReturn;
+  Timer? _searchReturnTimer;
+  bool _searchReturnVisible = false;
+  bool _searchHighlightClosing = false;
+  late final _searchHighlightFade = AnimationController(
+    vsync: this,
+    duration: AppMotion.searchHighlightFade,
+  );
   bool _focusDone = false;
   bool _composerOpen = false;
   bool _postActionOpen = false;
@@ -408,7 +701,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         (widget.loadPage == null || widget.loadGoto != null)) {
       return _postLocationUrl(source.tid, source.pid);
     }
-    return widget.gotoUrl;
+    return widget.gotoUrl ?? _resumeGotoUrl;
   }
 
   int? _highlightPid;
@@ -444,6 +737,26 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   int get debugPreparedEntryCount => _entries.length;
   @visibleForTesting
   bool get debugPreparingEntries => _firstViewport != null;
+  @visibleForTesting
+  bool get debugSearchOpen => _searchOpen;
+  @visibleForTesting
+  String get debugSearchQuery => _searchQuery;
+  @visibleForTesting
+  List<ThreadSearchHit> get debugSearchHits => _searchHits;
+  @visibleForTesting
+  ThreadSearchProgress get debugSearchProgress =>
+      _searchScanner?.progress ?? const ThreadSearchProgress(.idle);
+  @visibleForTesting
+  int? get debugPreviousReplies => _previousRepliesAtOpen;
+  @visibleForTesting
+  String? get debugOpeningAuthor => _openingAuthor;
+  @visibleForTesting
+  int? get debugDividerFloor => _dividerFloor;
+  @visibleForTesting
+  int debugHiddenNewReplies(Post root) => _hiddenNewReplies(root);
+  @visibleForTesting
+  void debugSelectThreadSearchHit(ThreadSearchHit hit) =>
+      _selectThreadSearchHit(hit);
 
   void _update(VoidCallback change) => setState(change);
 
@@ -499,15 +812,244 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     }
     if (!_initialReadStarted) {
       _initialReadStarted = true;
-      _loadInitial(
-        useGoto: true,
-        deferColdStart:
-            !_portalLanding &&
-            widget.loadPage == null &&
-            widget.loadGoto == null,
-      );
+      if (_acceptsResume) {
+        unawaited(_startInitialRead());
+      } else {
+        _loadInitial(
+          useGoto: true,
+          deferColdStart:
+              !_portalLanding &&
+              widget.loadPage == null &&
+              widget.loadGoto == null,
+        );
+      }
     }
   }
+
+  Future<void> _startInitialRead() async {
+    if (!mounted) return;
+    final resumeEligible =
+        _gotoUrl == null &&
+        _focusTargetPid == null &&
+        widget.initialPage <= 1 &&
+        _activeBlockSource == null;
+    if (resumeEligible && _acceptsResume) {
+      final position =
+          widget.debugResumePosition ?? threadReadIndex.positionOf(widget.tid);
+      final sameStream =
+          position != null &&
+          position.pid != null &&
+          ((position.stream == .thread && !_preferAuthor) ||
+              (position.stream == .author && _preferAuthor));
+      final authorToNormal =
+          position != null && position.stream == .author && !_preferAuthor;
+      final author = _preferAuthor ? await _resumeOwner() : null;
+      if (!mounted) return;
+      final crossAuthor =
+          position != null &&
+          position.pid != null &&
+          position.stream == .thread &&
+          _preferAuthor &&
+          author != null;
+      if (sameStream || crossAuthor) {
+        _resumePosition = position;
+        _quietResume = true;
+        _resumeAnchorPid = position.pid;
+        if (_preferAuthor && author != null) {
+          _resumeTargetAuthor = author;
+          _authorUid = author;
+          _openingAuthor ??= author;
+          _threaded = false;
+          _preferAuthor = false;
+        }
+        final landingPage = _resumeLandingDetail?.page.current ?? position.page;
+        if (!authorToNormal &&
+            landingPage >= 2 &&
+            landingPage <= 10 &&
+            _resumePages.isEmpty) {
+          _resumePages = await _readResumePrefix(landingPage);
+          if (!mounted) return;
+          if (_resumePages.isEmpty) return;
+        }
+        if (authorToNormal) {
+          final pid = position.pid;
+          if (pid == null) return;
+          _focusTargetPid = pid;
+          final floor = position.floor;
+          final estimatedPage = floor == null ? null : (floor - 1) ~/ 30 + 1;
+          // A nearby author hit can be assembled from the ordinary stream.
+          // Far targets keep the source's precise findpost landing.
+          if (estimatedPage != null && estimatedPage <= 10) {
+            _resumePages = await _readResumePrefix(estimatedPage);
+            if (!mounted || _resumePages.isEmpty) return;
+          } else if (widget.loadPage == null || widget.loadGoto != null) {
+            _resumeGotoUrl = _postLocationUrl(widget.tid, pid);
+          }
+        } else if (position.stream == .thread && crossAuthor) {
+          final landing = await _resolveAuthorLanding(position, author);
+          if (!mounted) return;
+          _resumeLandingDetail = landing.detail;
+          _resumePages = landing.pages;
+          _resumeTargetAuthor = author;
+          _authorUid = author;
+          _openingAuthor ??= author;
+          _threaded = false;
+          _preferAuthor = false;
+          // No owner post after the record: land at the end of the last one.
+          final ownerPost = landing.post ?? landing.detail.posts.lastOrNull;
+          if (ownerPost != null) {
+            _resumePosition = ThreadReadPosition(
+              stream: .author,
+              pid: ownerPost.pid,
+              floor: ownerPost.floorIsKnown ? ownerPost.floor : null,
+              page: landing.detail.page.current,
+              ratio: landing.end ? 1 : 0,
+              at: position.at,
+            );
+            _focusTargetPid = ownerPost.pid;
+            _resumeAnchorPid = ownerPost.pid;
+          } else {
+            _resumePosition = null;
+          }
+        } else {
+          _focusTargetPid = position.pid;
+        }
+      }
+    }
+    if (!mounted) return;
+    await _loadInitial(
+      useGoto: true,
+      page:
+          _resumeLandingDetail?.page.current ??
+          (_resumeGotoUrl == null ? _resumePosition?.page : null),
+      deferColdStart:
+          !_portalLanding && widget.loadPage == null && widget.loadGoto == null,
+    );
+  }
+
+  Future<String?> _resumeOwner() async {
+    if (_openingAuthor != null) return _openingAuthor;
+    final first = await _readAs(
+      null,
+      1,
+      shouldContinue: () => mounted && _pages.isEmpty,
+    );
+    return first.posts.where(postIsOpening).firstOrNull?.authorUid;
+  }
+
+  Future<
+    ({ThreadDetail detail, Post? post, bool end, List<ThreadDetail> pages})
+  >
+  _resolveAuthorLanding(ThreadReadPosition position, String owner) async {
+    ThreadDetail last;
+    Post? landing;
+    final details = <ThreadDetail>[];
+    var previousWasNetwork = false;
+    for (var page = 1; ; page++) {
+      if (!mounted) throw const ThreadReadCancelled();
+      final cached = widget.loadPage == null
+          ? _repository.cachedThreadPage(widget.tid, page)
+          : null;
+      if (cached != null) {
+        last = cached;
+        previousWasNetwork = false;
+      } else {
+        if (previousWasNetwork) {
+          await Future<void>.delayed(ChhClient.defaultThreadRequestInterval);
+          if (!mounted) throw const ThreadReadCancelled();
+        }
+        last = await _readAs(owner, page, shouldContinue: () => mounted);
+        previousWasNetwork = true;
+      }
+      details.add(last);
+      if (last.page.current != page) break;
+      final floor = position.floor;
+      landing = last.posts
+          .where(
+            (post) => floor == null
+                ? post.pid == position.pid
+                : post.floorIsKnown && post.floor >= floor,
+          )
+          .firstOrNull;
+      if (landing != null || !last.page.hasNext) break;
+    }
+    return (detail: last, post: landing, end: landing == null, pages: details);
+  }
+
+  Future<List<ThreadDetail>> _readResumePrefix(int landingPage) async {
+    final owner = _resumeTargetAuthor;
+    final details = <ThreadDetail>[];
+    var previousWasNetwork = false;
+    for (var page = 1; page <= landingPage; page++) {
+      final cached = widget.loadPage == null
+          ? _repository.cachedThreadPage(widget.tid, page)
+          : null;
+      if (cached != null) {
+        details.add(cached);
+        previousWasNetwork = false;
+        continue;
+      }
+      if (previousWasNetwork) {
+        await Future<void>.delayed(ChhClient.defaultThreadRequestInterval);
+        if (!mounted || _pages.isNotEmpty) return const [];
+      }
+      details.add(
+        await _readAs(
+          owner,
+          page,
+          shouldContinue: () => mounted && _pages.isEmpty,
+        ),
+      );
+      previousWasNetwork = true;
+    }
+    return details;
+  }
+
+  /// 跳楼落地页之前的第 1..landingPage-1 页；缓存命中立即用，网络读取之间
+  /// 按站点间隔排队。读不到任何一页就返回 null，退回只用落地页。
+  Future<List<ThreadDetail>?> _readPagesBefore(
+    int landingPage,
+    bool Function() active, {
+    required bool afterNetwork,
+  }) async {
+    var abandoned = false;
+    bool wanted() => active() && !abandoned;
+    Future<List<ThreadDetail>?> read() async {
+      final details = <ThreadDetail>[];
+      var previousWasNetwork = afterNetwork;
+      for (var page = 1; page < landingPage; page++) {
+        final cached = widget.loadPage == null
+            ? _repository.cachedThreadPage(widget.tid, page)
+            : null;
+        if (cached != null) {
+          details.add(cached);
+          previousWasNetwork = false;
+          continue;
+        }
+        if (previousWasNetwork) {
+          await Future<void>.delayed(ChhClient.defaultThreadRequestInterval);
+          if (!wanted()) return null;
+        }
+        details.add(await _readAs(null, page, shouldContinue: wanted));
+        if (!wanted()) return null;
+        previousWasNetwork = true;
+      }
+      return details;
+    }
+
+    try {
+      // 网络卡住时不让通知一直停在加载态
+      return await read().timeout(_prefixBudget);
+    } on ThreadReadCancelled {
+      return null;
+    } catch (error) {
+      abandoned = true;
+      AppLog.w('FOCUS', '补读前文失败，只用落地页: $error');
+      return null;
+    }
+  }
+
+  static const _prefixBudget = Duration(seconds: 8);
 
   bool _initialReadStarted = false;
 
@@ -584,6 +1126,23 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     _rebuildReadEntries();
   }
 
+  /// Runs [change] without moving the row the reader is on when it adds or
+  /// removes rows above that row (a floor's reply group arriving with a later
+  /// page, say).
+  void _keepingReadingAnchor(
+    ({String key, double y})? anchor,
+    VoidCallback change,
+  ) {
+    final before = anchor == null ? null : _entryIndices[anchor.key];
+    change();
+    if (anchor != null &&
+        before != null &&
+        _scroll.hasClients &&
+        before != _entryIndices[anchor.key]) {
+      _retainReadingAnchor(anchor);
+    }
+  }
+
   // 展开数量变化只更新展示投影，已加载楼层和引用归组快照保持不变。
   void _rebuildReadEntries() {
     _firstViewport = null;
@@ -593,7 +1152,17 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   Iterable<_ThreadReadEntry> _projectReadEntries() sync* {
     final ordered = _orderedPosts;
     var commentsStarted = false;
+    var newReplyDividerShown = false;
+    final dividerFloor = _dividerFloor;
     for (final post in _grouped ? _index.roots : ordered) {
+      if (!newReplyDividerShown &&
+          !postIsOpening(post) &&
+          dividerFloor != null &&
+          post.floorIsKnown &&
+          post.floor > dividerFloor) {
+        yield _ThreadReadEntry.divider(post);
+        newReplyDividerShown = true;
+      }
       if (!postIsOpening(post) && !commentsStarted) {
         commentsStarted = true;
         yield _ThreadReadEntry(post, _ThreadEntryKind.commentsHeading);
@@ -638,6 +1207,27 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     if (!commentsStarted && ordered.isNotEmpty) {
       yield _ThreadReadEntry(ordered.last, _ThreadEntryKind.commentsHeading);
     }
+  }
+
+  int? get _dividerFloor {
+    final previous = _previousRepliesAtOpen;
+    final count = _replyCount;
+    if (previous == null || count == null || count <= previous) return null;
+    return previous + 1;
+  }
+
+  int _hiddenNewReplies(Post root) {
+    final threshold = _dividerFloor;
+    if (threshold == null) return 0;
+    final replies = _conversationReplies(root.pid);
+    final visible = (_visibleReplies[root.pid] ?? 0).clamp(0, replies.length);
+    return replies
+        .skip(visible)
+        .where(
+          (post) =>
+              !_blocked(post) && post.floorIsKnown && post.floor > threshold,
+        )
+        .length;
   }
 
   void _applyReadEntries(Iterable<_ThreadReadEntry> entries) {
@@ -898,6 +1488,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       _navOffset.value = position.pixels - position.minScrollExtent;
       _syncInComments();
       _scheduleReadingGeometry();
+      if (_searchReturnVisible) _hideSearchReturn();
     }
     _considerAppend();
   }
@@ -991,7 +1582,69 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       _collapsedTitle.value = _scroll.offset >= _titleAt;
       _syncReadingProgress(barBottom);
       _syncInComments();
+      _rememberReadingPosition();
     });
+  }
+
+  void _rememberReadingPosition() {
+    if (!_recordsPositions) return;
+    if (!_scroll.hasClients ||
+        _entries.isEmpty ||
+        _pages.isEmpty ||
+        _loading ||
+        _firstRead != null) {
+      return;
+    }
+    final position = _scroll.position;
+    final top = MediaQuery.paddingOf(context).top + NavOverlay.barHeight;
+    if (_firstPage <= 1 &&
+        position.extentBefore < position.viewportDimension * .75) {
+      _schedulePositionSave(pid: null, floor: null, page: 1, ratio: 0);
+      return;
+    }
+    for (final row in _mountedReadingRows()) {
+      if (row.height <= 0 || row.y + row.height <= top) continue;
+      final index = _entryIndices[row.key];
+      if (index == null) continue;
+      final entry = _entries[index - 1];
+      if (entry.kind == _ThreadEntryKind.commentsHeading ||
+          entry.kind == _ThreadEntryKind.replies ||
+          entry.kind == _ThreadEntryKind.newReplyDivider ||
+          entry.kind == _ThreadEntryKind.newReplyDivider) {
+        continue;
+      }
+      final progress = _entryProgress[row.key];
+      if (progress == null) continue;
+      final ratio = ((top - row.y) / row.height).clamp(0.0, 1.0);
+      final page = _pageForPost(entry.post.pid);
+      if (page == null) continue;
+      _schedulePositionSave(
+        pid: entry.post.pid,
+        floor: entry.post.floorIsKnown ? entry.post.floor : null,
+        page: page,
+        ratio: progress.start + progress.span * ratio,
+      );
+      return;
+    }
+  }
+
+  void _schedulePositionSave({
+    required int? pid,
+    required int? floor,
+    required int page,
+    required double ratio,
+  }) {
+    final stream = _authorUid == null
+        ? ThreadReadPositionStream.thread
+        : ThreadReadPositionStream.author;
+    threadReadIndex.markPosition(
+      widget.tid,
+      stream,
+      pid: pid,
+      floor: floor,
+      page: page,
+      ratio: ratio.clamp(0, 1),
+    );
   }
 
   double? _commentsAt;
@@ -1290,7 +1943,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   }
 
   /// 用一次完整读取替换已读楼层(首次进入、刷新、切换只看楼主)
-  void _resetPages(ThreadDetail detail, {_FirstThreadRead? firstRead}) {
+  void _resetPages(
+    ThreadDetail detail, {
+    _FirstThreadRead? firstRead,
+    List<ThreadDetail> prefixPages = const [],
+  }) {
     _generation++;
     _beforeLoad = null;
     _prefetching = false;
@@ -1305,16 +1962,27 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     _clearFirstRead();
     _firstRead = firstRead;
     final limit = firstRead?.initialRowLimit;
-    _initialViewport.value = (rowCount: limit, cacheExtent: _visibleRows);
+    _initialViewport.value = (
+      rowCount: limit,
+      // A quiet resume lays out its covered prefix a slice per frame
+      // (_layOutResumeLanding); the route's first frame stays light.
+      cacheExtent: _visibleRows,
+    );
     _showReadingBar.value = limit == null;
     if (firstRead != null) {
       final reading = firstRead.reading;
       _index = reading.index;
-      _singleReadPage = detail.page.current;
+      _singleReadPage = prefixPages.length > 1 ? null : detail.page.current;
       _postPages = const {};
       _openingPost = reading.opening;
       _pinnedRoots = reading.rootPids;
-      _storePage(detail, reading: reading);
+      if (prefixPages.isNotEmpty) {
+        for (final page in prefixPages) {
+          _storePage(page);
+        }
+      } else {
+        _storePage(detail, reading: reading);
+      }
       _restartFirstProjection();
       if (_portalLanding) {
         _chrome.title = detail.title;
@@ -1354,6 +2022,22 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     _focusDone = false;
     _highlightPid = null;
     return true;
+  }
+
+  Post? _nearestLoadedPost(int pid) {
+    final missing = _index.postsByPid[pid];
+    final floor = missing != null && missing.floorIsKnown
+        ? missing.floor
+        : _resumePosition?.floor;
+    if (floor == null) return _orderedPosts.lastOrNull;
+    return _orderedPosts.where((post) => post.floorIsKnown).fold<Post?>(null, (
+      best,
+      post,
+    ) {
+      final distance = (post.floor - floor).abs();
+      final bestDistance = best == null ? null : (best.floor - floor).abs();
+      return bestDistance == null || distance < bestDistance ? post : best;
+    });
   }
 
   void _restorePages(_ReadSnapshot snapshot) {
@@ -1396,6 +2080,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       );
 
   ThreadDetail? _takeInitialDetail(int page) {
+    final resumed = _resumeLandingDetail;
+    if (resumed != null && resumed.page.current == page) {
+      _resumeLandingDetail = null;
+      return resumed;
+    }
     final initial = _initialDetailConsumed ? null : widget.initialDetail;
     _initialDetailConsumed = true;
     // Reuse only this navigation's landing page, never an older session's data.
@@ -1596,6 +2285,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
 
   Future<void> _openPostActions(Post post) async {
     if (_postActionOpen) return;
+    if (_searchOpen) _setSearchHeight(_searchSelected >= 0 ? .mini : .half);
     _postActionOpen = true;
     final generation = _generation;
     final blockEpoch = _blocks.epoch;
@@ -1631,6 +2321,10 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
             post.authorUid != null && post.authorUid == chhSession.badges.uid,
       );
       if (!mounted || !isCurrent() || action == null) return;
+      if (action == PostMenuAction.ratingPreview) {
+        await showRatingPreviewSheet(context, tid: widget.tid, post: post);
+        return;
+      }
       if (action == PostMenuAction.reply) {
         _postActionOpen = false;
         _openComposer(post);
@@ -1729,6 +2423,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
 
   Future<void> _openCommentReply(Post post, PostComment comment) async {
     if (_postActionOpen) return;
+    if (_searchOpen) _setSearchHeight(_searchSelected >= 0 ? .mini : .half);
     _postActionOpen = true;
     final generation = _generation;
     final sessionRevision = chhSession.identityRevision;
@@ -2007,8 +2702,22 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       _failedUpdatePage = null;
     });
     try {
+      final preparedResumePages =
+          firstRead &&
+              _resumePages.isNotEmpty &&
+              _resumePages.first.page.current == 1 &&
+              _resumePages.length == targetPage &&
+              _resumePages.last.page.current == targetPage
+          ? _resumePages
+          : const <ThreadDetail>[];
+      if (preparedResumePages.isNotEmpty) {
+        _resumePages = const [];
+        _resumeLandingDetail = null;
+      }
       final cached = refresh
           ? null
+          : preparedResumePages.isNotEmpty
+          ? preparedResumePages.last
           : goto == null
           ? _takeInitialDetail(targetPage) ??
                 (widget.loadPage == null && _authorUid == null
@@ -2064,6 +2773,26 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                       shouldContinue: active,
                     )));
       if (!active()) return;
+      // 评论方式下，通知/跳楼落在第 2–10 页时先补齐前面的页再落地：
+      // 评论归组、主楼和楼主都要从第 1 页读起，否则只剩引用卡片的楼层。
+      var prefixPages = preparedResumePages;
+      if (firstRead &&
+          goto != null &&
+          prefixPages.isEmpty &&
+          _grouped &&
+          (widget.loadGoto == null || widget.loadPage != null)) {
+        final landingPage = detail.page.current;
+        if (landingPage >= 2 && landingPage <= 10) {
+          final earlier = await _readPagesBefore(
+            landingPage,
+            active,
+            afterNetwork: cached == null,
+          );
+          if (!active()) return;
+          if (earlier != null) prefixPages = [...earlier, detail];
+        }
+      }
+      _previousRepliesAtOpen ??= threadReadIndex.repliesOf(widget.tid);
       if (cached == null && firstRead) {
         final ready = _entryGate.wait;
         if (ready != null && (!await ready || !active())) return;
@@ -2076,8 +2805,9 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       final initialCoverage = cached == null ? coverage : _readCoverage();
       _FirstThreadRead? initialRead;
       if (firstRead) {
-        final reading =
-            parsedThreadReading[detail] ?? ThreadPageReading(detail);
+        final reading = prefixPages.isNotEmpty
+            ? ThreadPageReading.merged(prefixPages)
+            : parsedThreadReading[detail] ?? ThreadPageReading(detail);
         final opening = reading.opening;
         final firstBlock = opening?.content.firstOrNull;
         initialRead = _FirstThreadRead(
@@ -2124,7 +2854,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
           _landingArrival.value = 1;
           _landingPaintPending = false;
         }
-        _resetPages(detail, firstRead: initialRead);
+        _resetPages(detail, firstRead: initialRead, prefixPages: prefixPages);
         if (initialCoverage?.verifiedCountSequence != null) {
           _applyVerifiedReplyCount(initialCoverage);
           if (initialRead == null) _rebuildProgressIndex();
@@ -2163,6 +2893,14 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       }
       final pid = _focusTargetPid;
       final target = _index.postsByPid[pid];
+      if (_quietResume && target == null) {
+        final fallback = _nearestLoadedPost(pid!);
+        if (fallback != null) {
+          _focusTargetPid = fallback.pid;
+          _resumeAnchorPid = fallback.pid;
+          continue;
+        }
+      }
       if (_focusDone ||
           target == null ||
           (_focusOpeningFeedback && !_focusOnFeedback) ||
@@ -2171,6 +2909,20 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         break;
       }
       _expandToFocus(pid!);
+      if (_quietResume) {
+        while (_prepareNextEntry()) {}
+        final index = _entries.indexWhere(_isFocusEntry);
+        if (index >= 0) {
+          final entry = _entries[index];
+          _update(() {
+            _resumeTargetKey = entry.key;
+            _resumePlaced = false;
+            _resumeRowRatio = _resumePosition?.ratio ?? 0;
+            _quietLayingOut = true;
+          });
+          return;
+        }
+      }
       final projection = _firstViewport;
       for (var i = 0; i < _entries.length || _prepareNextEntry(); i++) {
         final entry = _entries[i];
@@ -2188,7 +2940,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
             _titleAt = double.negativeInfinity;
             _commentsAt = double.negativeInfinity;
             _focusDone = true;
-            _highlightPid = pid;
+            if (!_quietResume) _highlightPid = pid;
             firstRead.positioning = false;
           });
           return;
@@ -2209,6 +2961,80 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       }
     }
     if (firstRead.positioning) _update(() => firstRead.positioning = false);
+  }
+
+  /// Lands the quiet resume: jumps until the marker (or the read share of a
+  /// long floor) sits under the bar. Returns true once placed. The covered
+  /// list is placed while the route enters; [reveal] lifts the cover after.
+  bool _applyResumeRatio({bool reveal = true}) {
+    final key = _resumeTargetKey;
+    final ratio = _resumeRowRatio;
+    if (key == null || ratio == null || !_entryIndices.containsKey(key)) {
+      return false;
+    }
+    if (!_resumePlaced) {
+      final markerBox =
+          _resumeMarkerKey.currentContext?.findRenderObject() as RenderBox?;
+      if (markerBox == null || !markerBox.attached || !markerBox.hasSize) {
+        return false;
+      }
+      final position = _scroll.position;
+      final top = MediaQuery.paddingOf(context).top + NavOverlay.barHeight;
+      final targetPid = _focusTargetPid;
+      final extent = targetPid == null ? null : _mountedPostExtent(targetPid);
+      final offset = ratio * (extent ?? 0);
+      // Marker flush under the bar; a long floor read past half a screen lands
+      // by its read share instead, leaving the marker above.
+      final alignMarker = offset <= position.viewportDimension / 2;
+      final desired = alignMarker ? top : top - markerBox.size.height - offset;
+      final markerTop = markerBox.localToGlobal(Offset.zero).dy;
+      final target = (_scroll.offset + markerTop - desired).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if ((target - _scroll.offset).abs() > .5) {
+        position.jumpTo(target);
+        return false;
+      }
+      // Settled (or clamped at an end of the list).
+      _resumePlaced = true;
+    }
+    if (!reveal) return true;
+    // Finish the quiet landing. The landing is the focus: no later reveal
+    // animation, no highlight.
+    _resumePlaced = false;
+    _focusDone = true;
+    _highlightPid = null;
+    _resumeTargetKey = null;
+    _resumeRowRatio = null;
+    _quietLayingOut = false;
+    _initialViewport.value = (
+      rowCount: _entries.length + 2,
+      cacheExtent: _visibleRows,
+    );
+    // Progress, title and chrome follow the corrected offset on the next frame.
+    _scheduleReadingGeometry();
+    return true;
+  }
+
+  double? _mountedPostExtent(int pid) {
+    final rowsByPid = <int, ({double top, double bottom})>{};
+    for (final row in _mountedReadingRows()) {
+      final index = _entryIndices[row.key];
+      if (index == null) continue;
+      final entry = _entries[index - 1];
+      if (entry.post.pid != pid) continue;
+      final previous = rowsByPid[pid];
+      rowsByPid[pid] = (
+        top: previous == null ? row.y : math.min(previous.top, row.y),
+        bottom: math.max(
+          previous?.bottom ?? row.y + row.height,
+          row.y + row.height,
+        ),
+      );
+    }
+    final extent = rowsByPid[pid];
+    return extent == null ? null : extent.bottom - extent.top;
   }
 
   void _firstContentLaidOut() {
@@ -2251,6 +3077,10 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       if (!active()) return;
       _showReadingBar.value = true;
     }
+    if (limit == null && _resumeTargetKey != null) {
+      await _layOutResumeLanding(active, generation);
+      if (!active()) return;
+    }
     final ready = _entryGate.wait;
     if (ready != null && (!await ready || !active())) return;
     await _afterReadingFrame();
@@ -2271,10 +3101,17 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       budget.reset();
     }
     if (limit == null) {
-      _update(() {
-        _rebuildProgressIndex();
-        _clearFirstRead();
-      });
+      if (_resumeTargetKey == null) {
+        _update(() {
+          _rebuildProgressIndex();
+          _clearFirstRead();
+        });
+      } else {
+        _update(_rebuildProgressIndex);
+        await _settleResumeProjection(active);
+        if (!active()) return;
+        _update(_clearFirstRead);
+      }
     } else {
       // Mount nearby offscreen rows in two steps after visible content settles.
       _initialViewport.value = (
@@ -2286,10 +3123,101 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       await _afterReadingFrame();
       if (!active()) return;
       _rebuildProgressIndex();
+      // Only a quiet resume waits for its anchor; a normal open finishes
+      // the first read without another rebuild of the rows on screen.
+      if (_resumeTargetKey != null) {
+        await _settleResumeProjection(active);
+        if (!active()) return;
+      }
       _clearFirstRead();
       _finishInitialViewport();
     }
     await _afterInitialRead(firstRead.detail, firstRead.coverage);
+  }
+
+  bool get _resumeMarkerMounted {
+    final box = _resumeMarkerKey.currentContext?.findRenderObject();
+    return box is RenderBox && box.attached && box.hasSize;
+  }
+
+  /// Lays out the covered resume prefix from the top of the list down to the
+  /// anchor, a slice per frame. While the route is entering, the slices ride
+  /// along with the transition frames; laying out the whole prefix at once had
+  /// delayed the route's first frame by tens of milliseconds.
+  Future<void> _layOutResumeLanding(
+    bool Function() active,
+    int generation,
+  ) async {
+    var extent = 0.0;
+    // One more slice once the marker mounts, so the anchor floor's own rows
+    // below it are measured before the jump.
+    var extra = 1;
+    while (active() && _resumeTargetKey != null) {
+      if (_resumeMarkerMounted && extra-- <= 0) break;
+      final viewport = _scroll.hasClients
+          ? _scroll.position.viewportDimension
+          : 800.0;
+      extent += viewport * (_entryGate.wait == null ? 3 : 1.5);
+      _initialViewport.value = (
+        rowCount: _entries.length + 2,
+        cacheExtent: ScrollCacheExtent.pixels(extent),
+      );
+      await _afterReadingFrame();
+      if (_navigationBusy) await _waitForNavigationIdle(generation);
+      if (_scroll.hasClients &&
+          extent > _scroll.position.maxScrollExtent + viewport * 3) {
+        break;
+      }
+    }
+    // Place the covered (unpainted) list, then let go of the rows off screen
+    // so the reveal's rebuild touches only the rows the reader sees. The rows
+    // above keep their measured offsets; a full-height cache at the landing
+    // would build every floor after the anchor in the jump's frame.
+    if (!active() || _resumeTargetKey == null) return;
+    _initialViewport.value = (
+      rowCount: _entries.length + 2,
+      cacheExtent: ScrollCacheExtent.pixels(
+        _scroll.hasClients ? _scroll.position.viewportDimension : 800,
+      ),
+    );
+    for (var attempt = 0; attempt < 30; attempt++) {
+      if (!active() || _resumeTargetKey == null) return;
+      if (_applyResumeRatio(reveal: false)) break;
+      if (!_resumeMarkerMounted) return;
+      await _afterReadingFrame();
+    }
+    if (!active() || !_resumePlaced) return;
+    _initialViewport.value = (
+      rowCount: _entries.length + 2,
+      cacheExtent: _visibleRows,
+    );
+    await _afterReadingFrame();
+  }
+
+  Future<void> _settleResumeProjection(bool Function() active) async {
+    for (var attempt = 0; attempt < 30; attempt++) {
+      if (!active() || _resumeTargetKey == null) return;
+      if (!_resumeMarkerMounted) {
+        _update(() {
+          _initialViewport.value = (
+            rowCount: _entries.length + 2,
+            cacheExtent: const ScrollCacheExtent.pixels(100000),
+          );
+        });
+        await _afterReadingFrame();
+        if (!mounted || !active()) return;
+      }
+      _applyResumeRatio();
+      _update(() {});
+      if (!active() || _resumeTargetKey == null) return;
+      await _afterReadingFrame();
+    }
+    if (active()) {
+      _update(() {
+        _quietLayingOut = false;
+        _focusDone = true;
+      });
+    }
   }
 
   void _clearFirstRead() {
@@ -2322,6 +3250,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   Future<void> _afterReadingFrame() {
     // Resume at a new frame boundary, outside the sliver's build and layout.
     final frame = Completer<void>();
+    SchedulerBinding.instance.scheduleFrame();
     SchedulerBinding.instance.scheduleFrameCallback((_) => frame.complete());
     return frame.future;
   }
@@ -2451,14 +3380,13 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     final lastShown = _lastPage;
     final dragRevision = _dragRevision;
     final initialAnchor =
-        tailAnchor ??
-        (fromTail && _scroll.hasClients ? _readingAnchor() : null);
+        tailAnchor ?? (_scroll.hasClients ? _readingAnchor() : null);
     _update(() {
       _updateCheck = check;
       _failedUpdatePage = null;
       _tailError = null;
       _sourceMayHaveChanged = true;
-      _rebuildReadIndex();
+      _keepingReadingAnchor(initialAnchor, _rebuildReadIndex);
     });
     try {
       var page = start;
@@ -2536,9 +3464,12 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       }
       await _waitForNavigationIdle(generation);
       if (!active()) return;
-      final anchor = !fromTail || !_scroll.hasClients
+      // A pull at the end keeps the row it started from; a background check
+      // keeps whatever the reader sees now. Either way rows the refresh adds
+      // above (a floor's new reply group, say) must not push the page down.
+      final anchor = !_scroll.hasClients
           ? null
-          : dragRevision == _dragRevision
+          : fromTail && dragRevision == _dragRevision
           ? initialAnchor
           : _readingAnchor();
       final anchorIndex = anchor == null ? null : _entryIndices[anchor.key];
@@ -2567,7 +3498,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         } else {
           // Reuse cached prefix pages in order before inserting this page.
           _verifyReplyCount();
-          _rebuildReadIndex();
+          _keepingReadingAnchor(anchor, _rebuildReadIndex);
         }
       });
     } on ThreadReadCancelled {
@@ -2684,9 +3615,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       final advanced =
           detail.page.current == target &&
           detail.posts.any((p) => !_index.postsByPid.containsKey(p.pid));
+      // A later page can bring replies to a floor above the one being read.
+      final anchor = _scroll.hasClients ? _readingAnchor() : null;
       _update(() {
         // 越界静默回第一页时不重复追加，也不进入无限请求循环。
-        if (advanced) _remember(detail);
+        if (advanced) _keepingReadingAnchor(anchor, () => _remember(detail));
         _hasNext = advanced && detail.page.hasNext;
         if (!background) {
           _pauseHiddenAppend =
@@ -2950,7 +3883,15 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       final context =
           (_focusOnFeedback ? _feedbackKey : _focusKey).currentContext;
       if (context != null && context.mounted) {
-        await AppMotion.revealInScroll(context, alignment: .14);
+        // Land the post's top just under the floating bar: an alignment
+        // fraction put tall posts' headers (and author hits) under it.
+        await AppMotion.revealInScroll(
+          context,
+          inset:
+              MediaQuery.paddingOf(this.context).top +
+              NavOverlay.barHeight +
+              12,
+        );
         if (!mounted ||
             generation != _generation ||
             targetPid != _focusTargetPid) {
@@ -3103,6 +4044,36 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       ? '展开 $remaining 条回复'
       : '继续加载回复';
 
+  bool _expansionShowsCount(Post post, int remaining) =>
+      _expandingRoot != post.pid && _tailError == null && remaining > 0;
+
+  /// 新回复数写进按钮那句话：「展开 5 条回复 · 2 条新」，全是新回复时
+  /// 「展开 2 条新回复」。新的部分用墨色加粗，不另挂主题色数字。
+  TextSpan _expansionLabelSpan(
+    Post post,
+    int remaining,
+    String label,
+    int newCount,
+    AppTokens t,
+  ) {
+    if (newCount <= 0) return TextSpan(text: label);
+    final emphasis = TextStyle(color: t.text, fontWeight: FontWeight.w600);
+    if (newCount >= remaining) {
+      return TextSpan(
+        children: [
+          const TextSpan(text: '展开 '),
+          TextSpan(text: '$remaining 条新回复', style: emphasis),
+        ],
+      );
+    }
+    return TextSpan(
+      children: [
+        TextSpan(text: '$label · '),
+        TextSpan(text: '$newCount 条新', style: emphasis),
+      ],
+    );
+  }
+
   Widget _replyExpansion(
     BuildContext context,
     Post post, {
@@ -3113,6 +4084,9 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     final remaining = _remainingReplies(post);
     final finished = !_hasReplyExpansion(remaining);
     final label = _replyExpansionLabel(post, remaining);
+    final newCount = _expansionShowsCount(post, remaining)
+        ? _hiddenNewReplies(post)
+        : 0;
     final bottomPadding = last && !finished
         ? metrics.postVPad.clamp(
             0.0,
@@ -3134,7 +4108,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
               alignment: Alignment.centerLeft,
               child: PressScale(
                 key: ValueKey('thread-expand-replies-${post.pid}'),
-                semanticLabel: label,
+                semanticLabel: newCount <= 0
+                    ? label
+                    : newCount >= remaining
+                    ? '展开 $remaining 条新回复'
+                    : '$label，其中 $newCount 条新回复',
                 onTap:
                     _loading ||
                         _expandingRoot != null ||
@@ -3155,8 +4133,14 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                       ),
                       const SizedBox(width: 8),
                       Flexible(
-                        child: Text(
-                          label,
+                        child: Text.rich(
+                          _expansionLabelSpan(
+                            post,
+                            remaining,
+                            label,
+                            newCount,
+                            t,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: ThreadPageTokens.expansionLabel.copyWith(
@@ -3236,6 +4220,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
 
   Future<void> _openComposer(Post? quoted) async {
     if (_composerOpen) return;
+    if (_searchOpen) _setSearchHeight(_searchSelected >= 0 ? .mini : .half);
     final fid = widget.fid ?? _loadedDetail?.fid;
     if (fid == null) {
       AppToast.show(context, '暂时无法读取版块信息，请刷新后重试');
@@ -3320,6 +4305,10 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
 
   @override
   void dispose() {
+    if (_pages.isNotEmpty) {
+      _rememberReadingPosition();
+      threadReadIndex.flush();
+    }
     _entryGate.dispose();
     _clearFirstRead();
     _initialViewport.dispose();
@@ -3349,6 +4338,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     _commentsFade.dispose();
     _replyRevealCurve.dispose();
     _replyReveal.dispose();
+    _searchHighlightFade.dispose();
     _focusHighlight.dispose();
     super.dispose();
   }
@@ -3361,16 +4351,19 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         final media = MediaQuery.of(context);
         // The reply editor is a separate route and owns the keyboard insets.
         // Keep the reader and its list anchored while the IME opens or closes.
-        return MediaQuery(
-          data: media.viewInsets.bottom == 0
-              ? media
-              : media.copyWith(
-                  viewInsets: media.viewInsets.copyWith(bottom: 0),
-                  padding: media.padding.copyWith(
-                    bottom: media.viewPadding.bottom,
+        return SearchKeyboardInset(
+          bottom: media.viewInsets.bottom,
+          child: MediaQuery(
+            data: media.viewInsets.bottom == 0
+                ? media
+                : media.copyWith(
+                    viewInsets: media.viewInsets.copyWith(bottom: 0),
+                    padding: media.padding.copyWith(
+                      bottom: media.viewPadding.bottom,
+                    ),
                   ),
-                ),
-          child: reader,
+            child: reader,
+          ),
         );
       },
     );
@@ -3405,579 +4398,753 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       if (_scroll.hasClients) _handleScroll();
     });
     if (_openingIsBlocked) return _blockedOpening(t);
-    final staging = _firstRead?.initialRowLimit != null;
+    final staging = _quietLayingOut || _firstRead?.initialRowLimit != null;
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final page = Scaffold(
-      extendBody: true,
-      backgroundColor: _portalLanding ? Colors.transparent : t.bg,
-      body: Builder(
-        builder: (bodyContext) {
-          // Capture the actual bar height for the tail and image viewport sizing.
-          final readerInsets = MediaQuery.paddingOf(bodyContext);
-          return Stack(
-            children: [
-              _initialArrival(
-                _pages.isEmpty || _firstRead?.positioning == true
-                    ? ((_loading || _firstRead?.positioning == true) &&
-                              !_portalLanding
-                          ? null
-                          : _initialState())
-                    : ChhersRefreshIndicator(
-                        edgeOffset: top + NavOverlay.barHeight,
-                        endEdgeOffset: readerInsets.bottom,
-                        onRefresh: _refreshEntireThread,
-                        onRefreshAtEnd:
-                            !_loading &&
-                                _updateCheck == null &&
-                                (!_hasNext || _failedUpdatePage != null)
-                            ? _refreshVisibleEnd
-                            : null,
-                        child: NotificationListener<ScrollNotification>(
-                          onNotification: (notification) {
-                            if (notification.depth == 0 &&
-                                notification.metrics.axis == Axis.vertical) {
-                              _trackReadingBar(notification);
-                            }
-                            if (notification.depth == 0 &&
-                                notification is ScrollStartNotification &&
-                                notification.dragDetails != null) {
-                              _stopSpring();
-                              _dragRevision++;
-                              _endPullAnchor =
-                                  notification.metrics.extentAfter <= 1
-                                  ? _readingAnchor()
-                                  : null;
-                            }
-                            if (notification.depth == 0 &&
-                                notification is ScrollStartNotification &&
-                                notification.dragDetails != null &&
-                                _pauseHiddenAppend) {
-                              _pauseHiddenAppend = false;
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                if (mounted) _considerAppend();
-                              });
-                            }
-                            return false;
-                          },
-                          child: MediaQuery(
-                            data: MediaQuery.of(context).copyWith(
-                              textScaler: metrics.textScaler(
-                                MediaQuery.textScalerOf(context),
+    final page = PopScope(
+      canPop: !_searchOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _searchOpen) _closeThreadSearch();
+      },
+      child: Scaffold(
+        extendBody: true,
+        backgroundColor: _portalLanding ? Colors.transparent : t.bg,
+        body: Builder(
+          builder: (bodyContext) {
+            // Capture the actual bar height for the tail and image viewport sizing.
+            final readerInsets = MediaQuery.paddingOf(bodyContext);
+            return Stack(
+              children: [
+                _initialArrival(
+                  _pages.isEmpty || _firstRead?.positioning == true
+                      ? ((_loading || _firstRead?.positioning == true) &&
+                                !_portalLanding
+                            ? null
+                            : _initialState())
+                      : ChhersRefreshIndicator(
+                          edgeOffset: top + NavOverlay.barHeight,
+                          endEdgeOffset: readerInsets.bottom,
+                          onRefresh: _refreshEntireThread,
+                          onRefreshAtEnd:
+                              !_loading &&
+                                  _updateCheck == null &&
+                                  (!_hasNext || _failedUpdatePage != null)
+                              ? _refreshVisibleEnd
+                              : null,
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: (notification) {
+                              if (notification.depth == 0 &&
+                                  notification.metrics.axis == Axis.vertical) {
+                                _trackReadingBar(notification);
+                              }
+                              if (notification.depth == 0 &&
+                                  notification is ScrollStartNotification &&
+                                  notification.dragDetails != null) {
+                                _stopSpring();
+                                _dragRevision++;
+                                _endPullAnchor =
+                                    notification.metrics.extentAfter <= 1
+                                    ? _readingAnchor()
+                                    : null;
+                              }
+                              if (notification.depth == 0 &&
+                                  notification is ScrollStartNotification &&
+                                  notification.dragDetails != null &&
+                                  _pauseHiddenAppend) {
+                                _pauseHiddenAppend = false;
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
+                                  if (mounted) _considerAppend();
+                                });
+                              }
+                              return false;
+                            },
+                            child: MediaQuery(
+                              data: MediaQuery.of(context).copyWith(
+                                textScaler: metrics.textScaler(
+                                  MediaQuery.textScalerOf(context),
+                                ),
                               ),
-                            ),
-                            child: AnchoredReadingList(
-                              key: _readListKey,
-                              controller: _scroll,
-                              centerIndex: _entryIndices[_centerEntryKey] ?? 0,
-                              scrollCacheExtent:
-                                  _firstRead != null || _landingPaintPending
-                                  ? const ScrollCacheExtent.pixels(0)
-                                  : null,
-                              itemCount: _entries.length + 2,
-                              unknownItemCount: _firstViewport != null,
-                              initialLayout: staging ? _initialViewport : null,
-                              findChildIndexCallback: (key) {
-                                if (key == _focusKey) {
-                                  final index = _entries.indexWhere(
-                                    _isFocusEntry,
-                                  );
-                                  return index < 0 ? null : index + 1;
-                                }
-                                return key is ValueKey<String>
-                                    ? _entryIndices[key.value]
-                                    : null;
-                              },
-                              itemBuilder: (context, index) {
-                                if (index == 0) {
-                                  return Padding(
-                                    padding: EdgeInsets.only(
-                                      top: top + NavOverlay.barHeight,
-                                    ),
-                                    child: _heading(t),
-                                  );
-                                }
-                                final entry = _entryAt(index);
-                                if (entry == null) {
-                                  if (index != _entries.length + 1) return null;
-                                  return _landingFade(
-                                    t,
-                                    ContentFade(
-                                      background: t.bg,
-                                      opacity: _commentsOpacity,
-                                      child: _tail(
-                                        context,
+                              // A covered quiet resume lays out and places
+                              // its rows without painting them.
+                              child: Opacity(
+                                opacity: _quietLayingOut ? 0 : 1,
+                                child: AnchoredReadingList(
+                                  key: _readListKey,
+                                  controller: _scroll,
+                                  centerIndex:
+                                      _entryIndices[_centerEntryKey] ?? 0,
+                                  scrollCacheExtent:
+                                      _firstRead != null || _landingPaintPending
+                                      ? const ScrollCacheExtent.pixels(0)
+                                      : null,
+                                  itemCount: _entries.length + 2,
+                                  unknownItemCount: _firstViewport != null,
+                                  initialLayout: staging
+                                      ? _initialViewport
+                                      : null,
+                                  findChildIndexCallback: (key) {
+                                    if (key == _focusKey) {
+                                      final index = _entries.indexWhere(
+                                        _isFocusEntry,
+                                      );
+                                      return index < 0 ? null : index + 1;
+                                    }
+                                    return key is ValueKey<String>
+                                        ? _entryIndices[key.value]
+                                        : null;
+                                  },
+                                  itemBuilder: (context, index) {
+                                    if (index == 0) {
+                                      return Padding(
+                                        padding: EdgeInsets.only(
+                                          top: top + NavOverlay.barHeight,
+                                        ),
+                                        child: _heading(t),
+                                      );
+                                    }
+                                    final entry = _entryAt(index);
+                                    if (entry == null) {
+                                      if (index != _entries.length + 1) {
+                                        return null;
+                                      }
+                                      return _landingFade(
                                         t,
-                                        readerInsets.bottom,
-                                      ),
-                                    ),
-                                  );
-                                }
-                                // 标题之后的内容随查看方式切换淡化/淡入
-                                final heading =
-                                    _entryIndices[_ThreadReadEntry
-                                        .headingKey] ??
-                                    _entries.length + 1;
-                                // A visible terminal row needs its final
-                                // padding even during lazy preparation.
-                                final last =
-                                    index > heading &&
-                                    _entryAt(index + 1) == null;
-                                final originalPost = entry.post;
-                                final post = originalPost;
-                                final focused =
-                                    post.pid == _highlightPid &&
-                                    entry.kind !=
-                                        _ThreadEntryKind.commentsHeading &&
-                                    entry.kind != _ThreadEntryKind.replies &&
-                                    (!_focusOnFeedback || _isFocusEntry(entry));
-                                final author =
-                                    post.authorUid != null &&
-                                    post.authorUid == _openingAuthor;
-                                void onReply() {
-                                  _openComposer(post);
-                                }
-
-                                final previousPost = index > 1
-                                    ? _entries[index - 2].post
-                                    : null;
-                                final followsOpening =
-                                    previousPost != null &&
-                                    postIsOpening(previousPost);
-                                final openingHasFeedback =
-                                    followsOpening &&
-                                    (previousPost.rating?.isEmpty == false ||
-                                        previousPost.comments.isNotEmpty);
-                                final card = switch (entry.kind) {
-                                  _ThreadEntryKind.blocked => Padding(
-                                    padding: EdgeInsets.fromLTRB(
-                                      entry.nested ? 0 : metrics.gutter,
-                                      12,
-                                      entry.nested ? 0 : metrics.gutter,
-                                      _isSourcePost(post)
-                                          ? 12
-                                          : ThreadPageTokens.cardInset,
-                                    ),
-                                    child: _isSourcePost(post)
-                                        ? _blockedSourceRow(t, metrics, post)
-                                        : Text(
-                                            '已屏蔽用户的发言',
-                                            style: AppType.footnote.copyWith(
-                                              color: t.text2,
-                                            ),
+                                        ContentFade(
+                                          background: t.bg,
+                                          opacity: _commentsOpacity,
+                                          child: _tail(
+                                            context,
+                                            t,
+                                            readerInsets.bottom,
                                           ),
-                                  ),
-                                  _ThreadEntryKind.whole => PostCard(
-                                    pollCard: _pollFor(post),
-                                    post: post,
-                                    isOpening: postIsOpening(post),
-                                    commentStyle:
-                                        _grouped && !postIsOpening(post),
-                                    hideQuotes: _shouldHideQuotes(post),
-                                    preserveQuotes: _preserveQuotes(post),
-                                    nested: entry.nested,
-                                    replyToAuthor: _replyToAuthor(post),
-                                    isAuthor: author,
-                                    onReply: onReply,
-                                    canCommentReply: _canCommentReply(post),
-                                    onCommentReply: (comment) =>
-                                        _openCommentReply(post, comment),
-                                    highlightedCommentId: _commentHighlight(
-                                      post,
-                                    ),
-                                    onMore: () =>
-                                        _openPostActions(originalPost),
-                                    onOpenProfile: () =>
-                                        _openPostProfile(originalPost),
-                                    onUnlock: () => _unlockPost(post),
-                                    replyContext: _referenceContext(post),
-                                    onOpenReference: _openReference,
-                                  ),
-                                  _ThreadEntryKind.header => PostCard.header(
-                                    post: post,
-                                    isOpening: postIsOpening(post),
-                                    commentStyle:
-                                        _grouped && !postIsOpening(post),
-                                    hideQuotes: _shouldHideQuotes(post),
-                                    preserveQuotes: _preserveQuotes(post),
-                                    nested: entry.nested,
-                                    isAuthor: author,
-                                    onReply: onReply,
-                                    canCommentReply: _canCommentReply(post),
-                                    onCommentReply: (comment) =>
-                                        _openCommentReply(post, comment),
-                                    highlightedCommentId: _commentHighlight(
-                                      post,
-                                    ),
-                                    onMore: () =>
-                                        _openPostActions(originalPost),
-                                    onOpenProfile: () =>
-                                        _openPostProfile(originalPost),
-                                    onUnlock: () => _unlockPost(post),
-                                    replyContext: _referenceContext(post),
-                                    onOpenReference: _openReference,
-                                  ),
-                                  _ThreadEntryKind.block ||
-                                  _ThreadEntryKind.imageStack => PostCard.block(
-                                    post: post,
-                                    isOpening: postIsOpening(post),
-                                    commentStyle:
-                                        _grouped && !postIsOpening(post),
-                                    hideQuotes: _shouldHideQuotes(post),
-                                    preserveQuotes: _preserveQuotes(post),
-                                    nested: entry.nested,
-                                    replyToAuthor: entry.firstContent
-                                        ? _replyToAuthor(post)
-                                        : null,
-                                    isAuthor: author,
-                                    contentBlock: entry.block,
-                                    contentIndex: entry.blockIndex,
-                                    imageStack: entry.imageStack,
-                                    siteLinks: entry.siteLinks,
-                                    linksGrouped: entry.linksGrouped,
-                                    linkGroupStart: entry.linkGroupStart,
-                                    linkGroupEnd: entry.linkGroupEnd,
-                                    onOpenReference: _openReference,
-                                    paragraphGapBefore:
-                                        !entry.firstContent &&
-                                        entry.imageStack == null &&
-                                        entry.linkGroupStart,
-                                    gallery: entry.gallery,
-                                    galleryIndex: entry.imageIndex,
-                                  ),
-                                  _ThreadEntryKind.footer => PostCard.footer(
-                                    pollCard: _pollFor(post),
-                                    feedbackKey:
-                                        _isFocusEntry(entry) && _focusOnFeedback
-                                        ? _feedbackKey
-                                        : null,
-                                    post: post,
-                                    isOpening: postIsOpening(post),
-                                    commentStyle:
-                                        _grouped && !postIsOpening(post),
-                                    nested: entry.nested,
-                                    isAuthor: author,
-                                    onReply: onReply,
-                                    canCommentReply: _canCommentReply(post),
-                                    onCommentReply: (comment) =>
-                                        _openCommentReply(post, comment),
-                                    highlightedCommentId: _commentHighlight(
-                                      post,
-                                    ),
-                                    onMore: () =>
-                                        _openPostActions(originalPost),
-                                    onUnlock: () => _unlockPost(post),
-                                  ),
-                                  _ThreadEntryKind.commentsHeading => Padding(
-                                    key: _commentsKey,
-                                    padding: EdgeInsets.fromLTRB(
-                                      metrics.gutter,
-                                      followsOpening
-                                          ? ThreadPageTokens
-                                                    .openingCommentsGap -
-                                                metrics.postVPad -
-                                                (openingHasFeedback
-                                                    ? FeedbackMetrics.bottom
-                                                    : 0)
-                                          : metrics.postVPad +
-                                                ThreadPageTokens
-                                                    .commentHeadingGap,
-                                      metrics.gutter,
-                                      ThreadPageTokens.commentHeadingBottom,
-                                    ),
-                                    child: Column(
+                                        ),
+                                      );
+                                    }
+                                    // 标题之后的内容随查看方式切换淡化/淡入
+                                    final heading =
+                                        _entryIndices[_ThreadReadEntry
+                                            .headingKey] ??
+                                        _entries.length + 1;
+                                    // A visible terminal row needs its final
+                                    // padding even during lazy preparation.
+                                    final last =
+                                        index > heading &&
+                                        _entryAt(index + 1) == null;
+                                    if (entry.kind ==
+                                        _ThreadEntryKind.newReplyDivider) {
+                                      return Padding(
+                                        key: ValueKey(entry.key),
+                                        padding: EdgeInsets.only(
+                                          bottom: ThreadPageTokens.cardInset,
+                                        ),
+                                        child: const ReadingListEnd(
+                                          label: '以下是新回复',
+                                        ),
+                                      );
+                                    }
+                                    final originalPost = entry.post;
+                                    final post = originalPost;
+                                    final focused =
+                                        post.pid == _highlightPid &&
+                                        entry.kind !=
+                                            _ThreadEntryKind.commentsHeading &&
+                                        entry.kind !=
+                                            _ThreadEntryKind.replies &&
+                                        (!_focusOnFeedback ||
+                                            _isFocusEntry(entry));
+                                    final author =
+                                        post.authorUid != null &&
+                                        post.authorUid == _openingAuthor;
+                                    void onReply() {
+                                      _openComposer(post);
+                                    }
+
+                                    final previousPost = index > 1
+                                        ? _entries[index - 2].post
+                                        : null;
+                                    final followsOpening =
+                                        previousPost != null &&
+                                        postIsOpening(previousPost);
+                                    final openingHasFeedback =
+                                        followsOpening &&
+                                        (previousPost.rating?.isEmpty ==
+                                                false ||
+                                            previousPost.comments.isNotEmpty);
+                                    final baseCard = switch (entry.kind) {
+                                      _ThreadEntryKind.blocked => Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          entry.nested ? 0 : metrics.gutter,
+                                          12,
+                                          entry.nested ? 0 : metrics.gutter,
+                                          _isSourcePost(post)
+                                              ? 12
+                                              : ThreadPageTokens.cardInset,
+                                        ),
+                                        child: _isSourcePost(post)
+                                            ? _blockedSourceRow(
+                                                t,
+                                                metrics,
+                                                post,
+                                              )
+                                            : Text(
+                                                '已屏蔽用户的发言',
+                                                style: AppType.footnote
+                                                    .copyWith(color: t.text2),
+                                              ),
+                                      ),
+                                      _ThreadEntryKind.whole => PostCard(
+                                        pollCard: _pollFor(post),
+                                        post: post,
+                                        isOpening: postIsOpening(post),
+                                        commentStyle:
+                                            _grouped && !postIsOpening(post),
+                                        hideQuotes: _shouldHideQuotes(post),
+                                        preserveQuotes: _preserveQuotes(post),
+                                        nested: entry.nested,
+                                        replyToAuthor: _replyToAuthor(post),
+                                        isAuthor: author,
+                                        onReply: onReply,
+                                        canCommentReply: _canCommentReply(post),
+                                        onCommentReply: (comment) =>
+                                            _openCommentReply(post, comment),
+                                        highlightedCommentId: _commentHighlight(
+                                          post,
+                                        ),
+                                        onMore: () =>
+                                            _openPostActions(originalPost),
+                                        onOpenProfile: () =>
+                                            _openPostProfile(originalPost),
+                                        onUnlock: () => _unlockPost(post),
+                                        replyContext: _referenceContext(post),
+                                        onOpenReference: _openReference,
+                                      ),
+                                      _ThreadEntryKind.header =>
+                                        PostCard.header(
+                                          post: post,
+                                          isOpening: postIsOpening(post),
+                                          commentStyle:
+                                              _grouped && !postIsOpening(post),
+                                          hideQuotes: _shouldHideQuotes(post),
+                                          preserveQuotes: _preserveQuotes(post),
+                                          nested: entry.nested,
+                                          isAuthor: author,
+                                          onReply: onReply,
+                                          canCommentReply: _canCommentReply(
+                                            post,
+                                          ),
+                                          onCommentReply: (comment) =>
+                                              _openCommentReply(post, comment),
+                                          highlightedCommentId:
+                                              _commentHighlight(post),
+                                          onMore: () =>
+                                              _openPostActions(originalPost),
+                                          onOpenProfile: () =>
+                                              _openPostProfile(originalPost),
+                                          onUnlock: () => _unlockPost(post),
+                                          replyContext: _referenceContext(post),
+                                          onOpenReference: _openReference,
+                                        ),
+                                      _ThreadEntryKind.block ||
+                                      _ThreadEntryKind.imageStack =>
+                                        PostCard.block(
+                                          post: post,
+                                          isOpening: postIsOpening(post),
+                                          commentStyle:
+                                              _grouped && !postIsOpening(post),
+                                          hideQuotes: _shouldHideQuotes(post),
+                                          preserveQuotes: _preserveQuotes(post),
+                                          nested: entry.nested,
+                                          replyToAuthor: entry.firstContent
+                                              ? _replyToAuthor(post)
+                                              : null,
+                                          isAuthor: author,
+                                          contentBlock: entry.block,
+                                          contentIndex: entry.blockIndex,
+                                          imageStack: entry.imageStack,
+                                          siteLinks: entry.siteLinks,
+                                          linksGrouped: entry.linksGrouped,
+                                          linkGroupStart: entry.linkGroupStart,
+                                          linkGroupEnd: entry.linkGroupEnd,
+                                          onOpenReference: _openReference,
+                                          paragraphGapBefore:
+                                              !entry.firstContent &&
+                                              entry.imageStack == null &&
+                                              entry.linkGroupStart,
+                                          gallery: entry.gallery,
+                                          galleryIndex: entry.imageIndex,
+                                        ),
+                                      _ThreadEntryKind.footer =>
+                                        PostCard.footer(
+                                          pollCard: _pollFor(post),
+                                          feedbackKey:
+                                              _isFocusEntry(entry) &&
+                                                  _focusOnFeedback
+                                              ? _feedbackKey
+                                              : null,
+                                          post: post,
+                                          isOpening: postIsOpening(post),
+                                          commentStyle:
+                                              _grouped && !postIsOpening(post),
+                                          nested: entry.nested,
+                                          isAuthor: author,
+                                          onReply: onReply,
+                                          canCommentReply: _canCommentReply(
+                                            post,
+                                          ),
+                                          onCommentReply: (comment) =>
+                                              _openCommentReply(post, comment),
+                                          highlightedCommentId:
+                                              _commentHighlight(post),
+                                          onMore: () =>
+                                              _openPostActions(originalPost),
+                                          onUnlock: () => _unlockPost(post),
+                                        ),
+                                      _ThreadEntryKind.commentsHeading =>
+                                        Padding(
+                                          key: _commentsKey,
+                                          padding: EdgeInsets.fromLTRB(
+                                            metrics.gutter,
+                                            followsOpening
+                                                ? ThreadPageTokens
+                                                          .openingCommentsGap -
+                                                      metrics.postVPad -
+                                                      (openingHasFeedback
+                                                          ? FeedbackMetrics
+                                                                .bottom
+                                                          : 0)
+                                                : metrics.postVPad +
+                                                      ThreadPageTokens
+                                                          .commentHeadingGap,
+                                            metrics.gutter,
+                                            ThreadPageTokens
+                                                .commentHeadingBottom,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              if (_firstPage > 1)
+                                                Builder(
+                                                  builder: (context) =>
+                                                      _loadBeforeControl(
+                                                        context,
+                                                        t,
+                                                      ),
+                                                ),
+                                              ThreadCommentHeading(
+                                                loadedCount: _shownReplyCount,
+                                                totalCount: _replyCount,
+                                                complete: _completeReplyCount,
+                                                mode: _shownMode,
+                                                // 落在中段时楼主还没读到，点选时再从第 1 页确认
+                                                showAuthor:
+                                                    _openingAuthor != null ||
+                                                    !_pages.containsKey(1),
+                                                busy: _pendingMode != null,
+                                                onModeChanged: _setViewMode,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      _ThreadEntryKind.replies =>
+                                        _replyExpansion(
+                                          context,
+                                          post,
+                                          last: last,
+                                        ),
+                                      _ThreadEntryKind.newReplyDivider =>
+                                        const SizedBox.shrink(),
+                                    };
+                                    final card = _withResumeMarker(
+                                      entry,
+                                      baseCard,
+                                    );
+                                    final wideImageRow =
+                                        entry.imageStack != null;
+                                    final imageCard = wideImageRow
+                                        ? MediaQuery(
+                                            data: MediaQuery.of(
+                                              context,
+                                            ).copyWith(padding: readerInsets),
+                                            child: card,
+                                          )
+                                        : card;
+                                    final cardContent =
+                                        entry.nested && !wideImageRow
+                                        ? Container(
+                                            margin: EdgeInsets.only(
+                                              left:
+                                                  metrics.commentGutter +
+                                                  metrics.avatar,
+                                              right: metrics.commentGutter,
+                                            ),
+                                            // Keep the visible gutter unchanged while
+                                            // letting reply hit slop reach this inset.
+                                            padding: const EdgeInsets.only(
+                                              left: 10,
+                                              right: 8,
+                                            ),
+                                            child: card,
+                                          )
+                                        : imageCard;
+                                    final content = !focused
+                                        ? cardContent
+                                        : AnimatedBuilder(
+                                            animation: _focusHighlight,
+                                            child: cardContent,
+                                            builder: (context, child) {
+                                              final progress =
+                                                  _focusHighlight.value;
+                                              if (_isSourcePost(post) &&
+                                                  entry.kind ==
+                                                      _ThreadEntryKind
+                                                          .blocked) {
+                                                return _sourceHighlight(
+                                                  context,
+                                                  t,
+                                                  post.pid,
+                                                  progress,
+                                                  child!,
+                                                );
+                                              }
+                                              final strength = 1 - progress;
+                                              return PostFeedbackHighlight(
+                                                strength: strength,
+                                                child: ColoredBox(
+                                                  color: _focusOnFeedback
+                                                      ? t.bg
+                                                      : Color.lerp(
+                                                          t.bg,
+                                                          Color.alphaBlend(
+                                                            t.accentFill,
+                                                            t.bg,
+                                                          ),
+                                                          strength,
+                                                        )!,
+                                                  child: child,
+                                                ),
+                                              );
+                                            },
+                                          );
+                                    final reveal =
+                                        _revealingEntries.contains(entry.key)
+                                        ? _replyRevealCurve
+                                        : const AlwaysStoppedAnimation<double>(
+                                            1,
+                                          );
+                                    final row = Column(
+                                      key: _isFocusEntry(entry)
+                                          ? _focusKey
+                                          : ValueKey(entry.key),
+                                      // 默认居中会给子项宽松约束,不足一行的段落随之居中
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
                                       children: [
-                                        if (_firstPage > 1)
-                                          Builder(
-                                            builder: (context) =>
-                                                _loadBeforeControl(context, t),
-                                          ),
-                                        ThreadCommentHeading(
-                                          loadedCount: _shownReplyCount,
-                                          totalCount: _replyCount,
-                                          complete: _completeReplyCount,
-                                          mode: _shownMode,
-                                          showAuthor: _openingAuthor != null,
-                                          busy: _pendingMode != null,
-                                          onModeChanged: _setViewMode,
-                                        ),
+                                        if (entry.nested)
+                                          SizeTransition(
+                                            sizeFactor: reveal,
+                                            alignment: Alignment.topCenter,
+                                            child: ContentFade(
+                                              background: t.bg,
+                                              opacity: reveal,
+                                              child: content,
+                                            ),
+                                          )
+                                        else
+                                          content,
                                       ],
-                                    ),
-                                  ),
-                                  _ThreadEntryKind.replies => _replyExpansion(
-                                    context,
-                                    post,
-                                    last: last,
-                                  ),
-                                };
-                                final wideImageRow = entry.imageStack != null;
-                                final imageCard = wideImageRow
-                                    ? MediaQuery(
-                                        data: MediaQuery.of(
-                                          context,
-                                        ).copyWith(padding: readerInsets),
-                                        child: card,
-                                      )
-                                    : card;
-                                final cardContent =
-                                    entry.nested && !wideImageRow
-                                    ? Container(
-                                        margin: EdgeInsets.only(
-                                          left:
-                                              metrics.commentGutter +
-                                              metrics.avatar,
-                                          right: metrics.commentGutter,
-                                        ),
-                                        // Keep the visible gutter unchanged while
-                                        // letting reply hit slop reach this inset.
-                                        padding: const EdgeInsets.only(
-                                          left: 10,
-                                          right: 8,
-                                        ),
-                                        child: card,
-                                      )
-                                    : imageCard;
-                                final content = !focused
-                                    ? cardContent
-                                    : AnimatedBuilder(
-                                        animation: _focusHighlight,
-                                        child: cardContent,
-                                        builder: (context, child) {
-                                          final progress =
-                                              _focusHighlight.value;
-                                          if (_isSourcePost(post) &&
-                                              entry.kind ==
-                                                  _ThreadEntryKind.blocked) {
-                                            return _sourceHighlight(
-                                              context,
-                                              t,
-                                              post.pid,
-                                              progress,
-                                              child!,
-                                            );
-                                          }
-                                          final strength = 1 - progress;
-                                          return PostFeedbackHighlight(
-                                            strength: strength,
-                                            child: ColoredBox(
-                                              color: _focusOnFeedback
-                                                  ? t.bg
-                                                  : Color.lerp(
-                                                      t.bg,
-                                                      Color.alphaBlend(
-                                                        t.accentFill,
-                                                        t.bg,
-                                                      ),
-                                                      strength,
-                                                    )!,
-                                              child: child,
-                                            ),
-                                          );
-                                        },
+                                    );
+                                    if (index <= heading) {
+                                      return KeyedSubtree(
+                                        key: _ThreadRowKey(entry.key),
+                                        child: _landingFade(t, row),
                                       );
-                                final reveal =
-                                    _revealingEntries.contains(entry.key)
-                                    ? _replyRevealCurve
-                                    : const AlwaysStoppedAnimation<double>(1);
-                                final row = Column(
-                                  key: _isFocusEntry(entry)
-                                      ? _focusKey
-                                      : ValueKey(entry.key),
-                                  // 默认居中会给子项宽松约束,不足一行的段落随之居中
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    if (entry.nested)
-                                      SizeTransition(
-                                        sizeFactor: reveal,
-                                        alignment: Alignment.topCenter,
-                                        child: ContentFade(
-                                          background: t.bg,
-                                          opacity: reveal,
-                                          child: content,
-                                        ),
-                                      )
-                                    else
-                                      content,
-                                  ],
-                                );
-                                if (index <= heading) {
-                                  return KeyedSubtree(
-                                    key: _ThreadRowKey(entry.key),
-                                    child: _landingFade(t, row),
-                                  );
-                                }
-                                final first = index == heading + 1;
-                                return Padding(
-                                  key: _ThreadRowKey(entry.key),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: ThreadPageTokens.cardMargin,
-                                  ),
-                                  child: _landingFade(
-                                    t,
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.vertical(
-                                        top: first
-                                            ? const Radius.circular(
-                                                ThreadPageTokens.cardRadius,
-                                              )
-                                            : Radius.zero,
-                                        bottom: last
-                                            ? const Radius.circular(
-                                                ThreadPageTokens.cardRadius,
-                                              )
-                                            : Radius.zero,
+                                    }
+                                    final first = index == heading + 1;
+                                    return Padding(
+                                      key: _ThreadRowKey(entry.key),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: ThreadPageTokens.cardMargin,
                                       ),
-                                      clipBehavior: Clip.hardEdge,
-                                      child: Padding(
-                                        padding: EdgeInsets.only(
-                                          top: first
-                                              ? ThreadPageTokens.cardInset
-                                              : 0,
-                                          bottom: last
-                                              ? ThreadPageTokens.cardInset
-                                              : 0,
-                                        ),
-                                        child: ContentFade(
-                                          background: t.bg,
-                                          opacity: _commentsOpacity,
-                                          child: CommentRowInteraction(
-                                            highlight: _heldReplies.putIfAbsent(
-                                              post.pid,
-                                              () => ValueNotifier(false),
+                                      child: _landingFade(
+                                        t,
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.vertical(
+                                            top: first
+                                                ? const Radius.circular(
+                                                    ThreadPageTokens.cardRadius,
+                                                  )
+                                                : Radius.zero,
+                                            bottom: last
+                                                ? const Radius.circular(
+                                                    ThreadPageTokens.cardRadius,
+                                                  )
+                                                : Radius.zero,
+                                          ),
+                                          clipBehavior: Clip.hardEdge,
+                                          child: Padding(
+                                            padding: EdgeInsets.only(
+                                              top: first
+                                                  ? ThreadPageTokens.cardInset
+                                                  : 0,
+                                              bottom: last
+                                                  ? ThreadPageTokens.cardInset
+                                                  : 0,
                                             ),
-                                            onLongPress: () =>
-                                                _openPostActions(originalPost),
-                                            child: row,
+                                            child: ContentFade(
+                                              background: t.bg,
+                                              opacity: _commentsOpacity,
+                                              child: CommentRowInteraction(
+                                                highlight: _heldReplies
+                                                    .putIfAbsent(
+                                                      post.pid,
+                                                      () =>
+                                                          ValueNotifier(false),
+                                                    ),
+                                                onLongPress: () =>
+                                                    _openPostActions(
+                                                      originalPost,
+                                                    ),
+                                                child: row,
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                );
-                              },
+                                    );
+                                  },
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-              ),
-              if (_portalLanding &&
-                  _pages.isNotEmpty &&
-                  _landingSkeletonVisible &&
-                  _landingPaintPending)
-                Positioned(
-                  top: top + NavOverlay.barHeight,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: FadeTransition(
-                      opacity: _skeletonOpacity,
-                      child: RepaintBoundary(
-                        child: ThreadLandingSkeleton(
-                          title: widget.landingTitle ?? widget.title,
-                          bars: true,
-                          showTitle: false,
-                        ),
-                      ),
-                    ),
-                  ),
                 ),
-              // 顶栏只有返回圆钮;滚动后居中显示标题,顶部渐隐代替硬切
-              if (!_portalLanding)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: ImageViewerReaderChrome(
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: _collapsedTitle,
-                      builder: (context, collapsed, _) => NavOverlay(
-                        leading: ChromeButton(
-                          icon: AppIcons.back,
-                          tooltip: '返回',
-                          onPressed: () => Navigator.of(context).maybePop(),
-                        ),
-                        // 原页面与阅读设置共用顶栏操作胶囊。
-                        actions: [
-                          ChromeGroup(
-                            key: const ValueKey('thread-reading-settings'),
-                            items: [
-                              ChromeGroupItem(
-                                icon: AppIcons.webPage,
-                                tooltip: '查看原页面',
-                                onPressed: () => showSourcePage(
-                                  context,
-                                  threadSourceUrl(widget.tid, page: _firstPage),
-                                ),
-                              ),
-                              ChromeGroupItem(
-                                icon: CupertinoIcons.textformat_size,
-                                tooltip: '阅读设置',
-                                onPressed: () =>
-                                    showReadingSettingsSheet(context),
-                              ),
-                            ],
+                if (_portalLanding &&
+                    _pages.isNotEmpty &&
+                    _landingSkeletonVisible &&
+                    _landingPaintPending)
+                  Positioned(
+                    top: top + NavOverlay.barHeight,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(
+                      child: FadeTransition(
+                        opacity: _skeletonOpacity,
+                        child: RepaintBoundary(
+                          child: ThreadLandingSkeleton(
+                            title: widget.landingTitle ?? widget.title,
+                            bars: true,
+                            showTitle: false,
                           ),
-                        ],
-                        inlineTitle: _pages.isEmpty
-                            ? ''
-                            : normalizeDisplayText(
-                                _loadedDetail?.title ?? widget.title,
-                              ),
-                        scrollOffset: _navOffset,
-                        collapseAt: _titleAt,
-                        titleVisible: _collapsedTitle,
-                        readingProgress: _readingProgress,
-                        readingProgressVisible: _chrome.progressVisible,
-                        background: t.bg,
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          );
-        },
-      ),
-      bottomNavigationBar: _pages.isEmpty
-          ? null
-          : ValueListenableBuilder<bool>(
-              valueListenable: _showReadingBar,
-              builder: (context, visible, child) => visible
-                  ? child!
-                  : SizedBox(
-                      height: ReadingBar.heightFor(
-                        bottomPadding: bottom,
-                        threadStyle: true,
-                      ),
-                    ),
-              child: ImageViewerReaderChrome(
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _barProgress,
-                  child: _toolbar(),
-                  builder: (context, progress, child) {
-                    final reduced = MediaQuery.disableAnimationsOf(context);
-                    return IgnorePointer(
-                      ignoring: progress >= 1,
-                      child: ExcludeSemantics(
-                        excluding: progress >= 1,
-                        child: FractionalTranslation(
-                          key: const ValueKey('thread-reading-bar-position'),
-                          translation: Offset(0, reduced ? 0 : progress),
-                          child: Opacity(opacity: 1 - progress, child: child),
+                // 顶栏只有返回圆钮;滚动后居中显示标题,顶部渐隐代替硬切
+                if (!_portalLanding)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: ImageViewerReaderChrome(
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _collapsedTitle,
+                        builder: (context, collapsed, _) => NavOverlay(
+                          leading: ChromeButton(
+                            icon: AppIcons.back,
+                            tooltip: '返回',
+                            onPressed: () => Navigator.of(context).maybePop(),
+                          ),
+                          // 原页面与阅读设置共用顶栏操作胶囊。
+                          actions: [
+                            ChromeGroup(
+                              key: const ValueKey('thread-reading-settings'),
+                              items: [
+                                ChromeGroupItem(
+                                  icon: AppIcons.search,
+                                  tooltip: '帖内搜索',
+                                  onPressed: _openThreadSearch,
+                                ),
+                                ChromeGroupItem(
+                                  icon: AppIcons.webPage,
+                                  tooltip: '查看原页面',
+                                  onPressed: () => showSourcePage(
+                                    context,
+                                    threadSourceUrl(
+                                      widget.tid,
+                                      page: _firstPage,
+                                    ),
+                                  ),
+                                ),
+                                ChromeGroupItem(
+                                  icon: CupertinoIcons.textformat_size,
+                                  tooltip: '阅读设置',
+                                  onPressed: () =>
+                                      showReadingSettingsSheet(context),
+                                ),
+                              ],
+                            ),
+                          ],
+                          inlineTitle: _pages.isEmpty
+                              ? ''
+                              : normalizeDisplayText(
+                                  _loadedDetail?.title ?? widget.title,
+                                ),
+                          scrollOffset: _navOffset,
+                          collapseAt: _titleAt,
+                          titleVisible: _collapsedTitle,
+                          readingProgress: _readingProgress,
+                          readingProgressVisible: _chrome.progressVisible,
+                          background: t.bg,
                         ),
                       ),
-                    );
-                  },
+                    ),
+                  ),
+                if (_quietLayingOut)
+                  Positioned.fill(child: ColoredBox(color: t.bg)),
+              ],
+            );
+          },
+        ),
+        bottomNavigationBar: _pages.isEmpty
+            ? null
+            : ValueListenableBuilder<bool>(
+                valueListenable: _showReadingBar,
+                builder: (context, visible, child) => visible
+                    ? child!
+                    : SizedBox(
+                        height: ReadingBar.heightFor(
+                          bottomPadding: bottom,
+                          threadStyle: true,
+                        ),
+                      ),
+                child: ImageViewerReaderChrome(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _barProgress,
+                    child: _toolbar(),
+                    builder: (context, progress, child) {
+                      final reduced = MediaQuery.disableAnimationsOf(context);
+                      return IgnorePointer(
+                        ignoring: progress >= 1,
+                        child: ExcludeSemantics(
+                          excluding: progress >= 1,
+                          child: FractionalTranslation(
+                            key: const ValueKey('thread-reading-bar-position'),
+                            translation: Offset(0, reduced ? 0 : progress),
+                            child: Opacity(opacity: 1 - progress, child: child),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+      ),
+    );
+    final highlightVisible = _searchOpen || _searchHighlightClosing;
+    final opacity = _searchOpen
+        ? 1.0
+        : (1 - _searchHighlightFade.value).clamp(0.0, 1.0);
+    final scopedPage = highlightVisible
+        ? SearchHighlightScope(
+            highlight: SearchHighlight(
+              terms: searchTerms(_searchQuery),
+              currentSource:
+                  _searchSelected >= 0 && _searchSelected < _searchHits.length
+                  ? _searchHits[_searchSelected].source
+                  : null,
+              opacity: opacity,
+            ),
+            child: page,
+          )
+        : page;
+    return Stack(
+      children: [
+        ReadingBarAnchor(
+          hiddenProgress: _barProgress,
+          bottomPadding: bottom,
+          reducedMotion: MediaQuery.disableAnimationsOf(context),
+          child: scopedPage,
+        ),
+        if (_searchOpen || _searchSheetLeaving)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: ThreadSearchSheet(
+              open: _searchOpen,
+              onClosed: () {
+                if (mounted && _searchSheetLeaving) {
+                  _update(() => _searchSheetLeaving = false);
+                }
+              },
+              lastFloor: _searchLastFloor,
+              floorsPerPage: _searchFloorsPerPage,
+              query: _searchQuery,
+              onChanged: (value) {
+                _searchQuery = value;
+                _scheduleThreadSearch();
+              },
+              onSubmit: _scheduleThreadSearch,
+              onDismiss: _closeThreadSearch,
+              progress:
+                  _searchScanner?.progress ?? const ThreadSearchProgress(.idle),
+              hits: _searchHits,
+              selected: _searchSelected,
+              height: _searchHeight,
+              onHeightChanged: _setSearchHeight,
+              positionFloor: _searchPositionFloor,
+              onSelect: (index) {
+                if (index >= 0 && index < _searchHits.length) {
+                  _selectThreadSearchHit(_searchHits[index]);
+                }
+              },
+              onPrevious: () => _moveThreadSearchSelection(-1),
+              onNext: () => _moveThreadSearchSelection(1),
+              onRetry: _retryThreadSearch,
+            ),
+          ),
+        if (_searchReturnVisible && _searchReturn != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 126 + bottom,
+            child: Center(
+              child: PressScale(
+                onTap: _returnToSearchOrigin,
+                pressedColor: t.fill3,
+                pressedRadius: AppRadii.md,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: t.surface,
+                    borderRadius: BorderRadius.circular(AppRadii.md),
+                    boxShadow: t.shadowE1,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(AppIcons.undo, size: 18, color: t.accent),
+                        const SizedBox(width: 7),
+                        Text('回到刚才的位置', style: AppType.body),
+                        const SizedBox(width: 5),
+                        Text(
+                          '#${_searchReturn!.floor}',
+                          style: AppType.body.copyWith(color: t.text3),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-    );
-    return ReadingBarAnchor(
-      hiddenProgress: _barProgress,
-      bottomPadding: bottom,
-      reducedMotion: MediaQuery.disableAnimationsOf(context),
-      child: page,
+          ),
+      ],
     );
   }
 
@@ -4246,6 +5413,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       _ThreadEntryKind.whole || _ThreadEntryKind.footer =>
         metrics.commentVPad + CommentMetaRow.textBottomInsetOf(context),
       _ThreadEntryKind.blocked => ThreadPageTokens.cardInset,
+      _ThreadEntryKind.newReplyDivider => ThreadPageTokens.cardInset,
       _ => 0.0,
     };
     return ListEndTokens.markerPadding(ThreadPageTokens.cardInset + rowPadding);
@@ -4290,6 +5458,25 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
           : ReadingListEnd(loading: _loading, exhausted: !_hasNext),
     ),
   );
+
+  Widget _withResumeMarker(_ThreadReadEntry entry, Widget card) {
+    if (!_quietResume || !entry.isStart || entry.post.pid != _resumeAnchorPid) {
+      return card;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // In the list, so it scrolls away with the content.
+        SizedBox(
+          key: _resumeMarkerKey,
+          height: 58,
+          width: double.infinity,
+          child: const Center(child: ReadingListEnd(label: '上次读到这里')),
+        ),
+        card,
+      ],
+    );
+  }
 
   Future<void> _refreshFavoriteCount() async {
     final generation = _generation;
@@ -4368,6 +5555,7 @@ enum _ThreadEntryKind {
   imageStack,
   footer,
   blocked,
+  newReplyDivider,
   commentsHeading,
   replies,
 }
@@ -4420,6 +5608,19 @@ class _ThreadReadEntry {
     this.nested = false,
     this.firstContent = false,
   });
+  const _ThreadReadEntry.divider(this.post)
+    : kind = _ThreadEntryKind.newReplyDivider,
+      block = null,
+      imageStack = null,
+      siteLinks = null,
+      linksGrouped = false,
+      linkGroupStart = true,
+      linkGroupEnd = true,
+      blockIndex = -1,
+      gallery = const [],
+      imageIndex = 0,
+      nested = false,
+      firstContent = false;
   bool get isStart =>
       kind == _ThreadEntryKind.whole ||
       kind == _ThreadEntryKind.header ||
@@ -4429,6 +5630,7 @@ class _ThreadReadEntry {
   static const headingKey = 'comments-heading';
 
   String get key => switch (kind) {
+    _ThreadEntryKind.newReplyDivider => 'new-reply-divider',
     _ThreadEntryKind.whole => 'post-${post.pid}',
     _ThreadEntryKind.commentsHeading => headingKey,
     _ => 'post-${post.pid}-${kind.name}-$blockIndex',

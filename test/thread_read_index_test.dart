@@ -271,4 +271,209 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 5)),
   );
+
+  test('old format reads replies and has no position', () async {
+    await file.writeAsString(
+      jsonEncode({
+        'version': 1,
+        'threads': {
+          '42': {'r': 7, 'at': 1000},
+        },
+      }),
+    );
+    final index = make(file);
+    await index.load();
+    expect(index.stateOf(42, replies: 7), isA<ThreadReadSeen>());
+    expect(index.positionOf(42), isNull);
+  });
+
+  test(
+    'positions round trip separately and choose the latest stream',
+    () async {
+      final index = make(file)
+        ..markRead(42, 20)
+        ..markPosition(
+          42,
+          ThreadReadPositionStream.thread,
+          pid: 123,
+          floor: 40,
+          page: 5,
+          ratio: .25,
+          at: 100,
+        )
+        ..markPosition(
+          42,
+          ThreadReadPositionStream.author,
+          pid: 126,
+          floor: 41,
+          page: 3,
+          ratio: .5,
+          at: 200,
+        );
+      expect(index.positionOf(42)?.stream, ThreadReadPositionStream.author);
+      final author = index.positionOf(
+        42,
+        stream: ThreadReadPositionStream.author,
+      );
+      expect(author?.pid, 126);
+      expect(author?.floor, 41);
+      expect(author?.page, 3);
+      expect(author?.ratio, .5);
+      await index.flush();
+      final restarted = make(file);
+      await restarted.load();
+      expect(restarted.stateOf(42, replies: 20), isA<ThreadReadSeen>());
+      expect(restarted.positionOf(42)?.pid, 126);
+      expect(
+        restarted.positionOf(42, stream: ThreadReadPositionStream.thread)?.pid,
+        123,
+      );
+    },
+  );
+
+  test(
+    'top position serializes nullable fields and can be read again',
+    () async {
+      final index = make(file)
+        ..markPosition(42, ThreadReadPositionStream.thread);
+      await index.flush();
+      final restarted = make(file);
+      await restarted.load();
+      final position = restarted.positionOf(42);
+      expect(position?.pid, isNull);
+      expect(position?.floor, isNull);
+      expect(position?.page, 1);
+      expect(position?.ratio, 0);
+    },
+  );
+
+  test('corrupt position degrades without losing replies', () async {
+    await file.writeAsString(
+      jsonEncode({
+        'version': 1,
+        'threads': {
+          '42': {
+            'r': 7,
+            'at': 1000,
+            'pos': {
+              'thread': {
+                'pid': 0,
+                'floor': 40,
+                'page': 5,
+                'ratio': .25,
+                'at': 100,
+              },
+              'author': {
+                'pid': 126,
+                'floor': 'bad',
+                'page': 3,
+                'ratio': 1.5,
+                'at': 200,
+              },
+            },
+          },
+        },
+      }),
+    );
+    final index = make(file);
+    await index.load();
+    expect(index.stateOf(42, replies: 7), isA<ThreadReadSeen>());
+    expect(index.positionOf(42), isNull);
+  });
+
+  test(
+    'markRead preserves positions; eviction removes them with the entry',
+    () async {
+      final index = make(file, capacity: 1)
+        ..markRead(1, 1)
+        ..markPosition(
+          1,
+          ThreadReadPositionStream.thread,
+          pid: 11,
+          floor: 2,
+          page: 2,
+          ratio: .2,
+          at: 10,
+        )
+        ..markRead(2, 2);
+      expect(index.positionOf(1), isNull);
+      expect(index.stateOf(1), isA<ThreadReadUnseen>());
+      expect(index.positionOf(2)?.pid, isNull);
+      index.markRead(2, 9);
+      expect(index.positionOf(2)?.pid, isNull);
+    },
+  );
+
+  test('position writes share read debounce', () async {
+    final index = make(file, writeDelay: const Duration(milliseconds: 300));
+    index.markPosition(
+      1,
+      ThreadReadPositionStream.thread,
+      pid: 11,
+      floor: 2,
+      page: 2,
+      ratio: .2,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(file.existsSync(), isFalse);
+    index.markPosition(
+      2,
+      ThreadReadPositionStream.author,
+      pid: 12,
+      floor: 3,
+      page: 3,
+      ratio: .3,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    final stored = jsonDecode(await file.readAsString())['threads'] as Map;
+    expect(stored.length, 2);
+  });
+
+  test(
+    'position-only entry has no reply baseline and round-trips without r',
+    () async {
+      final first = make(file, writeDelay: Duration.zero)
+        ..markPosition(
+          5,
+          ThreadReadPositionStream.thread,
+          pid: 51,
+          floor: 9,
+          page: 1,
+          ratio: .4,
+        );
+      expect(first.stateOf(5, replies: 30), isA<ThreadReadUnseen>());
+      expect(first.repliesOf(5), isNull);
+      await first.flush();
+      final stored =
+          (jsonDecode(await file.readAsString())['threads'] as Map)['5'] as Map;
+      expect(stored.containsKey('r'), isFalse);
+      final second = make(file);
+      await second.load();
+      expect(second.positionOf(5)?.pid, 51);
+      expect(second.stateOf(5, replies: 30), isA<ThreadReadUnseen>());
+      second.markRead(5, 30);
+      expect(second.stateOf(5, replies: 32), isA<ThreadReadNewReplies>());
+      expect(second.positionOf(5)?.pid, 51);
+    },
+  );
+
+  test('entry without r and without positions is dropped', () async {
+    await file.writeAsString(
+      jsonEncode({
+        'version': 1,
+        'threads': {
+          '6': {'at': 1},
+        },
+      }),
+    );
+    final index = make(file);
+    await index.load();
+    expect(index.stateOf(6, replies: 3), isA<ThreadReadUnseen>());
+    expect(index.positionOf(6), isNull);
+  });
+
+  test('persistent only with a file', () {
+    expect(make(null).persistent, isFalse);
+    expect(make(file).persistent, isTrue);
+  });
 }

@@ -589,9 +589,8 @@ void main() {
         },
       ),
     );
-    expect(find.byKey(const ValueKey('comment-mode-2')), findsNothing);
-    // The unknown-author option is hidden; retain the request cancellation
-    // regression for the existing callback path (e.g. restored reading mode).
+    // Page one is not loaded: the owner option is offered and resolves it.
+    expect(find.byKey(const ValueKey('comment-mode-2')), findsOneWidget);
     tester
         .widget<ThreadCommentHeading>(find.byType(ThreadCommentHeading))
         .onModeChanged(ThreadViewMode.author);

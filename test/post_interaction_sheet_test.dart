@@ -12,6 +12,7 @@ import 'package:chh_app/widgets/composer/composer_editor.dart';
 import 'package:chh_app/widgets/composer/composer_tool_strip.dart';
 import 'package:chh_app/widgets/post_interaction_sheet.dart';
 import 'package:chh_app/widgets/chhers_loader.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
@@ -26,6 +27,9 @@ class _Repository extends PostInteractionRepository {
   Future<PostResult> Function()? send;
   Future<void>? load;
   PostInteractionException? loadFailure;
+  RateScoreType? evil;
+  List<String> reasons = const [];
+  final ratings = <(Map<String, int>, String, bool)>[];
 
   Future<void> _waitForForm() async {
     await load;
@@ -93,16 +97,17 @@ class _Repository extends PostInteractionRepository {
       action: Uri.parse('https://www.chiphell.com/forum.php'),
       pageUrl: Uri.parse('https://www.chiphell.com/'),
       formhash: 'fake',
-      scoreTypes: const [
-        RateScoreType(
-          fieldName: 'score1',
-          label: '邪恶指数',
-          min: -3,
-          max: 3,
-          remaining: 2,
-          options: [-2, 1, 2],
-        ),
-        RateScoreType(
+      scoreTypes: [
+        evil ??
+            const RateScoreType(
+              fieldName: 'score1',
+              label: '邪恶指数',
+              min: -3,
+              max: 3,
+              remaining: 2,
+              options: [-2, 1, 2],
+            ),
+        const RateScoreType(
           fieldName: 'score8',
           label: '门户文章',
           min: 0,
@@ -110,7 +115,7 @@ class _Repository extends PostInteractionRepository {
           remaining: 0,
         ),
       ],
-      reasons: const [],
+      reasons: reasons,
     );
   }
 
@@ -134,6 +139,7 @@ class _Repository extends PostInteractionRepository {
     bool notify = false,
   }) {
     sends++;
+    ratings.add((scores, reason, notify));
     return send?.call() ??
         Future.value(const PostResult(PostResultKind.failed, '测试失败'));
   }
@@ -340,7 +346,12 @@ void main() {
         expect(initialTop, closeTo(32, .01));
         _expectVisible(tester, find.text('取消'));
         _expectVisible(tester, find.byKey(const ValueKey('interaction-send')));
-        _expectVisible(tester, find.text('作者 / #2'));
+        _expectVisible(
+          tester,
+          find.text(
+            kind == PostInteractionKind.rating ? '评给 作者 · #2' : '作者 / #2',
+          ),
+        );
         _expectVisible(
           tester,
           find.byWidgetPredicate(
@@ -550,30 +561,35 @@ void main() {
       isNull,
     );
   });
+  Finder cell(int n) => find.byKey(ValueKey('rating-cell-$n'));
+  String points(WidgetTester tester) =>
+      tester.widget<Text>(find.byKey(const ValueKey('rating-points'))).data!;
+  VoidCallback? sendAction(WidgetTester tester) => tester
+      .widget<AppButton>(find.byKey(const ValueKey('interaction-send')))
+      .onPressed;
+
   testWidgets('only evil is shown and remaining quota constrains score', (
     tester,
   ) async {
     await _open(tester, _Repository(), kind: PostInteractionKind.rating);
     expect(find.text('门户文章'), findsNothing);
-    final field = find.byKey(const ValueKey('interaction-score'));
-    expect(tester.widget<TextField>(field).controller!.text, '0');
-    await tester.enterText(field, '3');
+    expect(points(tester), '0');
+    expect(find.text('今日还可评 2 分'), findsOneWidget);
+    expect(find.text('单次 −3~+3 分'), findsOneWidget);
+    for (final n in [-3, -2, -1, 1, 2, 3]) {
+      expect(cell(n), findsOneWidget);
+    }
+    expect(sendAction(tester), isNull);
+    // Today's quota is 2: the outer cells stay on the scale but do nothing.
+    await tester.tap(cell(3));
     await tester.pump();
-    expect(find.text('超过剩余可用额度 2'), findsOneWidget);
-    expect(
-      tester
-          .widget<AppButton>(find.byKey(const ValueKey('interaction-send')))
-          .onPressed,
-      isNull,
-    );
-    await tester.enterText(field, '-2');
+    expect(points(tester), '0');
+    expect(sendAction(tester), isNull);
+    await tester.tap(cell(-2));
     await tester.pump();
-    expect(
-      tester
-          .widget<AppButton>(find.byKey(const ValueKey('interaction-send')))
-          .onPressed,
-      isNotNull,
-    );
+    expect(points(tester), '−2');
+    expect(find.text('今日还可评 2 分，评后剩 0'), findsOneWidget);
+    expect(sendAction(tester), isNotNull);
     expect(
       tester
           .widget<TextField>(find.byKey(const ValueKey('interaction-reason')))
@@ -582,6 +598,152 @@ void main() {
       isEmpty,
     );
   });
+
+  testWidgets('a wide group range uses source steps and drags between them', (
+    tester,
+  ) async {
+    final repo = _Repository()
+      ..evil = const RateScoreType(
+        fieldName: 'score1',
+        label: '邪恶指数',
+        min: 0,
+        max: 30,
+        remaining: 100,
+      );
+    await _open(tester, repo, kind: PostInteractionKind.rating);
+    for (final n in [3, 6, 9, 12, 15, 18, 21, 24, 27, 30]) {
+      expect(cell(n), findsOneWidget);
+    }
+    expect(cell(1), findsNothing);
+    expect(find.text('单次最多 30 分'), findsOneWidget);
+    expect(find.text('拖动可停在任意分值'), findsOneWidget);
+    await tester.tap(cell(12));
+    await tester.pump();
+    expect(points(tester), '+12');
+    await tester.tap(find.byKey(const ValueKey('rating-step-up')));
+    await tester.pump();
+    expect(points(tester), '+13');
+    await tester.tap(find.byKey(const ValueKey('rating-step-down')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('rating-step-down')));
+    await tester.pump();
+    expect(points(tester), '+11');
+    // Two thirds of the way from 12 to 15 stops on 14.
+    final from = tester.getCenter(cell(12));
+    final to = tester.getCenter(cell(15));
+    final gesture = await tester.startGesture(from);
+    await gesture.moveBy(Offset((to.dx - from.dx) / 3, 0));
+    await tester.pump();
+    await gesture.moveTo(Offset(from.dx + (to.dx - from.dx) * 2 / 3, from.dy));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    expect(points(tester), '+14');
+    expect(find.text('今日还可评 100 分，评后剩 86'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cells past today\'s quota are dimmed and drags stop at it', (
+    tester,
+  ) async {
+    final repo = _Repository()
+      ..evil = const RateScoreType(
+        fieldName: 'score1',
+        label: '邪恶指数',
+        min: 0,
+        max: 10,
+        remaining: 6,
+      );
+    await _open(tester, repo, kind: PostInteractionKind.rating);
+    expect(find.text('单次最多 10 分'), findsOneWidget);
+    expect(find.text('点或在刻度上拖动'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rating-step-up')), findsNothing);
+    double opacity(int n) => tester
+        .widget<Opacity>(
+          find.ancestor(of: cell(n), matching: find.byType(Opacity)).first,
+        )
+        .opacity;
+    expect(opacity(6), 1);
+    expect(opacity(7), lessThan(1));
+    await tester.tap(cell(9));
+    await tester.pump();
+    expect(points(tester), '0');
+    await tester.drag(
+      cell(2),
+      Offset(tester.getCenter(cell(10)).dx - tester.getCenter(cell(2)).dx, 0),
+    );
+    await tester.pump();
+    expect(points(tester), '+6');
+    expect(find.text('今日还可评 6 分，评后剩 0'), findsOneWidget);
+  });
+
+  testWidgets('a restored score past the quota explains why send is off', (
+    tester,
+  ) async {
+    final store = PostInteractionDraftStore();
+    await store.put(
+      PostInteractionDraftStore.key('alice', 7, 9, 'rating'),
+      const PostInteractionDraft(scores: {'score1': 3}),
+    );
+    await _open(
+      tester,
+      _Repository(),
+      kind: PostInteractionKind.rating,
+      store: store,
+    );
+    expect(points(tester), '+3');
+    expect(find.text('超过剩余可用额度 2'), findsOneWidget);
+    expect(sendAction(tester), isNull);
+    await tester.tap(cell(1));
+    await tester.pump();
+    expect(find.text('超过剩余可用额度 2'), findsNothing);
+    expect(sendAction(tester), isNotNull);
+  });
+
+  testWidgets('reason chips toggle and the notify row sends with the score', (
+    tester,
+  ) async {
+    final repo = _Repository()..reasons = const ['非常赞同', '666'];
+    await _open(tester, repo, kind: PostInteractionKind.rating);
+    final reason = find.byKey(const ValueKey('interaction-reason'));
+    await tester.tap(find.byKey(const ValueKey('rating-reason-666')));
+    await tester.pump();
+    expect(tester.widget<TextField>(reason).controller!.text, '666');
+    await tester.tap(find.byKey(const ValueKey('rating-reason-666')));
+    await tester.pump();
+    expect(tester.widget<TextField>(reason).controller!.text, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('rating-reason-非常赞同')));
+    await tester.pump();
+    expect(
+      tester
+          .widget<CupertinoSwitch>(
+            find.byKey(const ValueKey('interaction-notify')),
+          )
+          .value,
+      isFalse,
+    );
+    await tester.ensureVisible(find.text('通知对方评分理由'));
+    await tester.tap(find.text('通知对方评分理由'));
+    await tester.pump();
+    expect(
+      tester
+          .widget<CupertinoSwitch>(
+            find.byKey(const ValueKey('interaction-notify')),
+          )
+          .value,
+      isTrue,
+    );
+    await tester.tap(cell(1));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('interaction-send')));
+    await tester.pumpAndSettle();
+    expect(repo.sends, 1);
+    final (scores, sentReason, notify) = repo.ratings.single;
+    expect(scores, {'score1': 1, 'score8': 0});
+    expect(sentReason, '非常赞同');
+    expect(notify, isTrue);
+  });
+
   testWidgets(
     'persisted uncertainty prevents retry until explicit acknowledgement',
     (tester) async {

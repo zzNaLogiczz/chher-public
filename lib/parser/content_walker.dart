@@ -188,7 +188,17 @@ class _BlockWalker {
   var _hasOther = false;
 
   /// 本段结束时追加在段落后面的卡片
-  final _cards = <ContentBlock>[];
+  ///
+  /// inline 的来自正文里的站内链接:这一楼只要还有别的文字，它们就留在文字里
+  /// 可点，不再另出卡片;整楼只有链接时才换成卡片。B 站嵌入播放器始终是卡片。
+  final _cards = <({ContentBlock block, String key, bool inline})>[];
+
+  /// 本楼(引用之外)有没有链接以外的文字
+  var _postHasText = false;
+
+  /// 只有站内链接的段落在 [out] 里的位置，及整楼无文字时换上的卡片
+  final _linkParagraphs =
+      <int, List<({ContentBlock block, String key, bool inline})>>{};
 
   /// 同一楼层同一目标只出一张卡片
   final _seen = <String>{};
@@ -203,6 +213,7 @@ class _BlockWalker {
     }
     _walkChildren(root);
     _flush();
+    _cardsForLinkOnlyPost();
     if (richText) _normalizeFontSizes(out, quoteSource);
     return out;
   }
@@ -244,7 +255,14 @@ class _BlockWalker {
 
   void _flush() {
     _pushText();
-    if (_hasOther) {
+    final inlineCards = [
+      for (final card in _cards)
+        if (card.inline) card,
+    ];
+    // 只有站内链接的段落先留成可点的文字，整楼读完再决定是否换成卡片
+    final linkOnly = !_hasOther && inlineCards.isNotEmpty;
+    var linkParagraph = false;
+    if (_hasOther || linkOnly) {
       final nodes = _hasInline ? _trimInline(_inline) : const <InlineNode>[];
       final text = _normalize(
         (_hasInline ? nodes : _inline)
@@ -273,29 +291,60 @@ class _BlockWalker {
         );
         if (listStart) list.started = true;
         _listMarker = null;
+        if (linkOnly) {
+          _linkParagraphs[out.length - 1] = inlineCards;
+          linkParagraph = true;
+        }
       }
+      if (_hasOther) _postHasText = true;
     }
-    out.addAll(_cards);
+    for (final card in _cards) {
+      if (card.inline && (_hasOther || linkParagraph)) continue;
+      if (_seen.add(card.key)) out.add(card.block);
+    }
     _cards.clear();
     _inline.clear();
     _hasInline = false;
     _hasOther = false;
   }
 
-  /// 帖子、文章、视频变成段落后的卡片;重复目标只保留第一张
-  void _addCard(LinkTarget target, String label) {
-    if (!_seen.add(target.key)) return;
-    _cards.add(switch (target) {
-      BilibiliVideo() => BilibiliBlock(target),
-      _ => SiteLinkBlock(target, label: label),
-    });
+  /// 整楼没有别的文字、只有站内链接时，链接段落换回卡片
+  void _cardsForLinkOnlyPost() {
+    if (_postHasText || _linkParagraphs.isEmpty) return;
+    final rebuilt = <ContentBlock>[];
+    for (var i = 0; i < out.length; i++) {
+      final cards = _linkParagraphs[i];
+      if (cards == null) {
+        rebuilt.add(out[i]);
+        continue;
+      }
+      for (final card in cards) {
+        if (_seen.add(card.key)) rebuilt.add(card.block);
+      }
+    }
+    out
+      ..clear()
+      ..addAll(rebuilt);
   }
 
-  void _addInlineLink(String text, LinkTarget target) {
+  /// 帖子、文章、视频变成段落后的卡片;重复目标只保留第一张
+  void _addCard(LinkTarget target, String label, {bool inline = false}) {
+    _cards.add((
+      block: switch (target) {
+        BilibiliVideo() => BilibiliBlock(target),
+        _ => SiteLinkBlock(target, label: label),
+      },
+      key: target.key,
+      inline: inline,
+    ));
+  }
+
+  /// [other] 为假时链接本身不算段落里的文字,单独成段仍可换成卡片
+  void _addInlineLink(String text, LinkTarget target, {bool other = true}) {
     _pushText();
     _inline.add(InlineLink(text, target, style: _style));
     _hasInline = true;
-    _hasOther = true;
+    if (other) _hasOther = true;
   }
 
   void _walk(dom.Node node) {
@@ -480,17 +529,19 @@ class _BlockWalker {
     final isUrlText = _urlText.hasMatch(text);
     switch (target) {
       case ThreadLink() || ArticleLink() || BilibiliVideo():
-        // 网址文字由卡片代替;标题文字留在句子里,单独成段时整段由卡片替代
-        if (!isUrlText) {
-          if (richText && node.children.isNotEmpty) {
-            _cardLabel = true;
-            _walkChildren(node);
-            _cardLabel = false;
-          } else {
-            _write(text, other: false);
-          }
+        // 和文字同段时是句子里可点的链接;单独成段时整段由卡片替代
+        if (richText && node.children.isNotEmpty && !isUrlText) {
+          _pushText();
+          _anchor = target;
+          _cardLabel = true;
+          _walkChildren(node);
+          _cardLabel = false;
+          _pushText();
+          _anchor = null;
+        } else if (text.isNotEmpty) {
+          _addInlineLink(text, target, other: false);
         }
-        _addCard(target, isUrlText ? '' : text);
+        _addCard(target, isUrlText ? '' : text, inline: true);
       case OtherSiteLink() || ExternalLink():
         if (text.isEmpty) return false;
         if (richText && node.children.isNotEmpty) {
@@ -520,7 +571,8 @@ class _BlockWalker {
       }
       switch (target) {
         case ThreadLink() || ArticleLink() || BilibiliVideo():
-          _addCard(target, '');
+          _addInlineLink(url, target, other: false);
+          _addCard(target, '', inline: true);
         case OtherSiteLink() || ExternalLink():
           _addInlineLink(url, target);
       }

@@ -44,7 +44,9 @@ void main() {
           );
           await tester.pumpAndSettle();
           final pill = find.byType(ImageStackModeToggle);
-          await tester.ensureVisible(pill);
+          // Mid-screen: the top chrome capsule (now three actions) covers
+          // anything scrolled up under the navigation bar.
+          await Scrollable.ensureVisible(tester.element(pill), alignment: .5);
           await tester.pumpAndSettle();
           await tester.tap(pill);
           await tester.pumpAndSettle();

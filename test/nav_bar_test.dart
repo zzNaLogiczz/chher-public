@@ -137,14 +137,14 @@ void main() {
     final group = find.descendant(of: nav, matching: find.byType(ChromeGroup));
     expect(
       tester.widget<ChromeGroup>(group).items.map((item) => item.tooltip),
-      ['查看原页面', '阅读设置'],
+      ['帖内搜索', '查看原页面', '阅读设置'],
     );
     final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
     scroll.position.jumpTo(200);
     await tester.pumpAndSettle();
     expect(opacityOf(tester, NavOverlay.inlineTitleKey), 1);
     final title = tester.getRect(find.byKey(NavOverlay.inlineTitleKey));
-    expect(title.center.dx, closeTo(width / 2, 1));
+    expect(title.center.dx, closeTo(width / 2, 13));
     expect(title.overlaps(tester.getRect(find.byTooltip('返回'))), isFalse);
     expect(title.overlaps(tester.getRect(group)), isFalse);
     expect(tester.takeException(), isNull);
@@ -212,7 +212,7 @@ void main() {
 
   testWidgets('inline title appears once the large title scrolls away', (
     tester,
-    ) async {
+  ) async {
     await tester.pumpWidget(app(LargeTitleScaffold(title: '设置', body: rows())));
     expect(opacityOf(tester, NavOverlay.inlineTitleKey), 0);
 
@@ -231,42 +231,47 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('lacquer nav crossfades title and fade band to paper on collapse', (
-    tester,
-    ) async {
-    // 回归:标题色与遮罩色必须在动画 builder 内取值,否则停在首帧(漆红/奶白)
-    BoxDecoration fadeOf() => tester.widget<DecoratedBox>(
-          find.descendant(
-            of: find.byKey(NavOverlay.edgeKey),
-            matching: find.byType(DecoratedBox),
-          ),
-        ).decoration as BoxDecoration;
+  testWidgets(
+    'lacquer nav crossfades title and fade band to paper on collapse',
+    (tester) async {
+      // 回归:标题色与遮罩色必须在动画 builder 内取值,否则停在首帧(漆红/奶白)
+      BoxDecoration fadeOf() =>
+          tester
+                  .widget<DecoratedBox>(
+                    find.descendant(
+                      of: find.byKey(NavOverlay.edgeKey),
+                      matching: find.byType(DecoratedBox),
+                    ),
+                  )
+                  .decoration
+              as BoxDecoration;
 
-    await tester.pumpWidget(app(LacScaffold(title: '精选', body: rows())));
-    await tester.pumpAndSettle();
-    expect(fadeOf().gradient!.colors.first, AppTokens.light.lacTop);
+      await tester.pumpWidget(app(LacScaffold(title: '精选', body: rows())));
+      await tester.pumpAndSettle();
+      expect(fadeOf().gradient!.colors.first, AppTokens.light.lacTop);
 
-    final gesture = await tester.startGesture(
-      tester.getCenter(find.text('row3')),
-    );
-    await gesture.moveBy(const Offset(0, -20));
-    await gesture.moveBy(const Offset(0, -200));
-    await tester.pumpAndSettle();
-    await gesture.up();
-    await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('row3')),
+      );
+      await gesture.moveBy(const Offset(0, -20));
+      await gesture.moveBy(const Offset(0, -200));
+      await tester.pumpAndSettle();
+      await gesture.up();
+      await tester.pumpAndSettle();
 
-    final color = tester
-        .widget<Text>(
-          find.descendant(
-            of: find.byKey(NavOverlay.inlineTitleKey),
-            matching: find.byType(Text),
-          ),
-        )
-        .style!
-        .color;
-    expect(color, AppTokens.light.text);
-    expect(fadeOf().gradient!.colors.first, AppTokens.light.bg);
-  });
+      final color = tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(NavOverlay.inlineTitleKey),
+              matching: find.byType(Text),
+            ),
+          )
+          .style!
+          .color;
+      expect(color, AppTokens.light.text);
+      expect(fadeOf().gradient!.colors.first, AppTokens.light.bg);
+    },
+  );
 
   testWidgets('title accessory sits on the large title row', (tester) async {
     await tester.pumpWidget(

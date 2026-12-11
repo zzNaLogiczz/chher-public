@@ -18,4 +18,7 @@ abstract final class AppInfo {
   );
 
   static String get label => '$version / $buildStamp';
+
+  /// 测试包（tool/build_preview.py 打的包）的构建时间以 preview- 开头。
+  static bool get isPreview => buildStamp.startsWith('preview-');
 }

@@ -85,6 +85,25 @@ Future<ChhAllBlockedError> _failure(List<ChhResponse> responses) async {
   throw StateError('Expected all channels to fail');
 }
 
+const _maintenancePage =
+    '<html><head><title>Chiphell -- 502错误。。。</title></head>'
+    '<body><div class="dialog"></div></body></html>';
+
+Future<ChhAllBlockedError> _forumFailure(List<ChhResponse> responses) async {
+  final client = ChhClient(
+    fetchers: [
+      for (var i = 0; i < responses.length; i++)
+        _FailureFetcher('channel$i', responses[i]),
+    ],
+  );
+  try {
+    await client.getHtml(Uri.parse('https://www.chiphell.com/forum.php'));
+  } on ChhAllBlockedError catch (error) {
+    return error;
+  }
+  throw StateError('Expected all channels to fail');
+}
+
 void main() {
   for (final method in ['GET', 'POST', 'multipart', 'redirect']) {
     test(
@@ -223,4 +242,87 @@ void main() {
       },
     );
   }
+
+  testWidgets('origin 502 page shows maintenance copy', (tester) async {
+    final error = await _forumFailure([
+      const ChhResponse(502, _maintenancePage),
+      // The hidden WebView renders the same page without its status code.
+      const ChhResponse(200, _maintenancePage),
+    ]);
+    expect(error.isMaintenance, isTrue);
+    expect(error.toString(), startsWith('论坛维护中'));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(body: StateView.error(error)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('论坛维护中，请稍后重试'), findsOneWidget);
+    expect(find.text('无法连接论坛，请稍后重试'), findsNothing);
+  });
+
+  test(
+    'maintenance wins over a WAF block or timeout on another channel',
+    () async {
+      final afterWaf = await _forumFailure([
+        const ChhResponse(567, ''),
+        const ChhResponse(200, _maintenancePage),
+      ]);
+      expect(afterWaf.isMaintenance, isTrue);
+      final afterTimeout = await _forumFailure([
+        const ChhResponse(-1, '', error: '请求超时'),
+        const ChhResponse(504, ''),
+      ]);
+      expect(afterTimeout.isMaintenance, isTrue);
+    },
+  );
+
+  test('maintenance page is never parsed as content on other paths', () async {
+    final client = ChhClient(
+      fetchers: [
+        _FailureFetcher('only', const ChhResponse(502, _maintenancePage)),
+      ],
+    );
+    await expectLater(
+      client.getHtml(Uri.parse('https://www.chiphell.com/misc.php?mod=faq')),
+      throwsA(
+        isA<ChhAllBlockedError>().having(
+          (e) => e.isMaintenance,
+          'maintenance',
+          isTrue,
+        ),
+      ),
+    );
+  });
+
+  test(
+    'rejections, challenges and transport failures are not maintenance',
+    () async {
+      const tainted = ChhResponse(503, '<html><body>含有非法字符</body></html>');
+      expect(tainted.isServerDown, isFalse);
+      expect(const ChhResponse(567, '').isServerDown, isFalse);
+      expect(
+        const ChhResponse(
+          200,
+          '<script>t+="EO_Bot_Ssid=";</script>',
+        ).isServerDown,
+        isFalse,
+      );
+      expect(const ChhResponse(-1, '', error: '请求超时').isServerDown, isFalse);
+      expect(
+        const ChhResponse(
+          200,
+          '<html><title>Chiphell</title></html>',
+        ).isServerDown,
+        isFalse,
+      );
+      final transport = await _forumFailure([
+        const ChhResponse(-1, '', error: 'SocketException'),
+        const ChhResponse(-1, '', error: '页面加载超时'),
+      ]);
+      expect(transport.isMaintenance, isFalse);
+      expect(transport.isConnectionFailure, isTrue);
+    },
+  );
 }

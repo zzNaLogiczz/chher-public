@@ -103,6 +103,10 @@ abstract final class AppMotion {
   /// smooth_sheets requires a positive animateTo duration, including reduced motion.
   static const immediateSheet = Duration(milliseconds: 1);
   static const reducedFade = Duration(milliseconds: 150);
+  static const searchDebounce = Duration(milliseconds: 150);
+  static const searchHighlightFade = Duration(milliseconds: 450);
+  static const searchReturnHold = Duration(milliseconds: 4500);
+  static const pagingReadInterval = Duration(milliseconds: 300);
 
   /// 系统开启「减少动态效果」时,所有弹簧退化为无动效
   static Motion of(BuildContext context, Motion motion) =>
@@ -164,18 +168,23 @@ abstract final class AppMotion {
     );
   }
 
+  /// [inset] keeps the target's leading edge that far below the viewport's
+  /// leading edge, e.g. clear of a floating navigation bar.
   static Future<void> revealInScroll(
     BuildContext context, {
     double alignment = 0,
+    double inset = 0,
   }) {
     final object = context.findRenderObject();
     final scrollable = Scrollable.maybeOf(context);
     if (object == null || scrollable == null) return Future<void>.value();
     final viewport = RenderAbstractViewport.maybeOf(object);
     if (viewport == null) return Future<void>.value();
+    final position = scrollable.position;
+    final target = viewport.getOffsetToReveal(object, alignment).offset - inset;
     return scrollTo(
-      scrollable.position,
-      viewport.getOffsetToReveal(object, alignment).offset,
+      position,
+      target.clamp(position.minScrollExtent, position.maxScrollExtent),
       reduced: MediaQuery.disableAnimationsOf(context),
     );
   }

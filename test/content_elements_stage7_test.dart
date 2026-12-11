@@ -199,7 +199,7 @@ void main() {
       findsNWidgets(2),
       reason: 'Only the reading boundary has dashes.',
     );
-    expect(find.text('已读到这里'), findsOneWidget);
+    expect(find.text('已经到底啦'), findsOneWidget);
     expect(tester.binding.transientCallbackCount, 0);
     await mount(tester, const ReadingListEnd(loading: true));
     expect(find.text('正在加载'), findsNothing);

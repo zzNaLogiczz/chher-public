@@ -100,4 +100,13 @@ void main() {
     );
     expect(find.byType(SelectableText), findsOneWidget);
   });
+
+  testWidgets('站内帖子链接在句子里可点，不画离开 App 的箭头', (tester) async {
+    const url = 'https://www.chiphell.com/thread-100-1-1.html';
+    await tester.pumpWidget(_app(RichContentText(block: _block(url))));
+    final span = _linkSpan(tester, url)!;
+    expect(span.style!.decoration, TextDecoration.underline);
+    expect(span.recognizer, isA<TapGestureRecognizer>());
+    expect(find.byIcon(AppIcons.externalLink), findsNothing);
+  });
 }

@@ -171,11 +171,7 @@ class ChhClient {
 
   bool hasCachedHtml(Uri url) => cachedHtmlSequence(url) != null;
 
-  int? cachedHtmlSequence(
-    Uri url, {
-    String? matchingHtml,
-    bool touch = false,
-  }) {
+  int? cachedHtmlSequence(Uri url, {String? matchingHtml, bool touch = false}) {
     _pruneCache();
     final key = '$url';
     final entry = _cache[key];
@@ -430,6 +426,7 @@ class ChhClient {
         : null;
     final failures = <String>[];
     var wafDetected = false;
+    var serverDown = false;
     for (final f in fallback ? fetchers : fetchers.take(1)) {
       if (!flight.canContinue ||
           !isCurrentThread() ||
@@ -512,6 +509,7 @@ class ChhClient {
         return page;
       }
       wafDetected = wafDetected || inspected.waf;
+      serverDown = serverDown || resp.isServerDown;
       final reason = resp.error == null ? '' : AppLog.failureReason(resp.error);
       failures.add('${f.name} status=${resp.status} error=$reason');
       AppLog.w(
@@ -525,6 +523,7 @@ class ChhClient {
     throw ChhAllBlockedError(
       AppLog.url(url),
       isConnectionFailure: !wafDetected,
+      isMaintenance: serverDown,
     );
   }
 

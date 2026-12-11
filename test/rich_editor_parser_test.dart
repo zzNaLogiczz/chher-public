@@ -215,7 +215,7 @@ void main() {
     expect(excerpt.heading, isNull);
   });
 
-  test('媒体、链接卡和补充说明不影响主字号', () {
+  test('媒体、站内链接和补充说明不影响主字号', () {
     final notes = <PostNote>[];
     final root = html
         .parseFragment('''
@@ -231,9 +231,15 @@ void main() {
         .single;
     final blocks = parseContentBlocks(root, notes: notes);
     expect(notes.single.kind, PostNoteKind.supplement);
-    expect(blocks.whereType<SiteLinkBlock>(), hasLength(1));
+    // 楼层有正文，单独一段的站内链接也留成可点文字
+    expect(blocks.whereType<SiteLinkBlock>(), isEmpty);
     expect(blocks.whereType<ImageBlock>(), hasLength(1));
-    final body = blocks.whereType<TextBlock>().single;
+    final texts = blocks.whereType<TextBlock>().toList();
+    expect(
+      texts.last.nodes.whereType<InlineLink>().single.target.key,
+      'thread:100',
+    );
+    final body = texts.first;
     expect(body.nodes.whereType<InlineSmiley>(), hasLength(1));
     expect(_style(body, '整楼正文').fontScale, 1);
     expect(body.heading, isNull);
@@ -331,7 +337,11 @@ void main() {
     expect(link.text, '网页');
     expect(link.style?.fontWeight, 700);
     expect(link.target, isA<ExternalLink>());
-    expect((blocks[1] as SiteLinkBlock).target.key, 'thread:100');
+    final siteLink = (blocks[1] as TextBlock).nodes
+        .whereType<InlineLink>()
+        .single;
+    expect(siteLink.text, '主题');
+    expect(siteLink.target.key, 'thread:100');
     expect((blocks[2] as ImageBlock).url, 'https://example.invalid/actual.jpg');
     final quote = blocks[3] as QuoteBlock;
     final excerpt = quote.children.single as TextBlock;

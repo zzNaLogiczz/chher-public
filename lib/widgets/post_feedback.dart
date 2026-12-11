@@ -18,6 +18,7 @@ import '../design/tokens.dart';
 import '../design/thread_tokens.dart';
 import '../models/models.dart';
 import '../parser/space_parser.dart' show UserGroupPermissions;
+import '../search/thread_search_highlight.dart';
 import '../ui/press.dart';
 import 'avatar_image.dart';
 import 'chhers_loader.dart';
@@ -1114,6 +1115,12 @@ class _CommentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
+    final highlight = SearchHighlightScope.maybeOf(context);
+    final textStyle = TextStyle(
+      fontSize: FeedbackMetrics.commentSize,
+      height: FeedbackMetrics.lineHeight,
+      color: t.text,
+    );
     final content = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1184,7 +1191,17 @@ class _CommentRow extends StatelessWidget {
                                 ),
                               ),
                             ),
-                    TextSpan(text: comment.text),
+                    highlightedTextSpan(
+                      comment.text,
+                      textStyle,
+                      highlight,
+                      highlightStyle: textStyle.copyWith(
+                        backgroundColor: t.accent.withValues(alpha: .15),
+                      ),
+                      currentStyle: textStyle.copyWith(
+                        backgroundColor: t.accent.withValues(alpha: .30),
+                      ),
+                    ),
                   ],
                 ),
               ),

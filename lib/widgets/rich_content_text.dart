@@ -7,12 +7,14 @@ library;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../core/link_target.dart';
 import '../design/content_element_tokens.dart';
 import '../design/icons.dart';
 import '../design/link_card_tokens.dart';
 import '../design/tokens.dart';
 import '../design/typography.dart';
 import '../models/models.dart';
+import '../search/thread_search_highlight.dart';
 import 'link_opener.dart';
 import 'net_image.dart';
 
@@ -75,24 +77,54 @@ class _RichContentTextState extends State<RichContentText> {
     _releaseRecognizers();
     final t = AppTokens.of(context);
     final base = style ?? DefaultTextStyle.of(context).style;
+    final searchHighlight = SearchHighlightScope.maybeOf(context);
     Widget paragraph;
     if (!block.hasInline && widget.prefix == null) {
-      paragraph = SelectableText(
-        block.text,
-        style: style,
-        textAlign: alignment,
-      );
+      paragraph = searchHighlight == null
+          ? SelectableText(block.text, style: style, textAlign: alignment)
+          : SelectableText.rich(
+              highlightedTextSpan(
+                block.text,
+                base,
+                searchHighlight,
+                highlightStyle: base.copyWith(
+                  backgroundColor: t.accent.withValues(alpha: .15),
+                ),
+                currentStyle: base.copyWith(
+                  backgroundColor: t.accent.withValues(alpha: .30),
+                ),
+              ),
+              style: style,
+              textAlign: alignment,
+            );
     } else {
       final background = t.bg;
       final span = TextSpan(
         children: [
           if (widget.prefix != null)
             TextSpan(text: widget.prefix, style: widget.prefixStyle),
-          if (!block.hasInline) TextSpan(text: block.text),
+          if (!block.hasInline)
+            highlightedTextSpan(
+              block.text,
+              base,
+              searchHighlight,
+              highlightStyle: base.copyWith(
+                backgroundColor: t.accent.withValues(alpha: .15),
+              ),
+              currentStyle: base.copyWith(
+                backgroundColor: t.accent.withValues(alpha: .30),
+              ),
+            ),
           for (var i = 0; i < block.nodes.length; i++)
             ...switch (block.nodes[i]) {
               final InlineText node => [
-                contentTextSpan(node, base, t, background),
+                contentTextSpan(
+                  node,
+                  base,
+                  t,
+                  background,
+                  highlight: searchHighlight,
+                ),
               ],
               InlineSmiley(:final url) => [_smiley(url)],
               final InlineLink link => _link(
@@ -100,9 +132,12 @@ class _RichContentTextState extends State<RichContentText> {
                 t,
                 link,
                 _inlineStyle(link.style, base, t, background),
+                // 站内帖子与文章在 App 里打开,不画离开 App 的小箭头
                 showArrow:
-                    i + 1 >= block.nodes.length ||
-                    !_sameLink(link, block.nodes[i + 1]),
+                    link.target is! ThreadLink &&
+                    link.target is! ArticleLink &&
+                    (i + 1 >= block.nodes.length ||
+                        !_sameLink(link, block.nodes[i + 1])),
               ),
             },
         ],
@@ -216,11 +251,27 @@ TextSpan contentTextSpan(
   InlineText node,
   TextStyle base,
   AppTokens t,
-  Color background,
-) => TextSpan(
-  text: node.text,
-  style: _inlineStyle(node.style, base, t, background),
-);
+  Color background, {
+  SearchHighlight? highlight,
+}) {
+  if (highlight == null) {
+    return TextSpan(
+      text: node.text,
+      style: _inlineStyle(node.style, base, t, background),
+    );
+  }
+  return highlightedTextSpan(
+    node.text,
+    _inlineStyle(node.style, base, t, background) ?? base,
+    highlight,
+    highlightStyle: base.copyWith(
+      backgroundColor: t.accent.withValues(alpha: .15),
+    ),
+    currentStyle: base.copyWith(
+      backgroundColor: t.accent.withValues(alpha: .30),
+    ),
+  );
+}
 
 TextDecoration? _decoration(bool underline, bool strike) =>
     switch ((underline, strike)) {

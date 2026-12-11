@@ -10,11 +10,13 @@ class ReadingListEnd extends StatelessWidget {
   final bool loading;
   final bool exhausted;
   final double topPadding;
+  final String label;
   const ReadingListEnd({
     super.key,
     this.loading = false,
     this.exhausted = true,
     this.topPadding = 0,
+    this.label = '已经到底啦',
   });
 
   @override
@@ -39,7 +41,7 @@ class ReadingListEnd extends StatelessWidget {
                 children: [
                   Text('—', style: style.copyWith(color: t.fill2)),
                   const SizedBox(width: 10),
-                  Flexible(child: Text('已读到这里', style: style)),
+                  Flexible(child: Text(label, style: style)),
                   const SizedBox(width: 10),
                   Text('—', style: style.copyWith(color: t.fill2)),
                 ],

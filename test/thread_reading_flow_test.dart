@@ -169,7 +169,7 @@ void main() {
     await _bottom(tester);
     await _bottom(tester);
     expect(reads, [1, 2]);
-    expect(find.text('已读到这里'), findsOneWidget);
+    expect(find.text('已经到底啦'), findsOneWidget);
   });
 
   testWidgets(
@@ -186,6 +186,9 @@ void main() {
           tid: 123,
           title: '通知进入',
           initialPage: 2,
+          // Floor mode lands on the response page alone; comment-mode
+          // notices read earlier pages first (thread_reading_search tests).
+          initialThreaded: false,
           gotoUrl: targetUrl,
           focusPid: 1011,
           loadGoto: (url) async {
@@ -283,7 +286,9 @@ void main() {
           },
         ),
       );
-      expect(find.byKey(const ValueKey('comment-mode-2')), findsNothing);
+      // Page one is not loaded yet: the owner option stays, and picking it
+      // confirms the owner from page one first.
+      expect(find.byKey(const ValueKey('comment-mode-2')), findsOneWidget);
       tester
           .widget<ThreadCommentHeading>(find.byType(ThreadCommentHeading))
           .onModeChanged(ThreadViewMode.author);

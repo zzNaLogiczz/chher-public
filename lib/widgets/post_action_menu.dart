@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_info.dart';
 import '../data/account_levels.dart';
 import '../data/follow_index.dart';
 import '../data/post_interaction_repository.dart';
@@ -29,6 +30,9 @@ enum PostMenuAction {
   reply,
   comment,
   rating,
+
+  /// 测试包：没有真实评分资格时，用示例数据打开评分页，不会发送。
+  ratingPreview,
   supplement,
   login,
   blockUser,
@@ -51,6 +55,7 @@ Future<PostMenuAction?> showPostActionMenu(
   FollowIndex? follows,
   AccountLevels? levels,
   UserGroupLevels? groups,
+  bool? ratingPreview,
 }) async {
   final index = follows ?? followIndex;
   final epoch = index.epoch;
@@ -86,6 +91,7 @@ Future<PostMenuAction?> showPostActionMenu(
       isSelf: isSelf,
       showComment: permissions?.canComment != false,
       showRating: permissions?.canRate != false,
+      ratingPreview: ratingPreview ?? AppInfo.isPreview,
       checkRating: checkRating,
       sessionChanges: sessionChanges,
       sessionIdentity: sessionIdentity,
@@ -112,6 +118,7 @@ class _PostActionMenu extends StatefulWidget {
   final Post post;
   final bool opening, loggedIn, blocked, isSelf;
   final bool showComment, showRating;
+  final bool ratingPreview;
   final FollowIndex follows;
   final Future<PostRateForm> Function()? checkRating;
   final Listenable? sessionChanges;
@@ -125,6 +132,7 @@ class _PostActionMenu extends StatefulWidget {
     required this.isSelf,
     required this.showComment,
     required this.showRating,
+    required this.ratingPreview,
     required this.follows,
     this.checkRating,
     this.sessionChanges,
@@ -157,7 +165,10 @@ class _PostActionMenuState extends State<_PostActionMenu> {
         : widget.isSelf
         ? _RatingState.self
         : _RatingState.checking;
-    if (widget.showRating && _rating == _RatingState.checking) _checkRating();
+    if ((widget.showRating || widget.ratingPreview) &&
+        _rating == _RatingState.checking) {
+      _checkRating();
+    }
   }
 
   void _sessionChanged() {
@@ -252,6 +263,12 @@ class _PostActionMenuState extends State<_PostActionMenu> {
       _RatingState.exhausted => '暂无可用评分额度',
       _RatingState.failed => '暂未确认评分权限',
     };
+    // 测试包里，没有真实评分资格时也能打开示例评分页看样式。
+    final previewRating =
+        widget.ratingPreview &&
+        _rating != _RatingState.allowed &&
+        _rating != _RatingState.checking &&
+        _rating != _RatingState.login;
     final t = AppTokens.of(context);
     return SheetScaffold(
       title: '更多操作',
@@ -279,14 +296,16 @@ class _PostActionMenuState extends State<_PostActionMenu> {
                     !widget.loggedIn ||
                     post.actions.comment != PostActionPermission.denied,
               ),
-            if (widget.showRating)
+            if (widget.showRating || widget.ratingPreview)
               action(
                 '评分',
                 AppIcons.crownStar,
-                _rating == _RatingState.login
+                previewRating
+                    ? PostMenuAction.ratingPreview
+                    : _rating == _RatingState.login
                     ? PostMenuAction.login
                     : PostMenuAction.rating,
-                subtitle: ratingHint,
+                subtitle: previewRating ? '$ratingHint，测试包可看示例' : ratingHint,
                 trailing: _rating == _RatingState.checking
                     ? ChhersSpinner(size: LoadingTokens.input, color: t.accent)
                     : _rating == _RatingState.login
@@ -305,6 +324,7 @@ class _PostActionMenuState extends State<_PostActionMenu> {
                       )
                     : null,
                 enabled:
+                    previewRating ||
                     _rating == _RatingState.allowed ||
                     _rating == _RatingState.login,
               ),

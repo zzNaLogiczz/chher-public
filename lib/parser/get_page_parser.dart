@@ -70,7 +70,8 @@ InspectedPage inspectGetPage(
     ajax: input.ajax,
     document: document,
   );
-  final blocked = response.isBlocked;
+  // A maintenance page is never content, whatever path or channel read it.
+  final blocked = response.isBlocked || response.isServerDown;
   HeaderObservation? header;
   ParsedForumList? forumList;
   if (!blocked && rejection == null) {

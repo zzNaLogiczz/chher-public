@@ -60,6 +60,9 @@ abstract final class AppIcons {
   static const imageBold = SolarIconsBold.gallery;
   static const info = SolarIconsOutline.infoCircle;
   static const infoBold = SolarIconsBold.infoCircle;
+
+  /// 论坛停机维护
+  static const maintenance = SolarIconsOutline.serverSquareUpdate;
   static const warning = SolarIconsOutline.dangerTriangle;
   static const more = SolarIconsOutline.menuDots;
   static const forbidden = SolarIconsOutline.forbidden;
