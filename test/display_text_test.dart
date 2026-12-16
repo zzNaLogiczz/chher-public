@@ -2,11 +2,20 @@ import 'package:chh_app/design/display_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('D3 converts halfwidth punctuation only between Han characters', () {
-    expect(normalizeDisplayText('甲,乙?丙!丁:戊;己，𠮷,野'), '甲，乙？丙！丁：戊；己，𠮷，野');
-    const mixed = '芯片:CPU, GPU! 甲, 乙; 3.14 青,2026年？真的嗎?';
-    expect(normalizeDisplayText(mixed), mixed);
-  });
+  test(
+    'commas and periods follow Han text, other marks need Han on both sides',
+    () {
+      expect(normalizeDisplayText('甲,乙?丙!丁:戊;己，𠮷,野'), '甲，乙？丙！丁：戊；己，𠮷，野');
+      const mixed = '芯片:CPU, GPU! 甲, 乙; 3.14 青,2026年？真的嗎?';
+      expect(
+        normalizeDisplayText(mixed),
+        '芯片:CPU, GPU! 甲， 乙; 3.14 青，2026年？真的嗎?',
+      );
+      expect(normalizeDisplayText('部分.特别 遍地开花,PC'), '部分。特别 遍地开花，PC');
+      const technical = '5.1 1,000 v1.0 https://example.invalid/中文.文件,PC';
+      expect(normalizeDisplayText(technical), technical);
+    },
+  );
 
   test('D3 repairs only a pair of right quotes with no left quote', () {
     expect(normalizeDisplayText('桌搭”小钢炮”装机赛'), '桌搭“小钢炮”装机赛');

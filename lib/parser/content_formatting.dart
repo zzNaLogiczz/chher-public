@@ -60,6 +60,10 @@ ContentFont? _fontFace(String? face) {
   if (value.contains('楷体') || value.contains('楷體') || value.contains('kaiti')) {
     return ContentFont.kai;
   }
+  // 「仿宋体」也含「宋体」，要先认出仿宋。
+  if (value.contains('仿宋') || value.contains('fangsong')) {
+    return ContentFont.fangsong;
+  }
   for (final name in value.split(',')) {
     final family = name.trim().replaceAll(_faceQuotes, '');
     if (family == 'serif' ||
@@ -306,6 +310,100 @@ void _normalizeFontSizes(List<ContentBlock> blocks, String? quoteSource) {
       listStart: block.listStart,
     );
   }
+}
+
+/// 一楼八成以上的字都包在同一种字体里，是编辑器的习惯而不是排版，
+/// 交给读者选的阅读字体。等宽字体靠对齐表达内容，始终保留。
+void _normalizeFontFaces(List<ContentBlock> blocks, String? quoteSource) {
+  bool styled(InlineNode node) {
+    final font = _inlineStyle(node)?.font;
+    return font != null && font != ContentFont.monospace;
+  }
+
+  if (!blocks.whereType<TextBlock>().any(
+    (block) => block.hasInline && block.nodes.any(styled),
+  )) {
+    return;
+  }
+  final visible = quoteSource == null
+      ? blocks
+      : quoteForDisplay(QuoteBlock(blocks, source: quoteSource)).children;
+  final counts = <ContentFont?, int>{};
+  var total = 0;
+  void count(String text, ContentFont? font) {
+    final length = text.replaceAll(_space, '').runes.length;
+    if (length == 0) return;
+    counts.update(font, (count) => count + length, ifAbsent: () => length);
+    total += length;
+  }
+
+  for (var i = 0; i < visible.length; i++) {
+    final block = visible[i];
+    if (block is! TextBlock || _isImageCaption(visible, i, block)) continue;
+    if (_siteLinksOnly(block)) continue;
+    if (!block.hasInline) {
+      count(block.text, null);
+      continue;
+    }
+    for (final node in block.nodes) {
+      final text = _inlineText(node);
+      if (text != null) count(text, _inlineStyle(node)?.font);
+    }
+  }
+  final habit = counts.entries
+      .where(
+        (entry) =>
+            entry.key != null &&
+            entry.key != ContentFont.monospace &&
+            entry.value * 5 >= total * 4,
+      )
+      .firstOrNull
+      ?.key;
+  if (habit == null) return;
+
+  for (var i = 0; i < blocks.length; i++) {
+    final block = blocks[i];
+    if (block is! TextBlock ||
+        !block.hasInline ||
+        !block.nodes.any((node) => _inlineStyle(node)?.font == habit)) {
+      continue;
+    }
+    blocks[i] = TextBlock(
+      block.text,
+      nodes: [
+        for (final node in block.nodes)
+          _inlineStyle(node)?.font == habit ? _withoutFont(node) : node,
+      ],
+      alignment: block.alignment,
+      heading: block.heading,
+      listMarker: block.listMarker,
+      listDepth: block.listDepth,
+      listStart: block.listStart,
+    );
+  }
+}
+
+InlineNode _withoutFont(InlineNode node) {
+  final style = _inlineStyle(node);
+  if (style == null) return node;
+  final plain = InlineStyle(
+    color: style.color,
+    backgroundColor: style.backgroundColor,
+    fontScale: style.fontScale,
+    fontWeight: style.fontWeight,
+    italic: style.italic,
+    underline: style.underline,
+    strikeThrough: style.strikeThrough,
+  );
+  return switch (node) {
+    InlineText(:final text) => InlineText(text, style: plain),
+    InlineLink(:final text, :final target) => InlineLink(
+      text,
+      target,
+      style: plain,
+    ),
+    InlineSmiley() => node,
+  };
 }
 
 // The editor marks its attachment captions with centered size-2 gray text.

@@ -2,7 +2,6 @@ import 'package:chh_app/design/image_stack_tokens.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/models/models.dart';
-import 'package:chh_app/ui/reading_bar.dart';
 import 'package:chh_app/widgets/image_stack_gallery.dart';
 import 'package:chh_app/widgets/image_stack_mode_toggle.dart';
 import 'package:flutter/material.dart';
@@ -55,7 +54,7 @@ void main() {
           ).position;
           void expectAttached() {
             expect(
-              tester.getRect(find.byType(ComposeCapsule)).top -
+              tester.getRect(find.byKey(const ValueKey('reading-float'))).top -
                   tester.getRect(pill).bottom,
               closeTo(ImageStackTokens.collapseGap, .01),
             );

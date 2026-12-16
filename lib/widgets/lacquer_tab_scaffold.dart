@@ -136,9 +136,7 @@ class _LacquerTabScaffoldState extends State<LacquerTabScaffold>
   VelocityTracker? _velocity;
   double get _barBottom =>
       MediaQuery.paddingOf(context).top + NavOverlay.barHeight;
-  bool get _mistyCompact =>
-      widget.mistyCompact &&
-      AppTokens.of(context).style == AppearanceStyle.misty;
+  bool get _mistyCompact => widget.mistyCompact;
   double get _collapseAt => math.max(
     1,
     _headerHeight + (_mistyCompact ? 0 : widget.seamOverlap) - _barBottom,
@@ -401,7 +399,7 @@ class _LacquerTabScaffoldState extends State<LacquerTabScaffold>
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    final misty = t.style == AppearanceStyle.misty;
+    final misty = _mistyCompact || t.style == AppearanceStyle.misty;
     final compact = _mistyCompact;
     final headerBottom = compact
         ? 0.0
@@ -416,6 +414,7 @@ class _LacquerTabScaffoldState extends State<LacquerTabScaffold>
           title: widget.title,
           eyebrow: widget.eyebrow,
           actionCount: widget.actions.length,
+          paper: compact,
         );
     final headerContent = Padding(
       padding: EdgeInsets.only(
@@ -530,13 +529,15 @@ class _LacquerTabScaffoldState extends State<LacquerTabScaffold>
                         : _headerHeight + widget.seamOverlap;
                     final paperTop = seam - _offset.value + _pull.value;
                     return CustomPaint(
-                      painter: _MastPainter(
-                        tokens: t,
-                        paper: paper,
-                        seam: seam,
-                        scroll: _offset.value,
-                        pull: _pull.value,
-                      ),
+                      painter: misty
+                          ? null
+                          : _MastPainter(
+                              tokens: t,
+                              paper: paper,
+                              seam: seam,
+                              scroll: _offset.value,
+                              pull: _pull.value,
+                            ),
                       foregroundPainter: misty
                           ? null
                           : _MastPaperPainter(paper, paperTop),
@@ -548,7 +549,7 @@ class _LacquerTabScaffoldState extends State<LacquerTabScaffold>
                                   Positioned(
                                     top: 0,
                                     right:
-                                        TabChromeTokens.pageInset +
+                                        16 +
                                         widget.actions.length *
                                             TabChromeTokens.actionSize,
                                     child: Transform.translate(
@@ -660,6 +661,7 @@ class _LacquerTabScaffoldState extends State<LacquerTabScaffold>
                                               SlidingCompactTitle(
                                                 title: widget.title,
                                                 discussion: discussion,
+                                                paper: misty,
                                               ),
                                         ),
                                         if (widget.compactAccessory != null)
@@ -697,7 +699,7 @@ class _LacquerTabScaffoldState extends State<LacquerTabScaffold>
                 Positioned(
                   top: top,
                   left: 0,
-                  right: TabChromeTokens.pageInset,
+                  right: 16,
                   height: _headerHeight + TabChromeTokens.maxPull,
                   child: Flow(
                     clipBehavior: Clip.none,
@@ -797,9 +799,10 @@ class SlidingCompactTitle extends StatelessWidget {
     super.key,
     required this.title,
     required this.discussion,
+    this.paper = false,
   });
   final String title;
-  final bool discussion;
+  final bool discussion, paper;
   @override
   Widget build(BuildContext context) => SingleMotionBuilder(
     value: discussion ? 1.0 : 0.0,
@@ -813,7 +816,7 @@ class SlidingCompactTitle extends StatelessWidget {
       );
       final t = AppTokens.of(context);
       final style = AppType.headline.copyWith(
-        color: t.style == AppearanceStyle.cinnabar ? t.onLac : t.text,
+        color: !paper && t.style == AppearanceStyle.cinnabar ? t.onLac : t.text,
       );
       return ClipRect(
         child: SizedBox(
@@ -883,18 +886,10 @@ class _MastPainter extends CustomPainter {
     canvas.translate(0, -scroll);
     canvas.scale(1, (seam + pull) / seam);
     final rect = Rect.fromLTWH(0, 0, size.width, seam);
-    final misty = tokens.style == AppearanceStyle.misty;
-    if (misty) {
-      canvas.drawRect(rect, Paint()..color = paper);
-      for (final gradient in TabChromeTokens.mistGradients(tokens)) {
-        canvas.drawRect(rect, Paint()..shader = gradient.createShader(rect));
-      }
-    } else {
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, size.width, seam + TabChromeTokens.reverseRadius),
-        Paint()..shader = tokens.lacGradient.createShader(rect),
-      );
-    }
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width, seam + TabChromeTokens.reverseRadius),
+      Paint()..shader = tokens.lacGradient.createShader(rect),
+    );
     canvas.restore();
   }
 

@@ -9,9 +9,10 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import '../ui/balanced_title.dart';
 import '../design/display_text.dart';
+import '../design/surfaces.dart';
+import '../core/display_time.dart';
 import '../data/editorial_cover_cache.dart';
 import '../data/featured_cover_prefetch.dart';
 import '../data/portal_repository.dart';
@@ -24,8 +25,8 @@ import '../design/typography.dart';
 import '../ui/picker.dart';
 import '../ui/segmented.dart';
 import '../design/tokens.dart';
+import '../design/home_tokens.dart';
 import '../design/list_end_tokens.dart';
-import '../design/thread_row_tokens.dart';
 import '../design/shapes.dart';
 import '../di.dart';
 import '../models/models.dart';
@@ -71,6 +72,12 @@ class _FeedPageState extends State<FeedPage> {
 
   PortalRepository get _portal => widget.portalRepository ?? portalRepo;
   ForumRepository get _forum => widget.forumRepository ?? forumRepo;
+  EditorialCoverCache get _covers => widget.coverCache ?? editorialCoverCache;
+  late final _prefetch = FeaturedCoverPrefetch(
+    repository: _portal,
+    cache: _covers,
+    imageSize: _imageSize,
+  );
   late Future<PortalHighlights> _highlights = _loadHighlights();
   PortalHighlights? _lastHighlights;
   final _arrivingArticles = <int>{};
@@ -80,13 +87,12 @@ class _FeedPageState extends State<FeedPage> {
   final _listKey = GlobalKey<SliverPagedListState<ThreadSummary>>();
 
   final _scroll = ScrollController();
-  final _scrollOffset = ValueNotifier<double>(0);
   final _discussionAnchor = GlobalKey();
-  late final _prefetch = FeaturedCoverPrefetch(
-    repository: _portal,
-    cache: widget.coverCache ?? editorialCoverCache,
-    imageSize: _imageSize,
-  );
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   void _pushReader(PageRoute<void> route) {
     Navigator.of(context).push(route);
@@ -180,7 +186,6 @@ class _FeedPageState extends State<FeedPage> {
 
   @override
   Widget build(BuildContext context) {
-    // 风格分支:朱砂红走漆面骨架,薄雾白走 1.0.7 的纸面大标题骨架
     final misty = AppTokens.of(context).style == AppearanceStyle.misty;
     final searchButton = Hero(
       tag: 'search-entry-feed',
@@ -188,7 +193,6 @@ class _FeedPageState extends State<FeedPage> {
         tooltip: '搜索',
         icon: AppIcons.search,
         visualSize: TabChromeTokens.actionSize,
-        // 漆面上是奶白玻璃圆钮,薄雾白纸面用默认描边
         onLac: !misty,
         onPressed: () => Navigator.of(context).push(
           SearchEntryRoute(
@@ -205,9 +209,12 @@ class _FeedPageState extends State<FeedPage> {
       eyebrow: _today(),
       actions: [searchButton],
       controller: _scroll,
-      scrollOffset: _scrollOffset,
       onRefresh: _refresh,
-      seamOverlap: HomeTokens.featureOverlap,
+      seamOverlap:
+          6 +
+          (MediaQuery.sizeOf(context).width - 36) /
+              HomeFeatureTokens.imageRatio /
+              2,
       discussionAnchor: _discussionAnchor,
       compactAccessory: _sortControl(onLac: !misty),
       slivers: [
@@ -220,51 +227,47 @@ class _FeedPageState extends State<FeedPage> {
             HomeTokens.inset,
             ListEndTokens.navigationGap + MediaQuery.paddingOf(context).bottom,
           ),
-          sliver: DecoratedSliver(
-            key: const ValueKey('feed-discussion-card'),
-            decoration: BoxDecoration(
-              color: AppTokens.of(context).surface,
-              borderRadius: BorderRadius.circular(HomeTokens.cardRadius),
+          sliver: SliverPagedList<ThreadSummary>(
+            key: _listKey,
+            sliverBuilder: (rows) => DecoratedSliver(
+              key: const ValueKey('feed-discussion-card'),
+              decoration: AppFaces.longSheet(AppTokens.of(context)),
+              sliver: SliverPadding(
+                padding: const EdgeInsets.all(HomeTokens.cardPadding),
+                sliver: rows,
+              ),
             ),
-            sliver: SliverPadding(
-              padding: const EdgeInsets.all(HomeTokens.cardPadding),
-              sliver: SliverPagedList<ThreadSummary>(
-                key: _listKey,
-                precedingBottomPadding: ThreadRowTokens.verticalPadding,
-                followingBottomPadding: HomeTokens.cardPadding,
-                controller: _scroll,
-                itemKey: (thread) => thread.tid,
-                loader: (page, {bool refresh = false}) async {
-                  final view = _view;
-                  if (!await _waitForReader()) {
-                    return Paged(
-                      items: const [],
-                      page: PageInfo(current: page, hasNext: false),
-                    );
-                  }
-                  final r = await _publishWhenVisible(
-                    _forum.guide(view: view, page: page, refresh: refresh),
-                  );
-                  return Paged(items: r.threads, page: r.page);
-                },
-                itemBuilder: (context, item) => ReadStateBuilder(
-                  tid: item.tid,
-                  replies: item.replies,
-                  builder: (context, state) => PlainRowScope(
-                    inset: HomeTokens.rowInset,
-                    child: ThreadRow(
-                      thread: item,
-                      readState: state,
-                      onTap: () => _pushReader(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ThreadDetailPage(
-                            tid: item.tid,
-                            seenReplies: item.replies,
-                            observedReplies: item.observedReplies,
-                            title: item.title,
-                            fid: item.forumFid,
-                          ),
-                        ),
+            controller: _scroll,
+            itemKey: (thread) => thread.tid,
+            loader: (page, {bool refresh = false}) async {
+              final view = _view;
+              if (!await _waitForReader()) {
+                return Paged(
+                  items: const [],
+                  page: PageInfo(current: page, hasNext: false),
+                );
+              }
+              final r = await _publishWhenVisible(
+                _forum.guide(view: view, page: page, refresh: refresh),
+              );
+              return Paged(items: r.threads, page: r.page);
+            },
+            itemBuilder: (context, item) => ReadStateBuilder(
+              tid: item.tid,
+              replies: item.replies,
+              builder: (context, state) => PlainRowScope(
+                inset: HomeTokens.rowInset,
+                child: ThreadRow(
+                  thread: item,
+                  readState: state,
+                  onTap: () => _pushReader(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ThreadDetailPage(
+                        tid: item.tid,
+                        seenReplies: item.replies,
+                        observedReplies: item.observedReplies,
+                        title: item.title,
+                        fid: item.forumFid,
                       ),
                     ),
                   ),
@@ -309,21 +312,17 @@ class _FeedPageState extends State<FeedPage> {
         }
         if (h == null && snap.connectionState != ConnectionState.done) {
           return Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.screen,
-              8,
-              AppSpace.screen,
-              16,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: HomeTokens.inset),
             child: LoadingPlaceholder(
               child: Container(
                 key: const ValueKey('feed-highlights-skeleton'),
-                height: HomeTokens.featureHeight(
-                  MediaQuery.sizeOf(context).width,
+                height: HomeFeatureTokens.estimatedHeight(
+                  MediaQuery.sizeOf(context).width - HomeTokens.inset * 2,
+                  MediaQuery.textScalerOf(context),
                 ),
                 decoration: ShapeDecoration(
                   color: t.fill,
-                  shape: appShape(AppRadii.lg),
+                  shape: appShape(HomeTokens.cardRadius),
                 ),
               ),
             ),
@@ -371,6 +370,9 @@ class _FeedPageState extends State<FeedPage> {
             .where((a) => a.aid != feature?.aid)
             .toList();
         if (feature != null) {
+          // The portal banner is 585 wide. The article's first photo fills the
+          // feature frame sharply; one attempt per article, after the reader
+          // has returned and only while the feed is on screen.
           WidgetsBinding.instance.addPostFrameCallback((_) async {
             if (await _waitForReader()) {
               await _prefetch.fetch(
@@ -393,27 +395,36 @@ class _FeedPageState extends State<FeedPage> {
                 ),
                 child: _articleArrival(
                   feature,
-                  _EditorialCard(
-                    article: feature,
-                    scrollOffset: _scrollOffset,
-                    heroTag: 'feed-feature-${feature.aid}',
-                    height: HomeTokens.featureHeight(
-                      MediaQuery.sizeOf(context).width,
-                    ),
-                    eyebrow: '本期精选',
-                    fit: BoxFit.contain,
-                    onTap: () => _openArticle(
-                      feature,
-                      heroTag: 'feed-feature-${feature.aid}',
-                      eyebrow: '本期精选',
-                      coverFit: BoxFit.contain,
-                    ),
+                  ListenableBuilder(
+                    listenable: _covers,
+                    builder: (context, _) {
+                      final photo = _covers.lookup(feature.aid);
+                      return RepaintBoundary(
+                        child: PressScale(
+                          scale: .98,
+                          onTap: () => _openArticle(
+                            feature,
+                            heroTag: 'feed-feature-${feature.aid}',
+                            eyebrow: '本期精选',
+                            coverFit: BoxFit.contain,
+                            coverUrl: photo,
+                          ),
+                          child: EditorialCover(
+                            article: feature,
+                            heroTag: 'feed-feature-${feature.aid}',
+                            eyebrow: '本期精选',
+                            fit: BoxFit.contain,
+                            imageUrl: photo,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
             if (shelf.isNotEmpty) _editorialShelf(shelf),
-            if (moreReviews.isNotEmpty) _reviewSection(moreReviews),
             if (h.news.isNotEmpty) _newsSection(h.news),
+            if (moreReviews.isNotEmpty) _reviewSection(moreReviews),
             if (snap.hasError)
               AppButton(
                 label: '未能刷新，轻点重试',
@@ -503,93 +514,60 @@ class _FeedPageState extends State<FeedPage> {
           ),
         ),
       ),
-      LayoutBuilder(
-        builder: (context, constraints) {
-          var style = DefaultTextStyle.of(context).style.merge(
-            AppType.subhead.copyWith(color: AppTokens.of(context).text),
-          );
-          if (MediaQuery.boldTextOf(context)) {
-            style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
-          }
-          var capsule = false;
-          if (news.length == 1) {
-            final painter =
-                TextPainter(
-                  text: TextSpan(
-                    text: normalizeDisplayText(news.single.title),
-                    style: style,
-                  ),
-                  textDirection: Directionality.of(context),
-                  textScaler: MediaQuery.textScalerOf(context),
-                  locale: Localizations.maybeLocaleOf(context),
-                  maxLines: 1,
-                )..layout(
-                  maxWidth:
-                      (constraints.maxWidth -
-                              2 *
-                                  (HomeTokens.inset +
-                                      HomeTokens.cardPadding +
-                                      HomeTokens.rowInset) -
-                              HomeTokens.newsDot -
-                              12)
-                          .clamp(0.0, double.infinity),
-                );
-            capsule =
-                !painter.didExceedMaxLines &&
-                painter.height <=
-                    AppSizes.singleLineHeight - 2 * HomeTokens.cardPadding;
-            painter.dispose();
-          }
-          return _card([
-            for (final n in news.take(4))
-              ExpressivePageReveal(
-                key: ValueKey(n.tid),
-                active: true,
-                animateOnMount: _arrivingNews.remove(n.tid),
-                child: _CardRow(
-                  capsule: capsule,
-                  onTap: () => _pushReader(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          ThreadDetailPage(tid: n.tid, title: n.title),
-                    ),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: capsule
-                        ? CrossAxisAlignment.center
-                        : CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.only(
-                          top: capsule ? 0 : 8,
-                          right: 12,
-                        ),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: AppTokens.of(
-                              context,
-                            ).accent.withValues(alpha: .35),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const SizedBox.square(
-                            dimension: HomeTokens.newsDot,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: BalancedTitle(
-                          n.title,
-                          maxLines: 2,
-                          style: style,
-                        ),
-                      ),
-                    ],
-                  ),
+      _card([
+        for (final n in news.take(4))
+          ExpressivePageReveal(
+            key: ValueKey(n.tid),
+            active: true,
+            animateOnMount: _arrivingNews.remove(n.tid),
+            child: _CardRow(
+              onTap: () => _pushReader(
+                MaterialPageRoute<void>(
+                  builder: (_) => ThreadDetailPage(tid: n.tid, title: n.title),
                 ),
               ),
-          ], capsule: capsule);
-        },
-      ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  if (news
+                      .take(4)
+                      .any((item) => item.timeRaw?.isNotEmpty == true)) ...[
+                    SizedBox(
+                      width: HomeTokens.newsTimeWidth,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          formatDisplayTime(
+                            raw: n.timeRaw,
+                            style: DisplayTimeStyle.list,
+                          ),
+                          style: AppType.footnote.copyWith(
+                            color: AppTokens.of(context).text3,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Text(
+                      normalizeDisplayText(n.title),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.subhead.copyWith(
+                        color: AppTokens.of(context).text,
+                        height: 1.6,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ]),
     ],
   );
 
@@ -614,13 +592,19 @@ class _FeedPageState extends State<FeedPage> {
               child: Row(
                 children: [
                   if (a.coverUrl?.isNotEmpty ?? false) ...[
-                    AppClip(
-                      radius: AppRadii.sm,
-                      child: NetImage(
-                        url: a.coverUrl!,
-                        width: 76,
-                        height: 52,
-                        dimInDark: true,
+                    DecoratedBox(
+                      decoration: AppFaces.ring(
+                        AppTokens.of(context),
+                        radius: 10,
+                      ),
+                      child: AppClip(
+                        radius: 10,
+                        child: NetImage(
+                          url: a.coverUrl!,
+                          width: 96,
+                          height: 64,
+                          dimInDark: true,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -629,13 +613,6 @@ class _FeedPageState extends State<FeedPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (a.categoryName?.isNotEmpty ?? false)
-                          Text(
-                            a.categoryName!,
-                            style: AppType.footnote.copyWith(
-                              color: AppTokens.of(context).text3,
-                            ),
-                          ),
                         BalancedTitle(
                           a.title,
                           maxLines: 2,
@@ -644,6 +621,22 @@ class _FeedPageState extends State<FeedPage> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                        if (a.categoryName?.isNotEmpty == true ||
+                            a.timeRaw?.isNotEmpty == true)
+                          Text(
+                            [
+                              if (a.categoryName?.isNotEmpty == true)
+                                a.categoryName!,
+                              if (a.timeRaw?.isNotEmpty == true)
+                                formatDisplayTime(
+                                  raw: a.timeRaw,
+                                  style: DisplayTimeStyle.list,
+                                ),
+                            ].join(' · '),
+                            style: AppType.footnote.copyWith(
+                              color: AppTokens.of(context).text3,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -655,22 +648,12 @@ class _FeedPageState extends State<FeedPage> {
     ],
   );
 
-  Widget _card(List<Widget> rows, {bool capsule = false}) => Padding(
+  Widget _card(List<Widget> rows) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: HomeTokens.inset),
     child: DecoratedBox(
-      decoration: capsule
-          ? ShapeDecoration(
-              color: AppTokens.of(context).surface,
-              shape: appShape(AppRadii.full),
-              shadows: HomeTokens.cardShadow(AppTokens.of(context)),
-            )
-          : BoxDecoration(
-              color: AppTokens.of(context).surface,
-              borderRadius: BorderRadius.circular(HomeTokens.cardRadius),
-              boxShadow: HomeTokens.cardShadow(AppTokens.of(context)),
-            ),
+      decoration: AppFaces.sheet(AppTokens.of(context)),
       child: Padding(
-        padding: EdgeInsets.all(capsule ? 0 : HomeTokens.cardPadding),
+        padding: const EdgeInsets.all(HomeTokens.cardPadding),
         child: Column(children: rows),
       ),
     ),
@@ -707,6 +690,7 @@ class _FeedPageState extends State<FeedPage> {
     String? eyebrow,
     BoxFit coverFit = BoxFit.cover,
     bool directDetail = false,
+    String? coverUrl,
   }) {
     HapticFeedback.selectionClick();
     Widget reader(BuildContext context) => ArticlePage(
@@ -716,6 +700,7 @@ class _FeedPageState extends State<FeedPage> {
       heroTag: heroTag,
       eyebrow: eyebrow,
       coverFit: coverFit,
+      coverUrl: coverUrl,
       loadPage: (page, refresh) =>
           _portal.openArticle(a.aid, page: page, refresh: refresh),
     );
@@ -727,94 +712,23 @@ class _FeedPageState extends State<FeedPage> {
   }
 }
 
-class _EditorialCard extends StatelessWidget {
-  final PortalArticle article;
-  final ValueListenable<double>? scrollOffset;
-  final String heroTag;
-  final double height;
-  final String? eyebrow;
-  final BoxFit fit;
-  final VoidCallback onTap;
-  const _EditorialCard({
-    required this.article,
-    this.scrollOffset,
-    required this.heroTag,
-    required this.height,
-    required this.onTap,
-    this.eyebrow,
-    this.fit = BoxFit.cover,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    // 精选大卡:24 圆角 + e2 阴影;按下缩到 0.97
-    return RepaintBoundary(
-      child: PressScale(
-        onTap: onTap,
-        scale: .97,
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            shape: appShape(AppRadii.lg),
-            shadows: HomeTokens.floatingShadow(t),
-          ),
-          child: SizedBox(
-            height: height,
-            child: AppClip(
-              radius: AppRadii.lg,
-              child: EditorialCover(
-                article: article,
-                scrollOffset: scrollOffset,
-                heroTag: heroTag,
-                fit: fit,
-                eyebrow: eyebrow,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _CardRow extends StatelessWidget {
   final Widget child;
   final VoidCallback onTap;
-  final bool capsule;
-  const _CardRow({
-    required this.child,
-    required this.onTap,
-    this.capsule = false,
-  });
+  const _CardRow({required this.child, required this.onTap});
   @override
-  Widget build(BuildContext context) => capsule
-      ? PressHighlight(
-          onTap: onTap,
-          paintInset: const EdgeInsets.all(HomeTokens.cardPadding),
-          borderRadius: BorderRadius.circular(AppRadii.full),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minHeight: AppSizes.singleLineHeight - 2 * HomeTokens.cardPadding,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: HomeTokens.rowInset,
-              ),
-              child: child,
-            ),
-          ),
-        )
-      : AppClip(
-          radius: HomeTokens.rowRadius,
-          child: PressHighlight(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: HomeTokens.rowInset,
-                vertical: 12,
-              ),
-              child: child,
-            ),
-          ),
-        );
+  Widget build(BuildContext context) => PressHighlight(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(HomeTokens.rowRadius),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: HomeTokens.rowInset,
+          vertical: 8,
+        ),
+        child: Align(alignment: Alignment.centerLeft, child: child),
+      ),
+    ),
+  );
 }

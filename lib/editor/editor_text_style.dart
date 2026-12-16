@@ -80,6 +80,7 @@ TextStyle editorInlineTextStyle(
       EditorFont.serif => 'serif',
       EditorFont.monospace => 'monospace',
       EditorFont.kai => AppType.kaiFontFamily,
+      EditorFont.fangsong => 'ChhersFangsong',
       null => null,
     },
     fontFamilyFallback: switch (style.font) {
@@ -89,7 +90,8 @@ TextStyle editorInlineTextStyle(
         'SimSun',
         ...?base?.fontFamilyFallback,
       ],
-      EditorFont.kai => [?base?.fontFamily, ...?base?.fontFamilyFallback],
+      EditorFont.kai ||
+      EditorFont.fangsong => [?base?.fontFamily, ...?base?.fontFamilyFallback],
       _ => null,
     },
   );

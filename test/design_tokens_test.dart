@@ -16,14 +16,14 @@ double contrast(Color a, Color b) {
 void main() {
   test('tokens match the spec values', () {
     // 朱漆红 v2(设计稿 red-theme-2026-11-10 lacquer 方案)
-    expect(AppTokens.light.bg, const Color(0xFFFFFDFC));
-    expect(AppTokens.light.grouped, const Color(0xFFF6F3F1));
+    expect(AppTokens.light.bg, const Color(0xFFF3EEE8));
+    expect(AppTokens.light.grouped, const Color(0xFFF3EEE8));
     expect(AppTokens.light.accent, const Color(0xFFAF2025));
     expect(AppTokens.light.lacTop, const Color(0xFFC62F2F));
     expect(AppTokens.light.lacBot, const Color(0xFF94151E));
     expect(AppTokens.light.unreadBg, const Color(0xFFFFF4F1));
-    expect(AppTokens.dark.bg, const Color(0xFF0D0B0A));
-    expect(AppTokens.dark.surface, const Color(0xFF1B1817));
+    expect(AppTokens.dark.bg, const Color(0xFF0C0908));
+    expect(AppTokens.dark.surface, const Color(0xFF1B1615));
     expect(AppTokens.dark.accent, const Color(0xFFEA857F));
     expect(AppTokens.dark.lacTop, const Color(0xFF7A201E));
     expect(AppTokens.dark.lacBot, const Color(0xFF4A1311));
@@ -62,7 +62,7 @@ void main() {
         AppType.footnote,
         AppType.caption,
       ].map((s) => s.fontSize),
-      [32, 26, 22, 17, 17, 16, 15, 13, 12],
+      [32, 24, 20, 17, 17, 15, 15, 13, 12],
     );
     expect(AppType.reading.height, 1.8);
     expect(AppType.readingLarge.fontSize, 20);

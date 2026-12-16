@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:chh_app/data/user_group_levels.dart';
 import 'package:chh_app/data/user_block_index.dart';
-import 'package:chh_app/design/shapes.dart';
+import 'package:chh_app/design/surfaces.dart';
+
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/ui/press.dart';
 import 'package:chh_app/ui/user_block_action.dart';
@@ -19,6 +20,7 @@ import 'package:chh_app/widgets/expressive_controls.dart';
 import 'package:chh_app/widgets/level_badge.dart';
 import 'package:chh_app/widgets/chhers_loader.dart';
 import 'package:flutter/material.dart';
+import 'package:solar_icons/solar_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/space_fixtures.dart';
@@ -83,21 +85,36 @@ void main() {
           expect(tester.getSize(row).height, AppSizes.singleLineHeight);
           final press = tester.widget<PressHighlight>(row);
           expect(press.borderRadius, BorderRadius.circular(AppRadii.full));
-          final decoration =
+          final t = AppTokens.of(tester.element(row));
+          expect(
+            find.descendant(
+              of: find.ancestor(of: row, matching: find.byType(Stack)).first,
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is DecoratedBox &&
+                    w.decoration == AppFaces.sheet(t, radius: 99),
+              ),
+            ),
+            findsOneWidget,
+          );
+          if (label == '加入黑名单') {
+            expect(
+              tester.getCenter(find.text('关注')).dy,
+              tester.getCenter(find.text(label)).dy,
+            );
+            expect(find.byIcon(AppIcons.userPlus), findsOneWidget);
+            expect(
+              find.byIcon(SolarIconsOutline.forbiddenCircle),
+              findsOneWidget,
+            );
+            expect(find.byIcon(AppIcons.more), findsNothing);
+            expect(
               tester
-                      .widget<DecoratedBox>(
-                        find
-                            .ancestor(
-                              of: row,
-                              matching: find.byType(DecoratedBox),
-                            )
-                            .first,
-                      )
-                      .decoration
-                  as ShapeDecoration;
-          final shape = decoration.shape as OutlinedBorder;
-          expect(shape, appShape(AppRadii.full).copyWith(side: shape.side));
-          expect(shape.side.width, label == '加入黑名单' ? AppSpace.hairline : 0);
+                  .widget<DecoratedBox>(find.byKey(ChromeButton.surfaceKey))
+                  .decoration,
+              const BoxDecoration(),
+            );
+          }
           final rect = Offset.zero & tester.getSize(row);
           final radius = press.borderRadius!
               .toRRect(rect)
@@ -120,7 +137,7 @@ void main() {
     }
   }
 
-  testWidgets('个人主页将主题与回复并入统计卡并保留导航', (tester) async {
+  testWidgets('个人主页将主题与回复单列一张卡并保留导航', (tester) async {
     _size(tester, const Size(400, 1600));
     final repo = FixtureSpace();
     await tester.pumpWidget(_app(UserPage(uid: '42', repository: repo)));
@@ -141,11 +158,9 @@ void main() {
       }
     }
     expect(
-      find.descendant(
-        of: find.byKey(UserPage.statsKey),
-        matching: find.byKey(UserPage.threadsKey),
-      ),
-      findsOneWidget,
+      tester.getTopLeft(find.byKey(UserPage.threadsKey)).dy -
+          tester.getBottomLeft(find.text('积分')).dy,
+      28,
     );
     final threads = tester.widget<PressHighlight>(
       find.byKey(UserPage.threadsKey),
@@ -153,7 +168,7 @@ void main() {
     expect(threads.semanticLabel, '主题与回复');
     expect(
       threads.borderRadius,
-      BorderRadius.circular(UserProfileTokens.rowRadius),
+      BorderRadius.circular(UserProfileTokens.cardRadius),
     );
     final card = tester.widget<DecoratedBox>(
       find
@@ -164,15 +179,28 @@ void main() {
           .first,
     );
     expect(
-      (card.decoration as ShapeDecoration).shape,
-      appShape(UserProfileTokens.cardRadius),
+      card.decoration,
+      AppFaces.sheet(
+        AppTokens.of(tester.element(find.byKey(UserPage.statsKey))),
+      ),
     );
     expect(find.text('权天使'), findsOneWidget);
-    expect(find.text('在线时长'), findsOneWidget);
+    expect(find.text('小时在线'), findsOneWidget);
     expect(find.byType(VerticalDivider), findsNothing);
     expect(find.text('1200'), findsOneWidget);
-    expect(find.text('小时'), findsOneWidget);
-    expect(find.text('主题 120，回帖 4800'), findsOneWidget);
+    expect(find.text('小时'), findsNothing);
+    expect(find.text('主题 120  回帖 4800'), findsOneWidget);
+    expect(
+      tester
+          .getTopRight(
+            find.descendant(
+              of: find.byKey(UserPage.threadsKey),
+              matching: find.byIcon(AppIcons.forward),
+            ),
+          )
+          .dx,
+      400 - AppSpace.groupLabelInset,
+    );
     final rows = tester
         .widgetList<GroupedRow>(find.byType(GroupedRow))
         .where((row) => row.title != '加入黑名单')
@@ -248,7 +276,7 @@ void main() {
     expect(find.text('加入黑名单'), findsOneWidget);
     expect(find.text('解除黑名单'), findsNothing);
     for (final text in [
-      '在线时长',
+      '小时在线',
       '积分',
       '邪恶指数',
       '差 0 积分',
@@ -293,7 +321,13 @@ void main() {
     ];
     for (var i = 0; i < order.length; i++) {
       expect(order[i], findsOneWidget);
-      if (i > 0) {
+      if (i == 2) {
+        expect(
+          tester.getTopLeft(order[i]).dy,
+          greaterThan(tester.getBottomLeft(order[i - 1]).dy),
+        );
+        expect(tester.getTopLeft(order[i]).dx, tester.getTopLeft(order[0]).dx);
+      } else if (i > 0) {
         expect(
           tester.getCenter(order[i - 1]).dx,
           lessThan(tester.getCenter(order[i]).dx),
@@ -303,7 +337,7 @@ void main() {
     final progress = tester.widget<Semantics>(find.byKey(UserPage.progressKey));
     expect(progress.properties.label, '升级进度');
     expect(progress.properties.value, '差 1120 积分');
-    expect(tester.getSize(find.byKey(UserPage.progressKey)), const Size(56, 4));
+    expect(tester.getSize(find.byKey(UserPage.progressKey)), const Size(72, 6));
     expect(_progressFactor(tester), closeTo(380 / 1500, .0001));
     expect(levels.requests, [41]);
     expect(
@@ -337,7 +371,7 @@ void main() {
             box.decoration is BoxDecoration &&
             (box.decoration as BoxDecoration).gradient != null,
       ),
-      isEmpty,
+      hasLength(1),
     );
   });
 

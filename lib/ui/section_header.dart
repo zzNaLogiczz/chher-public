@@ -1,11 +1,12 @@
-/// 分区标题:title2 + 右侧"全部 ›"或自定义控件(紧凑分段),左右 20(规格 §6.8 精选)
+/// 分区标题:title2 + 右侧"全部 ›"或自定义控件(紧凑分段),左右 28(规格 §6.8 精选)
 library;
 
 import 'package:flutter/material.dart';
 
 import '../design/tokens.dart';
 import '../design/typography.dart';
-import 'app_button.dart';
+import '../design/icons.dart';
+import 'press.dart';
 
 class SectionHeader extends StatelessWidget {
   final String title;
@@ -26,10 +27,10 @@ class SectionHeader extends StatelessWidget {
     final t = AppTokens.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-        AppSpace.screen,
-        AppSpace.section,
-        AppSpace.screen - AppSpace.textButtonInset,
-        8,
+        AppSpace.groupLabelInset,
+        26,
+        AppSpace.groupLabelInset - AppSpace.textButtonInset,
+        6,
       ),
       child: Row(
         children: [
@@ -45,11 +46,31 @@ class SectionHeader extends StatelessWidget {
               ),
             ),
           ] else if (actionLabel != null)
-            AppButton(
-              label: actionLabel!,
-              variant: AppButtonVariant.plain,
-              trailingChevron: true,
-              onPressed: onAction,
+            PressScale(
+              onTap: onAction,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpace.textButtonInset,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        actionLabel!,
+                        style: AppType.footnote.copyWith(color: t.text2),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        AppIcons.forward,
+                        size: AppType.sizeFootnote,
+                        color: t.text2,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
         ],
       ),

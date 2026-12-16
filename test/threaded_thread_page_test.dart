@@ -105,12 +105,12 @@ Future<ThreadViewMode> currentViewMode(WidgetTester tester) async {
 
 void main() {
   for (final (style, brightness, paper) in [
-    (AppearanceStyle.misty, Brightness.light, const Color(0xFFFFFFFF)),
-    (AppearanceStyle.cinnabar, Brightness.light, const Color(0xFFFFFDFC)),
-    (AppearanceStyle.misty, Brightness.dark, const Color(0xFF0B0B0C)),
-    (AppearanceStyle.cinnabar, Brightness.dark, const Color(0xFF0D0B0A)),
+    (AppearanceStyle.misty, Brightness.light, const Color(0xFFF4F6F9)),
+    (AppearanceStyle.cinnabar, Brightness.light, const Color(0xFFF3EEE8)),
+    (AppearanceStyle.misty, Brightness.dark, const Color(0xFF08090B)),
+    (AppearanceStyle.cinnabar, Brightness.dark, const Color(0xFF0C0908)),
   ]) {
-    testWidgets('B6 reading surfaces use paper in $style $brightness', (
+    testWidgets('reading sheets sit on canvas in $style $brightness', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -138,7 +138,8 @@ void main() {
       );
       final fades = tester.widgetList<ContentFade>(find.byType(ContentFade));
       expect(fades, isNotEmpty);
-      expect(fades.map((fade) => fade.background), everyElement(paper));
+      // Comments sit on the canvas too, so every fade blends into it.
+      expect(fades.map((fade) => fade.background).toSet(), {paper});
       final readingBarBackground = tester.widget<DecoratedBox>(
         find
             .descendant(
@@ -673,7 +674,7 @@ void main() {
     expect(card(2), findsNothing);
     expect(card(4), findsWidgets);
     double markerClearance() =>
-        tester.getTopLeft(find.byType(ComposeCapsule)).dy -
+        tester.getTopLeft(find.byKey(const ValueKey('reading-float'))).dy -
         tester.getBottomLeft(find.byType(ReadingListEnd)).dy;
     expect(markerClearance(), closeTo(24, .01));
     // 退出只看楼主还原已读楼层,不重新读取

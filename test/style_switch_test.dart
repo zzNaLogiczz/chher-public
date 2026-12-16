@@ -95,7 +95,7 @@ void main() {
     expect(AppTokens.mistyLight.lacTop, AppTokens.mistyLight.bg);
     expect(AppTokens.mistyLight.lacBot, AppTokens.mistyLight.bg);
     expect(AppTokens.mistyLight.accent, const Color(0xFF0D74CE));
-    expect(AppTokens.mistyLight.bg, const Color(0xFFFFFFFF));
+    expect(AppTokens.mistyLight.bg, const Color(0xFFF4F6F9));
   });
 
   testWidgets('buildAppTheme 按风格注入 ThemeExtension', (tester) async {
@@ -115,7 +115,7 @@ void main() {
     );
     final t = AppTokens.of(captured);
     expect(t.style, AppearanceStyle.misty);
-    expect(t.bg, const Color(0xFFFFFFFF));
+    expect(t.bg, const Color(0xFFF4F6F9));
   });
 
   testWidgets('设置页切换界面风格并写回 controller', (tester) async {

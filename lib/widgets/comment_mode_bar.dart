@@ -9,7 +9,7 @@ import 'package:solar_icons/solar_icons.dart';
 
 import '../core/reading_prefs.dart';
 import '../design/loading_tokens.dart';
-import '../design/message_tokens.dart';
+import '../design/surfaces.dart';
 import '../design/motion.dart';
 import '../design/tokens.dart';
 import '../design/typography.dart';
@@ -156,6 +156,12 @@ class _CommentModeBarState extends State<CommentModeBar>
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
+    final trackHeight = widget.compact
+        ? CommentModeTokens.compactTrackHeight
+        : CommentModeTokens.trackHeight;
+    final thumbHeight = widget.compact
+        ? CommentModeTokens.compactThumbHeight
+        : CommentModeTokens.thumbHeight;
     final widths = _measureLabels();
     final segmentWidths = widths
         .map(
@@ -171,10 +177,14 @@ class _CommentModeBarState extends State<CommentModeBar>
     final fullWidth = widget.compact
         ? double.infinity
         : segmentWidths.reduce((a, b) => a + b) + insets;
+    final minSegment = widget.compact
+        ? CommentModeTokens.hitHeight
+        : CommentModeTokens.minimumSegment;
+    final iconSegment = widget.compact
+        ? CommentModeTokens.hitHeight
+        : CommentModeTokens.iconSegment;
     final compactWidth =
-        segmentWidths.reduce(math.max) +
-        (_count - 1) * CommentModeTokens.minimumSegment +
-        insets;
+        segmentWidths.reduce(math.max) + (_count - 1) * minSegment + insets;
     return RepaintBoundary(
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -183,7 +193,7 @@ class _CommentModeBarState extends State<CommentModeBar>
           final width = allLabels
               ? fullWidth
               : iconsOnly
-              ? _count * CommentModeTokens.iconSegment + insets
+              ? _count * iconSegment + insets
               : compactWidth;
           final geometry = _ModeGeometry(
             widths,
@@ -245,39 +255,26 @@ class _CommentModeBarState extends State<CommentModeBar>
                         Positioned(
                           left: 0,
                           right: 0,
-                          top:
-                              (CommentModeTokens.hitHeight -
-                                  CommentModeTokens.trackHeight) /
-                              2,
-                          height: CommentModeTokens.trackHeight,
+                          top: (CommentModeTokens.hitHeight - trackHeight) / 2,
+                          height: trackHeight,
                           child: DecoratedBox(
                             key: const ValueKey('comment-mode-track'),
-                            decoration: BoxDecoration(
-                              color: t.isDark
-                                  ? t.surface
-                                  : MessageTokens.standardTrack(t, false),
-                              borderRadius: BorderRadius.circular(
-                                CommentModeTokens.trackHeight / 2,
-                              ),
+                            decoration: AppFaces.well(
+                              t,
+                              radius: trackHeight / 2,
                             ),
                           ),
                         ),
                         Positioned(
                           left: thumb.$1,
                           width: thumb.$2,
-                          top:
-                              (CommentModeTokens.hitHeight -
-                                  CommentModeTokens.thumbHeight) /
-                              2,
-                          height: CommentModeTokens.thumbHeight,
+                          top: (CommentModeTokens.hitHeight - thumbHeight) / 2,
+                          height: thumbHeight,
                           child: DecoratedBox(
                             key: const ValueKey('comment-mode-thumb'),
-                            decoration: BoxDecoration(
-                              color: MessageTokens.standardThumb(t, false),
-                              borderRadius: BorderRadius.circular(
-                                CommentModeTokens.thumbHeight / 2,
-                              ),
-                              boxShadow: MessageTokens.standardShadow(t, false),
+                            decoration: AppFaces.thumb(
+                              t,
+                              radius: thumbHeight / 2,
                             ),
                           ),
                         ),
@@ -335,7 +332,7 @@ class _ModeGeometry {
   final List<double>? fixedWidths;
   late final states = List.generate(labels.length, (selected) {
     final selectedWidth = iconsOnly
-        ? CommentModeTokens.iconSegment
+        ? (width - 2 * CommentModeTokens.inset) / labels.length
         : CommentModeTokens.leading +
               CommentModeTokens.iconSize +
               CommentModeTokens.labelGap +
@@ -541,6 +538,10 @@ class _ModeSegmentState extends State<_ModeSegment>
                                   maxLines: 1,
                                   softWrap: false,
                                   style: CommentModeTokens.labelStyle.copyWith(
+                                    fontWeight:
+                                        widget.compact && !widget.selected
+                                        ? FontWeight.w400
+                                        : FontWeight.w600,
                                     color: color.withValues(
                                       alpha: reveal * widget.fade,
                                     ),

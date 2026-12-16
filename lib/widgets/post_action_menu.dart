@@ -15,6 +15,7 @@ import '../data/user_group_levels.dart';
 import '../design/loading_tokens.dart';
 import '../design/icons.dart';
 import '../design/motion.dart';
+import '../design/surfaces.dart';
 import '../design/tokens.dart';
 import '../design/typography.dart';
 import '../di.dart' show accountLevels, userGroupLevels;
@@ -270,20 +271,42 @@ class _PostActionMenuState extends State<_PostActionMenu> {
         _rating != _RatingState.checking &&
         _rating != _RatingState.login;
     final t = AppTokens.of(context);
+    final text = post.content
+        .whereType<TextBlock>()
+        .map((block) => block.text)
+        .join('\n\n')
+        .trim();
     return SheetScaffold(
-      title: '更多操作',
-      contextLine:
-          '${post.author}，${widget.opening
+      showClose: false,
+      title:
+          '${post.author} · ${widget.opening
               ? '主帖'
               : post.floorIsKnown
-              ? '#${post.floor}'
+              ? '${post.floor} 楼'
               : '原楼层'}',
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            action('回复', AppIcons.reply, PostMenuAction.reply),
+            if (text.isNotEmpty)
+              Container(
+                key: const ValueKey('post-menu-excerpt'),
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: AppFaces.well(t, radius: 12),
+                child: Text(
+                  text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.subhead.copyWith(color: t.text2),
+                ),
+              ),
+            action('回复', AppIcons.quoteReply, PostMenuAction.reply),
             if (widget.loggedIn && widget.isSelf)
               action('补充', AppIcons.compose, PostMenuAction.supplement),
             if (widget.showComment)
@@ -332,11 +355,6 @@ class _PostActionMenuState extends State<_PostActionMenu> {
               title: '复制文字',
               icon: AppIcons.copy,
               onTap: () async {
-                final text = post.content
-                    .whereType<TextBlock>()
-                    .map((block) => block.text)
-                    .join('\n\n')
-                    .trim();
                 if (text.isEmpty) {
                   AppToast.show(context, '没有可复制的文字');
                   return;
@@ -369,7 +387,8 @@ class _PostActionMenuState extends State<_PostActionMenu> {
                   );
                 },
               ),
-            if (!widget.isSelf && post.authorUid?.isNotEmpty == true)
+            if (!widget.isSelf && post.authorUid?.isNotEmpty == true) ...[
+              const SizedBox(height: 12),
               action(
                 widget.blocked ? '解除黑名单' : '加入黑名单',
                 AppIcons.forbidden,
@@ -377,6 +396,7 @@ class _PostActionMenuState extends State<_PostActionMenu> {
                 destructive: !widget.blocked,
                 accent: widget.blocked,
               ),
+            ],
           ],
         ),
       ),
@@ -423,7 +443,11 @@ class _ActionRow extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 34),
             child: Row(
               children: [
-                Icon(icon, size: 22, color: color),
+                AppIcons.line(
+                  icon,
+                  size: 22,
+                  color: destructive ? color : t.text2,
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -434,7 +458,7 @@ class _ActionRow extends StatelessWidget {
                         style: AppType.body.copyWith(
                           color: color,
                           height: 1.35,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
                       if (subtitle != null)

@@ -183,7 +183,8 @@ void main() {
     expect(ratingChecks, 0);
     expect(client.requests, ['41', '48']);
 
-    await tester.tap(find.byTooltip('关闭'));
+    expect(find.byTooltip('关闭'), findsNothing);
+    await tester.tapAt(const Offset(4, 4));
     await tester.pumpAndSettle();
     uid = '9002';
     await tester.tap(find.text('打开'));
@@ -194,7 +195,8 @@ void main() {
     expect(ratingChecks, 1);
     expect(client.requests, ['41', '48']);
 
-    await tester.tap(find.byTooltip('关闭'));
+    expect(find.byTooltip('关闭'), findsNothing);
+    await tester.tapAt(const Offset(4, 4));
     await tester.pumpAndSettle();
     uid = '9001';
     now = now.add(const Duration(days: 7));
@@ -242,7 +244,8 @@ void main() {
     expect(find.text('评分'), findsOneWidget);
     expect(find.text('点评'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('关闭'));
+    expect(find.byTooltip('关闭'), findsNothing);
+    await tester.tapAt(const Offset(4, 4));
     await tester.pumpAndSettle();
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
@@ -263,11 +266,15 @@ void main() {
     );
     await tester.ensureVisible(find.text('关注'));
     await tester.tap(find.text('关注'));
-    for (var i = 0; i < 50 && find.text('更多操作').evaluate().isNotEmpty; i++) {
+    for (
+      var i = 0;
+      i < 50 && find.text('测试作者 · 2 楼').evaluate().isNotEmpty;
+      i++
+    ) {
       await tester.pump(const Duration(milliseconds: 16));
     }
     await tester.pump();
-    expect(find.text('更多操作'), findsNothing);
+    expect(find.text('测试作者 · 2 楼'), findsNothing);
     expect(index.isFollowed('25'), isTrue);
     expect(find.textContaining('已关注'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
@@ -276,11 +283,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('取消关注'));
     await tester.tap(find.text('取消关注'));
-    for (var i = 0; i < 50 && find.text('更多操作').evaluate().isNotEmpty; i++) {
+    for (
+      var i = 0;
+      i < 50 && find.text('测试作者 · 2 楼').evaluate().isNotEmpty;
+      i++
+    ) {
       await tester.pump(const Duration(milliseconds: 16));
     }
     await tester.pump();
-    expect(find.text('更多操作'), findsNothing);
+    expect(find.text('测试作者 · 2 楼'), findsNothing);
     expect(index.isFollowed('25'), isFalse);
     expect(find.text('已取消关注'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
@@ -288,10 +299,10 @@ void main() {
 
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
-    expect(find.text('更多操作'), findsOneWidget);
+    expect(find.text('测试作者 · 2 楼'), findsOneWidget);
     await index.setUid('901');
     await tester.pumpAndSettle();
-    expect(find.text('更多操作'), findsNothing);
+    expect(find.text('测试作者 · 2 楼'), findsNothing);
     expect(index.isFollowed('25'), isFalse);
   });
 
@@ -323,10 +334,11 @@ void main() {
         ],
       ),
     );
+    expect(tester.widget<Text>(find.text('第一段\n\n第二段')).maxLines, 2);
     await tester.tap(find.text('复制文字'));
     await tester.pumpAndSettle();
     expect(copied, '第一段\n\n第二段');
-    expect(find.text('更多操作'), findsNothing);
+    expect(find.text('测试作者 · 2 楼'), findsNothing);
   });
   testWidgets('missing rating link preflights before allowing form entry', (
     tester,
@@ -391,7 +403,8 @@ void main() {
       expect(calls, 1);
       expect(find.text('重试'), findsNothing);
       expect(find.byTooltip('重试评分检查'), findsNothing);
-      await tester.tap(find.byTooltip('关闭'));
+      expect(find.byTooltip('关闭'), findsNothing);
+      await tester.tapAt(const Offset(4, 4));
       await tester.pumpAndSettle();
       await tester.tap(find.text('打开'));
       await tester.pumpAndSettle();
@@ -470,7 +483,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.byTooltip('重试评分检查'), findsNothing);
-      await tester.tap(find.byTooltip('关闭'));
+      expect(find.byTooltip('关闭'), findsNothing);
+      await tester.tapAt(const Offset(4, 4));
       await tester.pumpAndSettle();
     }
   });
@@ -529,11 +543,11 @@ void main() {
     );
     changes.notifyListeners();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('更多操作'), findsOneWidget);
+    expect(find.text('测试作者 · 2 楼'), findsOneWidget);
     revision++;
     changes.notifyListeners();
     await tester.pumpAndSettle();
-    expect(find.text('更多操作'), findsNothing);
+    expect(find.text('测试作者 · 2 楼'), findsNothing);
     gate.complete(form());
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

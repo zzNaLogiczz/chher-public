@@ -117,7 +117,8 @@ void main() {
             posts: [
               post(1, 1, 'opening'),
               if (number == 2) post(30, 30, 'stored floor'),
-              if (number == 2) post(31, 31, 'next floor'),
+              // Keep this short thread near the viewport end after folding the metadata row.
+              if (number == 2) post(31, 31, 'next floor\nsecond line'),
             ],
           );
         },
@@ -487,6 +488,20 @@ void main() {
     final mixed = find.text('展开 3 条回复 · 2 条新', findRichText: true);
     final allNew = find.text('展开 1 条新回复', findRichText: true);
     expect(mixed, findsOneWidget);
+    for (final finder in [mixed, allNew]) {
+      final span =
+          tester
+                  .widget<Text>(
+                    find
+                        .ancestor(of: finder, matching: find.byType(Text))
+                        .first,
+                  )
+                  .textSpan!
+              as TextSpan;
+      final emphasis = span.children!.last.style!;
+      expect(emphasis.fontWeight, FontWeight.w600);
+      expect(emphasis.color, AppTokens.of(tester.element(finder)).text);
+    }
     expect(allNew, findsOneWidget);
     expect(find.text('+2'), findsNothing);
     // The count shares the label's line and lies inside the tap target.

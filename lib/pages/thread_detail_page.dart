@@ -24,6 +24,7 @@ import '../design/reading.dart';
 import '../design/list_end_tokens.dart';
 import '../design/feedback.dart';
 import '../design/thread_page_tokens.dart';
+import '../ui/hit_slop.dart';
 import '../design/scroll_progress.dart';
 import '../ui/press.dart';
 import '../design/motion.dart';
@@ -2201,7 +2202,10 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
           ),
           if (!_portalLanding)
             NavOverlay(
+              titleInset: ThreadPageTokens.inlineTitleInset,
+              inlineTitleStyle: ThreadPageTokens.inlineTitle,
               leading: ChromeButton(
+                flat: true,
                 icon: AppIcons.back,
                 tooltip: '返回',
                 onPressed: () => Navigator.of(context).maybePop(),
@@ -2928,15 +2932,12 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         final entry = _entries[i];
         if (_isFocusEntry(entry)) {
           _update(() {
-            final firstComment =
-                i + 1 == (_entryIndices[_ThreadReadEntry.headingKey] ?? -2) + 1;
             _scroll.fitShortEnd = true;
             _centerEntryKey = entry.key;
             _initialAnchorPixels =
                 -(MediaQuery.paddingOf(context).top +
                     NavOverlay.barHeight +
-                    12) +
-                (firstComment ? ThreadPageTokens.cardInset : 0);
+                    12);
             _titleAt = double.negativeInfinity;
             _commentsAt = double.negativeInfinity;
             _focusDone = true;
@@ -3702,12 +3703,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     if (anchor == null || !_entryIndices.containsKey(anchor.key)) return;
     _centerEntryKey = anchor.key;
     // Rebase the sliver at the same row and pixel before the next paint.
-    final firstReply =
-        _entryIndices[anchor.key] ==
-        (_entryIndices[_ThreadReadEntry.headingKey] ?? -2) + 1;
-    _scroll.position.correctPixels(
-      -anchor.y + (firstReply ? ThreadPageTokens.cardInset : 0),
-    );
+    _scroll.position.correctPixels(-anchor.y);
     _titleAt = double.negativeInfinity;
     _commentsAt = double.negativeInfinity;
   }
@@ -4074,11 +4070,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     );
   }
 
-  Widget _replyExpansion(
-    BuildContext context,
-    Post post, {
-    required bool last,
-  }) {
+  Widget _replyExpansion(BuildContext context, Post post) {
     final metrics = ReadingMetrics.of(context);
     final t = AppTokens.of(context);
     final remaining = _remainingReplies(post);
@@ -4087,22 +4079,14 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     final newCount = _expansionShowsCount(post, remaining)
         ? _hiddenNewReplies(post)
         : 0;
-    final bottomPadding = last && !finished
-        ? metrics.postVPad.clamp(
-            0.0,
-            ListEndTokens.markerPadding(
-              ThreadPageTokens.cardInset + _expansionTextInset(context, post),
-            ),
-          )
-        : metrics.postVPad;
     final content = finished
         ? const SizedBox.shrink()
         : Padding(
             padding: EdgeInsets.fromLTRB(
-              metrics.commentGutter + metrics.avatar + 10,
+              metrics.threadBodyInset,
               0,
               metrics.commentGutter,
-              bottomPadding,
+              0,
             ),
             child: Align(
               alignment: Alignment.centerLeft,
@@ -4119,38 +4103,39 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                         _replyReveal.isAnimating
                     ? null
                     : () => _expandReplies(post.pid),
-                child: Container(
-                  height: ThreadPageTokens.expansionHeight,
-                  padding: const EdgeInsets.symmetric(horizontal: 11),
-
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: ThreadPageTokens.expansionLineWidth,
-                        height: ThreadPageTokens.expansionLineHeight,
-                        color: t.text3,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text.rich(
-                          _expansionLabelSpan(
-                            post,
-                            remaining,
-                            label,
-                            newCount,
-                            t,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: ThreadPageTokens.expansionLabel.copyWith(
-                            color: t.text2,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: ThreadPageTokens.expansionPadding,
+                  ),
+                  child: SizedBox(
+                    height: ThreadPageTokens.expansionHeight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text.rich(
+                            _expansionLabelSpan(
+                              post,
+                              remaining,
+                              label,
+                              newCount,
+                              t,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ThreadPageTokens.expansionLabel.copyWith(
+                              color: t.text2,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 5),
-                      Icon(AppIcons.down, size: 13, color: t.text2),
-                    ],
+                        const SizedBox(width: 4),
+                        Icon(
+                          AppIcons.down,
+                          size: ThreadMetrics.metaSize,
+                          color: t.text2,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -4526,11 +4511,8 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                         _entryIndices[_ThreadReadEntry
                                             .headingKey] ??
                                         _entries.length + 1;
-                                    // A visible terminal row needs its final
-                                    // padding even during lazy preparation.
-                                    final last =
-                                        index > heading &&
-                                        _entryAt(index + 1) == null;
+                                    // 主楼直接铺在页面上，评论区才是卡片。
+                                    final openingRow = index < heading;
                                     if (entry.kind ==
                                         _ThreadEntryKind.newReplyDivider) {
                                       return Padding(
@@ -4560,17 +4542,6 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                       _openComposer(post);
                                     }
 
-                                    final previousPost = index > 1
-                                        ? _entries[index - 2].post
-                                        : null;
-                                    final followsOpening =
-                                        previousPost != null &&
-                                        postIsOpening(previousPost);
-                                    final openingHasFeedback =
-                                        followsOpening &&
-                                        (previousPost.rating?.isEmpty ==
-                                                false ||
-                                            previousPost.comments.isNotEmpty);
                                     final baseCard = switch (entry.kind) {
                                       _ThreadEntryKind.blocked => Padding(
                                         padding: EdgeInsets.fromLTRB(
@@ -4649,6 +4620,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                       _ThreadEntryKind.imageStack =>
                                         PostCard.block(
                                           post: post,
+                                          onReply: onReply,
                                           isOpening: postIsOpening(post),
                                           commentStyle:
                                               _grouped && !postIsOpening(post),
@@ -4705,17 +4677,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                           key: _commentsKey,
                                           padding: EdgeInsets.fromLTRB(
                                             metrics.gutter,
-                                            followsOpening
-                                                ? ThreadPageTokens
-                                                          .openingCommentsGap -
-                                                      metrics.postVPad -
-                                                      (openingHasFeedback
-                                                          ? FeedbackMetrics
-                                                                .bottom
-                                                          : 0)
-                                                : metrics.postVPad +
-                                                      ThreadPageTokens
-                                                          .commentHeadingGap,
+                                            ThreadPageTokens.openingCommentsGap,
                                             metrics.gutter,
                                             ThreadPageTokens
                                                 .commentHeadingBottom,
@@ -4748,11 +4710,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                           ),
                                         ),
                                       _ThreadEntryKind.replies =>
-                                        _replyExpansion(
-                                          context,
-                                          post,
-                                          last: last,
-                                        ),
+                                        _replyExpansion(context, post),
                                       _ThreadEntryKind.newReplyDivider =>
                                         const SizedBox.shrink(),
                                     };
@@ -4773,17 +4731,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                     final cardContent =
                                         entry.nested && !wideImageRow
                                         ? Container(
-                                            margin: EdgeInsets.only(
-                                              left:
-                                                  metrics.commentGutter +
-                                                  metrics.avatar,
-                                              right: metrics.commentGutter,
-                                            ),
                                             // Keep the visible gutter unchanged while
                                             // letting reply hit slop reach this inset.
-                                            padding: const EdgeInsets.only(
-                                              left: 10,
-                                              right: 8,
+                                            padding: EdgeInsets.only(
+                                              left: metrics.threadBodyInset,
+                                              right: metrics.commentGutter,
                                             ),
                                             child: card,
                                           )
@@ -4855,59 +4807,38 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                           content,
                                       ],
                                     );
-                                    if (index <= heading) {
+                                    if (index == heading) {
                                       return KeyedSubtree(
                                         key: _ThreadRowKey(entry.key),
                                         child: _landingFade(t, row),
                                       );
                                     }
-                                    final first = index == heading + 1;
-                                    return Padding(
+                                    if (openingRow) {
+                                      return KeyedSubtree(
+                                        key: _ThreadRowKey(entry.key),
+                                        child: _landingFade(t, row),
+                                      );
+                                    }
+                                    return KeyedSubtree(
                                       key: _ThreadRowKey(entry.key),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: ThreadPageTokens.cardMargin,
-                                      ),
                                       child: _landingFade(
                                         t,
-                                        ClipRRect(
-                                          borderRadius: BorderRadius.vertical(
-                                            top: first
-                                                ? const Radius.circular(
-                                                    ThreadPageTokens.cardRadius,
-                                                  )
-                                                : Radius.zero,
-                                            bottom: last
-                                                ? const Radius.circular(
-                                                    ThreadPageTokens.cardRadius,
-                                                  )
-                                                : Radius.zero,
-                                          ),
-                                          clipBehavior: Clip.hardEdge,
-                                          child: Padding(
-                                            padding: EdgeInsets.only(
-                                              top: first
-                                                  ? ThreadPageTokens.cardInset
-                                                  : 0,
-                                              bottom: last
-                                                  ? ThreadPageTokens.cardInset
-                                                  : 0,
-                                            ),
-                                            child: ContentFade(
-                                              background: t.bg,
-                                              opacity: _commentsOpacity,
-                                              child: CommentRowInteraction(
-                                                highlight: _heldReplies
-                                                    .putIfAbsent(
-                                                      post.pid,
-                                                      () =>
-                                                          ValueNotifier(false),
-                                                    ),
-                                                onLongPress: () =>
-                                                    _openPostActions(
-                                                      originalPost,
-                                                    ),
-                                                child: row,
-                                              ),
+                                        _commentTail(
+                                          entry.key,
+                                          ContentFade(
+                                            background: t.bg,
+                                            opacity: _commentsOpacity,
+                                            child: CommentRowInteraction(
+                                              highlight: _heldReplies
+                                                  .putIfAbsent(
+                                                    post.pid,
+                                                    () => ValueNotifier(false),
+                                                  ),
+                                              onLongPress: () =>
+                                                  _openPostActions(
+                                                    originalPost,
+                                                  ),
+                                              child: HitSlopRegion(child: row),
                                             ),
                                           ),
                                         ),
@@ -4941,7 +4872,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                       ),
                     ),
                   ),
-                // 顶栏只有返回圆钮;滚动后居中显示标题,顶部渐隐代替硬切
+                // 滚动后居中显示标题。
                 if (!_portalLanding)
                   Positioned(
                     top: 0,
@@ -4951,14 +4882,17 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                       child: ValueListenableBuilder<bool>(
                         valueListenable: _collapsedTitle,
                         builder: (context, collapsed, _) => NavOverlay(
+                          titleInset: ThreadPageTokens.inlineTitleInset,
+                          inlineTitleStyle: ThreadPageTokens.inlineTitle,
                           leading: ChromeButton(
+                            flat: true,
                             icon: AppIcons.back,
                             tooltip: '返回',
                             onPressed: () => Navigator.of(context).maybePop(),
                           ),
-                          // 原页面与阅读设置共用顶栏操作胶囊。
                           actions: [
                             ChromeGroup(
+                              flat: true,
                               key: const ValueKey('thread-reading-settings'),
                               items: [
                                 ChromeGroupItem(
@@ -5196,6 +5130,30 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     );
   }
 
+  // The first read retains row widgets built while entries are still being
+  // prepared, so a row's place in the card must be read when it paints, not
+  // when the row was first built. Every handoff step notifies
+  // [_initialViewport]; ordinary updates rebuild the rows anyway.
+  // Comments sit on the canvas like the opening post. Only the last one keeps
+  // the closing inset, measured again after each staged layout step.
+  Widget _commentTail(String key, Widget child) =>
+      ValueListenableBuilder<ReadingViewportLayout>(
+        valueListenable: _initialViewport,
+        child: child,
+        builder: (context, _, child) {
+          final index = _entryIndices[key] ?? -1;
+          final heading =
+              _entryIndices[_ThreadReadEntry.headingKey] ?? _entries.length + 1;
+          final last = index > heading && _entryAt(index + 1) == null;
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: last ? ThreadPageTokens.commentsBottom : 0,
+            ),
+            child: child,
+          );
+        },
+      );
+
   Widget _initialArrival(Widget? child) => _portalLanding
       ? child!
       : ChhersLoadingTransition(
@@ -5254,7 +5212,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       if (_loadedDetail?.viewCount case final count? when count > 0)
         '$count 查看',
       if (_replyCount case final count? when count > 0) '$count 回复',
-    ].join('　');
+    ].join(' · ');
     return Padding(
       padding: EdgeInsets.fromLTRB(
         metrics.gutter,
@@ -5293,14 +5251,17 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
           BalancedTitle(
             _loadedDetail?.title ?? widget.title,
             key: _titleKey,
-            style: threadTitleStyle(t),
+            style: threadTitleStyle(t, ReadingMetrics.of(context)),
           ),
           if (stats.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: ThreadPageTokens.statsGap),
               child: Text(
                 stats,
-                style: AppType.footnote.copyWith(color: t.text3),
+                style: AppType.footnote.copyWith(
+                  color: t.text3,
+                  fontFeatures: FeedbackMetrics.tabular,
+                ),
               ),
             )
           else if (_portalLanding) ...[
@@ -5395,7 +5356,6 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   }
 
   double _endMarkerGap(BuildContext context) {
-    final metrics = ReadingMetrics.of(context);
     var index = _entries.length - 1;
     if (index < 0) return ListEndTokens.markerGap;
     var entry = _entries[index];
@@ -5409,14 +5369,17 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     }
     final rowPadding = switch (entry.kind) {
       _ThreadEntryKind.replies =>
-        metrics.postVPad + _expansionTextInset(context, entry.post),
-      _ThreadEntryKind.whole || _ThreadEntryKind.footer =>
-        metrics.commentVPad + CommentMetaRow.textBottomInsetOf(context),
+        ThreadPageTokens.expansionPadding +
+            _expansionTextInset(context, entry.post),
+      _ThreadEntryKind.whole ||
+      _ThreadEntryKind.footer => ReadingMetrics.threadFooterInset,
       _ThreadEntryKind.blocked => ThreadPageTokens.cardInset,
       _ThreadEntryKind.newReplyDivider => ThreadPageTokens.cardInset,
       _ => 0.0,
     };
-    return ListEndTokens.markerPadding(ThreadPageTokens.cardInset + rowPadding);
+    return ListEndTokens.markerPadding(
+      ThreadPageTokens.commentsBottom + rowPadding,
+    );
   }
 
   double _expansionTextInset(BuildContext context, Post post) =>

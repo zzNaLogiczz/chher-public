@@ -70,7 +70,10 @@ List<NewsItem> _news(dom.Document doc) {
     final title = fullTitle.isEmpty ? cleanText(a.text) : fullTitle;
     // 区块标题那一条指向版块而不是帖子,自然被过滤掉
     if (tid == null || title.isEmpty || !seen.add(tid)) continue;
-    out.add(NewsItem(tid: tid, title: title));
+    final time = a.parent?.localName == 'li'
+        ? a.parent?.querySelector('time, .time, .date, .xg1')
+        : null;
+    out.add(NewsItem(tid: tid, title: title, timeRaw: time?.text.trim()));
   }
   return out;
 }

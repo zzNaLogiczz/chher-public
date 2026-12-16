@@ -343,7 +343,7 @@ void main() {
         );
         final scaffold = find.byType(SheetContentScaffold);
         final initialTop = tester.getTopLeft(scaffold).dy;
-        expect(initialTop, closeTo(32, .01));
+        expect(initialTop, closeTo(24 + AppSheetTokens.inset, .01));
         _expectVisible(tester, find.text('取消'));
         _expectVisible(tester, find.byKey(const ValueKey('interaction-send')));
         _expectVisible(
@@ -447,7 +447,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           tester.getTopLeft(find.byType(SheetContentScaffold)).dy,
-          closeTo(32, .01),
+          closeTo(24 + AppSheetTokens.inset, .01),
         );
         _expectVisible(tester, find.text('当前账号没有操作权限'));
         _expectVisible(tester, find.text('重新读取'));

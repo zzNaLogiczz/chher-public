@@ -283,6 +283,7 @@ void main() {
       '$mode preserves separated groups, standalone image and full gallery',
       (tester) async {
         final urls = [for (var i = 0; i < 5; i++) photo(i)];
+        var replies = 0;
         final value = post([
           const TextBlock('图片之前'),
           ImageBlock(urls[0]),
@@ -297,6 +298,7 @@ void main() {
           tester,
           PostCard(
             post: value,
+            onReply: () => replies++,
             isOpening: mode == 'opening',
             commentStyle: mode == 'comment' || mode == 'nested',
             nested: mode == 'nested',
@@ -409,6 +411,7 @@ void main() {
           ),
           findsOneWidget,
         );
+        expect(replies, 0, reason: '点击单图、滑动和展开图组都不能触发回复');
         expect(tester.takeException(), isNull);
       },
     );
@@ -813,8 +816,8 @@ void main() {
         final gallery = find.byType(ImageStackGallery);
         expect(gallery, findsOneWidget);
         final rect = tester.getRect(gallery);
-        expect(rect.left, closeTo(32, .01));
-        expect(rect.right, closeTo(390 - 32, .01));
+        expect(rect.left, closeTo(16, .01));
+        expect(rect.right, closeTo(390 - 16, .01));
         expect(find.text('本地作者'), findsOneWidget);
         final reply = find.byKey(const ValueKey('comment-reply-2'));
         await tester.scrollUntilVisible(

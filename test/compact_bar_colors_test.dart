@@ -72,12 +72,12 @@ void main() {
           final theme = buildAppTheme(brightness, style);
           final t = theme.extension<AppTokens>()!;
           final onLac = style == AppearanceStyle.cinnabar;
-          final foreground = onLac ? t.onLac : t.text;
-          final icons = onLac || brightness == Brightness.dark
-              ? Brightness.light
-              : Brightness.dark;
-
+          final feedInk = onLac ? t.onLac : t.text;
           Future<void> collapse(Widget page) async {
+            final icons =
+                (onLac && page is FeedPage) || brightness == Brightness.dark
+                ? Brightness.light
+                : Brightness.dark;
             await tester.pumpWidget(
               MaterialApp(
                 key: UniqueKey(),
@@ -117,7 +117,7 @@ void main() {
             expect(tester.takeException(), isNull);
           }
 
-          void expectTitle(String title, Finder scope) {
+          void expectTitle(String title, Finder scope, Color foreground) {
             final label = find.descendant(
               of: scope,
               matching: find.text(title),
@@ -127,8 +127,8 @@ void main() {
           }
 
           await collapse(const MePage());
-          final guestTitle = onLac ? '登录 CHH' : '未登录';
-          expectTitle(guestTitle, find.byType(SlidingCompactTitle));
+          const guestTitle = '未登录';
+          expectTitle(guestTitle, find.byType(SlidingCompactTitle), t.text);
           expect(
             find
                 .descendant(
@@ -142,11 +142,11 @@ void main() {
           await collapse(
             FeedPage(portalRepository: _Portal(), forumRepository: _Forums()),
           );
-          expectTitle('精选', find.byType(SlidingCompactTitle));
-          expectTitle('社区讨论', find.byType(SlidingCompactTitle));
+          expectTitle('精选', find.byType(SlidingCompactTitle), feedInk);
+          expectTitle('社区讨论', find.byType(SlidingCompactTitle), feedInk);
           expect(
             tester.widget<Icon>(find.byIcon(AppIcons.search)).color,
-            foreground,
+            feedInk,
           );
           final feed = tester.widget<LacquerTabScaffold>(
             find.byType(LacquerTabScaffold),
@@ -166,7 +166,7 @@ void main() {
             ),
           );
           final directory = find.byKey(const ValueKey('forum-directory-jump'));
-          expectTitle('互动区', directory);
+          expectTitle('互动区', directory, t.text);
           expect(
             tester
                 .widget<Icon>(
@@ -176,20 +176,17 @@ void main() {
                   ),
                 )
                 .color,
-            foreground,
+            t.text,
           );
 
           await collapse(MessagesPage(repository: FakeMessages()));
-          expect(
-            tester.widget<Icon>(find.byIcon(AppIcons.back)).color,
-            foreground,
-          );
+          expect(tester.widget<Icon>(find.byIcon(AppIcons.back)).color, t.text);
           final segments = tester.widgetList<AppSegmented<int>>(
             find.byType(AppSegmented<int>),
           );
           expect(segments.where((segment) => segment.compact), isNotEmpty);
           for (final segment in segments) {
-            expect(segment.onLac, onLac);
+            expect(segment.onLac, isFalse);
           }
           expect(tester.binding.transientCallbackCount, 0);
         },

@@ -1,7 +1,6 @@
 import 'dart:ui' show Tristate;
 
 import 'package:chh_app/data/rating_repository.dart';
-import 'package:chh_app/design/feedback.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/models/models.dart';
@@ -109,13 +108,13 @@ void main() {
   testWidgets('truncation refreshes for width, text and text scale', (
     tester,
   ) async {
-    await mount(tester, width: 280, reason: 'abcdefgh');
+    await mount(tester, width: 280, reason: 'abcdefghi');
     expect(row('用户0'), findsOneWidget);
-    await mount(tester, width: 700, reason: 'abcdefgh');
+    await mount(tester, width: 700, reason: 'abcdefghi');
     expect(row('用户0'), findsNothing);
-    await mount(tester, width: 390, reason: 'abcdefgh');
+    await mount(tester, width: 390, reason: 'abcdefghi');
     expect(row('用户0'), findsNothing);
-    await mount(tester, width: 390, scale: 2, reason: 'abcdefgh');
+    await mount(tester, width: 390, scale: 2, reason: 'abcdefghi');
     expect(row('用户0'), findsOneWidget);
     await mount(tester, width: 390, reason: '好');
     expect(row('用户0'), findsNothing);
@@ -295,12 +294,7 @@ void main() {
           final t = tokensFor(brightness, style);
           final press = tester.widget<PressHighlight>(row('用户0'));
           expect(press.color, t.pressed);
-          expect(
-            press.borderRadius,
-            BorderRadius.circular(
-              FeedbackMetrics.cardRadius - FeedbackMetrics.inset,
-            ),
-          );
+          expect(press.borderRadius, BorderRadius.zero);
           final gesture = await tester.startGesture(
             tester.getCenter(row('用户0')),
           );
@@ -328,7 +322,7 @@ void main() {
           await tester.pumpAndSettle();
           final text = tester.widget<Text>(fullReason());
           expect(text.style!.color, t.text2);
-          expect(text.style!.fontSize, 13.5);
+          expect(text.style!.fontSize, 13);
           expect(text.style!.height, 1.6);
           expect(tester.takeException(), isNull);
         },

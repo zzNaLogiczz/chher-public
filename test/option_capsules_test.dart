@@ -127,7 +127,7 @@ void main() {
       );
 
       testWidgets(
-        '$style $brightness floor rating capsule stays 36 high with fully rounded ends',
+        '$style $brightness floor rating uses a 36 high recessed well',
         (tester) async {
           await tester.pumpWidget(
             MaterialApp(
@@ -146,7 +146,7 @@ void main() {
           );
           final capsule = surface(find.byType(FloorFeedback));
           expect(tester.getSize(capsule).height, 36);
-          expect(radius(tester, capsule), 18);
+          expect(radius(tester, capsule), 14);
           expect(find.text('本地评分者'), findsOneWidget);
           expect(find.text('+5 邪恶指数'), findsOneWidget);
           expect(find.text('样例附言'), findsOneWidget);

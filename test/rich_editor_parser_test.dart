@@ -290,14 +290,54 @@ void main() {
       ('Kaiti SC', ContentFont.kai),
       ('楷体,KaiTi,STKaiti,Kaiti SC', ContentFont.kai),
       ('serif, KaiTi', ContentFont.kai),
+      ('仿宋', ContentFont.fangsong),
+      ('仿宋_GB2312', ContentFont.fangsong),
+      ('仿宋体', ContentFont.fangsong),
+      ('FangSong', ContentFont.fangsong),
+      ('STFangsong', ContentFont.fangsong),
     ]) {
-      final block = _parseBody('<font face="$face">文字</font>').single;
+      // 只给一部分字设字体，避免整楼同一字体被当成编辑器习惯。
+      final block = _parseBody(
+        '这一段是没有设置字体的正文<font face="$face">文字</font>',
+      ).single;
       expect(_style(block as TextBlock, '文字').font, font, reason: face);
     }
     final unknown =
         _parseBody('<font face="Arial,sans-serif">默认</font>').single
             as TextBlock;
     expect(unknown.nodes, isEmpty);
+  });
+
+  test('整楼同一字体交给阅读字体；局部字体和等宽字体保留', () {
+    List<InlineStyle?> styles(List<ContentBlock> blocks) => [
+      for (final block in blocks.whereType<TextBlock>())
+        for (final node in block.nodes.whereType<InlineText>()) node.style,
+    ];
+    final habit = _parseBody(
+      '<font face="宋体">出一块 4070 Ti，箱说全，个人自用无矿</font><br>'
+      '<font face="宋体" color="#ff0000">价格 4300 包邮</font>',
+    );
+    expect(styles(habit), isNotEmpty);
+    expect(styles(habit).map((style) => style?.font), everyElement(isNull));
+    expect(styles(habit).last?.color, 0xffff0000);
+
+    final poem = _parseBody(
+      '周末翻出外公的旧书，扉页上写着一行字：<br>'
+      '<font face="楷体">采菊东篱下</font><br>'
+      '字迹有点褪色了，纸也已经发黄。',
+    );
+    final line = poem.whereType<TextBlock>().firstWhere(
+      (block) => block.text.contains('采菊'),
+    );
+    expect(_style(line, '采菊东篱下').font, ContentFont.kai);
+
+    final table = _parseBody(
+      '<font face="Courier New">型号   频率<br>4070Ti 2790</font>',
+    );
+    expect(
+      styles(table).map((style) => style?.font),
+      everyElement(ContentFont.monospace),
+    );
   });
 
   test('段落对齐与标准有序列表保留，块后多余换行被折叠', () {

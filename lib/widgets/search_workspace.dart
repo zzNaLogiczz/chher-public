@@ -11,6 +11,7 @@ import 'expressive_controls.dart';
 import 'package:solar_icons/solar_icons.dart';
 
 import '../design/tokens.dart';
+import '../ui/grouped.dart';
 import '../design/thread_row_tokens.dart';
 import '../ui/feedback.dart';
 import '../models/models.dart';
@@ -224,6 +225,37 @@ class SearchStatusPanel extends StatelessWidget {
   }
 }
 
+/// 一整张卡包裹按需构建的结果，加载与完成共用同一套行槽。
+class SearchResultsList extends StatelessWidget {
+  const SearchResultsList({
+    super.key,
+    required this.count,
+    required this.builder,
+    this.footer,
+  });
+  final int count;
+  final IndexedWidgetBuilder builder;
+  final Widget? footer;
+  @override
+  Widget build(BuildContext context) => PlainRowScope(
+    inset: AppSpace.groupedRowInset,
+    child: ListView.builder(
+      primary: true,
+      padding: const EdgeInsets.only(top: 20),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      itemCount: count + (footer == null ? 0 : 1),
+      itemBuilder: (context, index) {
+        if (index == count) return footer;
+        return GroupedSlice(
+          first: index == 0,
+          last: index == count - 1,
+          child: builder(context, index),
+        );
+      },
+    ),
+  );
+}
+
 class SearchLoadingPanel extends StatelessWidget {
   const SearchLoadingPanel({super.key});
   @override
@@ -232,11 +264,9 @@ class SearchLoadingPanel extends StatelessWidget {
     liveRegion: true,
     child: ExcludeSemantics(
       child: LoadingPlaceholder(
-        child: ListView.builder(
-          primary: true,
-          padding: EdgeInsets.zero,
-          itemCount: ThreadRowTokens.searchSkeletonRows,
-          itemBuilder: (context, index) => const PlainRow(
+        child: SearchResultsList(
+          count: ThreadRowTokens.searchSkeletonRows,
+          builder: (context, index) => const PlainRow(
             verticalPadding: ThreadRowTokens.verticalPadding,
             child: SearchThreadRowLayout.skeleton(),
           ),

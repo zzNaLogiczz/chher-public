@@ -4,11 +4,14 @@ import 'dart:io';
 
 import 'package:chh_app/core/reading_prefs.dart';
 import 'package:chh_app/design/reading.dart';
+import 'package:chh_app/design/reading_fonts.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/models/models.dart';
 import 'package:chh_app/pages/article_page.dart';
 import 'package:chh_app/pages/thread_detail_page.dart';
 import 'package:chh_app/ui/app_button.dart';
+import 'package:chh_app/ui/balanced_title.dart';
+import 'package:chh_app/ui/chrome_button.dart';
 import 'package:chh_app/ui/reading_settings_sheet.dart';
 import 'package:chh_app/ui/segmented.dart';
 import 'package:chh_app/widgets/article_discussion_widgets.dart';
@@ -64,6 +67,7 @@ void main() {
         'imagesExpanded': false,
         'imagesStackHintSeen': false,
         'commentMode': 'threaded',
+        'font': 'system',
       });
       expect(File('${file().path}.tmp').existsSync(), isFalse);
       final restored = ReadingPrefsController(directory: () async => directory);
@@ -80,6 +84,7 @@ void main() {
         'imagesExpanded': false,
         'imagesStackHintSeen': false,
         'commentMode': 'threaded',
+        'font': 'system',
       });
     });
 
@@ -216,6 +221,36 @@ void main() {
       expect(delayed.prefs.imagesStackHintSeen, isTrue);
     });
 
+    test(
+      'font choice restores; old files and unknown names use the system font',
+      () async {
+        await controller.set(
+          const ReadingPrefs(
+            font: ReadingFont.wenkai,
+            fontSize: ReadingFontSize.l,
+          ),
+        );
+        expect(jsonDecode(await file().readAsString())['font'], 'wenkai');
+        final restored = ReadingPrefsController(
+          directory: () async => directory,
+        );
+        addTearDown(restored.dispose);
+        await restored.load();
+        expect(restored.prefs.font, ReadingFont.wenkai);
+        expect(restored.prefs.isDefault, isFalse);
+        await file().writeAsString(
+          '{"version":1,"fontSize":"l","lineHeight":"standard","layout":"comfy","font":"comicSans"}',
+        );
+        final unknown = ReadingPrefsController(
+          directory: () async => directory,
+        );
+        addTearDown(unknown.dispose);
+        await unknown.load();
+        expect(unknown.prefs.font, ReadingFont.system);
+        expect(unknown.prefs.fontSize, ReadingFontSize.l);
+      },
+    );
+
     test('unavailable storage preserves in-memory selection', () async {
       final unavailable = ReadingPrefsController(directory: () async => null);
       addTearDown(unavailable.dispose);
@@ -223,6 +258,29 @@ void main() {
       await unavailable.set(const ReadingPrefs(fontSize: ReadingFontSize.s));
       expect(unavailable.prefs.fontSize, ReadingFontSize.s);
     });
+  });
+
+  test('reading fonts compensate face size but keep the nominal step', () {
+    final smiley = ReadingMetrics.fromPrefs(
+      const ReadingPrefs(font: ReadingFont.smiley),
+    );
+    expect(smiley.nominalBodySize, 17);
+    expect(smiley.bodySize, closeTo(17 * 1.05, 1e-9));
+    expect(smiley.commentSize, closeTo(16 * 1.05, 1e-9));
+    expect(smiley.font.apply(const TextStyle()).fontFamily, 'SmileySans');
+    expect(
+      smiley.font.applySized(const TextStyle(fontSize: 24)).fontSize,
+      closeTo(24 * 1.05, 1e-9),
+    );
+    const system = ReadingMetrics.fromPrefs(ReadingPrefs());
+    expect(system.bodySize, 17);
+    expect(system.font.apply(const TextStyle()).fontFamily, isNull);
+    // 每种内置字体和它的预览字体都登记在 pubspec 里。
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    for (final font in ReadingFont.values.skip(1)) {
+      expect(pubspec, contains('- family: ${font.spec.family}\n'));
+      expect(pubspec, contains('- family: ${font.spec.preview}\n'));
+    }
   });
 
   test('all metric combinations match the specification and cap scaling', () {
@@ -251,8 +309,8 @@ void main() {
               metrics.sectionBand,
             ],
             layout == ReadingLayout.comfy
-                ? [20, 12, 32, 24, 44, 14, 24, 12, 8]
-                : [16, 8, 28, 22, 44, 14, 22, 8, 6],
+                ? [20, 12, 32, 24, 40, 14, 24, 12, 8]
+                : [16, 8, 28, 22, 40, 14, 22, 8, 6],
           );
           expect(
             metrics.textScaler(const TextScaler.linear(2)).scale(body),
@@ -525,11 +583,120 @@ void main() {
         find.byKey(const ValueKey('thread-reading-settings')),
         findsOneWidget,
       );
+      for (final key in [ChromeButton.surfaceKey, ChromeGroup.surfaceKey]) {
+        final surface = find.byKey(key);
+        final decoration =
+            tester.widget<DecoratedBox>(surface).decoration as BoxDecoration;
+        expect(tester.getSize(surface).height, 40);
+        expect(decoration.color, isNull);
+        expect(decoration.boxShadow, isNull);
+        expect(decoration.border, isNull);
+      }
+      expect(
+        tester.getSize(find.byKey(ChromeGroup.surfaceKey)),
+        const Size(124, 40),
+      );
+      for (final label in ['返回', '帖内搜索', '查看原页面', '阅读设置']) {
+        expect(tester.getSize(find.byTooltip(label)), const Size.square(44));
+      }
       expect(find.byTooltip('查看原页面'), findsOneWidget);
       await tester.tap(find.byTooltip('阅读设置'));
       await tester.pumpAndSettle();
-      expect(find.text('帖子和文章通用，随系统字号调整'), findsOneWidget);
+      expect(find.text('帖子和文章通用，字体只改标题和正文'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
+    });
+
+    testWidgets('font strip switches the title and posts live', (tester) async {
+      await tester.pumpWidget(
+        app(
+          ThreadDetailPage(
+            tid: 1,
+            title: '示例标题',
+            loadPage: (_, _, _) async => const ThreadDetail(
+              tid: 1,
+              title: '示例标题',
+              posts: [
+                Post(
+                  pid: 1,
+                  floor: 1,
+                  author: '楼主',
+                  authorUid: 'owner',
+                  timeRaw: '',
+                  content: [TextBlock('正文')],
+                ),
+                Post(
+                  pid: 2,
+                  floor: 2,
+                  author: '读者',
+                  authorUid: 'reader',
+                  timeRaw: '',
+                  content: [TextBlock('评论')],
+                ),
+              ],
+              page: PageInfo(current: 1, hasNext: false),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      TextStyle body(String text) => tester
+          .widget<RichContentText>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is RichContentText && widget.block.text == text,
+            ),
+          )
+          .style!;
+      TextStyle title() => tester
+          .widget<BalancedTitle>(
+            find.byWidgetPredicate(
+              (widget) => widget is BalancedTitle && widget.title == '示例标题',
+            ),
+          )
+          .style;
+      // 系统字体时沿用主题自带的字体族。
+      final systemFamily = body('正文').fontFamily;
+      expect(systemFamily, isNot('ChhersSerif'));
+      await tester.tap(find.byTooltip('阅读设置'));
+      await tester.pumpAndSettle();
+      final strip = find.byType(ReadingFontStrip);
+      for (final label in [
+        '系统字体',
+        '霞鹜新晰黑',
+        '思源宋体',
+        '朱雀仿宋',
+        '文楷',
+        '小赖字体',
+        '悠哉字体',
+        '得意黑',
+        '霞鹜漫黑',
+        '黑体',
+        '宋体 · 仿宋',
+        '楷体',
+        '手写',
+        '美术字',
+      ]) {
+        expect(
+          find.descendant(of: strip, matching: find.text(label)),
+          findsOneWidget,
+          reason: label,
+        );
+      }
+      await tester.tap(find.descendant(of: strip, matching: find.text('思源宋体')));
+      await tester.pumpAndSettle();
+      expect(controller.prefs.font, ReadingFont.notoSerif);
+      // 面板标题行和卡片各显示一次当前字体。
+      expect(find.text('思源宋体'), findsNWidgets(2));
+      expect(body('正文').fontFamily, 'ChhersSerif');
+      expect(body('正文').fontSize, closeTo(17 * .97, 1e-9));
+      expect(body('评论').fontFamily, 'ChhersSerif');
+      expect(title().fontFamily, 'ChhersSerif');
+      expect(find.text('标准 17'), findsOneWidget);
+      await tester.tap(find.widgetWithText(AppButton, '恢复默认'));
+      await tester.pumpAndSettle();
+      expect(controller.prefs.font, ReadingFont.system);
+      expect(body('正文').fontFamily, systemFamily);
+      expect(title().fontFamily, isNull);
     });
 
     testWidgets('article body reacts live and caps system scaling locally', (
@@ -553,6 +720,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      for (final key in [ChromeButton.surfaceKey, ChromeGroup.surfaceKey]) {
+        final surface = find.byKey(key);
+        final decoration =
+            tester.widget<DecoratedBox>(surface).decoration as BoxDecoration;
+        expect(tester.getSize(surface).height, 38);
+        expect(decoration.color, isNull);
+        expect(decoration.boxShadow, isNull);
+      }
       final body = find.byType(RichContentText).first;
       expect(tester.widget<RichContentText>(body).style?.fontSize, 17);
       await tester.runAsync(
@@ -591,6 +766,7 @@ void main() {
         ),
       );
       final body = find.byType(RichContentText);
+      // Comments read one step below the article body, as in 1.0.24.
       expect(tester.widget<RichContentText>(body).style?.fontSize, 16);
       await tester.runAsync(
         () => controller.set(

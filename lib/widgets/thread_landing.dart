@@ -24,13 +24,17 @@ class ThreadLandingChrome {
   }
 }
 
-TextStyle threadTitleStyle(AppTokens tokens) => TextStyle(
-  fontSize: ThreadPageTokens.titleSize,
-  height: ThreadPageTokens.titleHeight,
-  fontWeight: FontWeight.w700,
-  color: tokens.text,
-  letterSpacing: ThreadPageTokens.titleTracking,
-);
+/// 标题跟随阅读字体；不传 [metrics] 时用系统字。
+TextStyle threadTitleStyle(AppTokens tokens, [ReadingMetrics? metrics]) {
+  final style = TextStyle(
+    fontSize: ThreadPageTokens.titleSize,
+    height: ThreadPageTokens.titleHeight,
+    fontWeight: FontWeight.w700,
+    color: tokens.text,
+    letterSpacing: ThreadPageTokens.titleTracking,
+  );
+  return metrics == null ? style : metrics.font.applySized(style);
+}
 
 /// Use the real text metrics for reserved metadata without inventing values.
 class ThreadHeadingSpace extends StatelessWidget {
@@ -70,7 +74,7 @@ class ThreadLandingSkeleton extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final metrics = ReadingMetrics.of(context);
     final scaler = metrics.textScaler(MediaQuery.textScalerOf(context));
-    final titleStyle = threadTitleStyle(tokens);
+    final titleStyle = threadTitleStyle(tokens, metrics);
     Widget line(double width, double lineHeight) => SizedBox(
       height: lineHeight,
       child: Align(
@@ -134,7 +138,9 @@ class ThreadLandingSkeleton extends StatelessWidget {
             titleSlot(),
             const SizedBox(height: ThreadPageTokens.statsGap),
             const ThreadHeadingSpace(style: AppType.footnote),
-            SizedBox(height: ThreadPageTokens.headingBottom + metrics.postVPad),
+            SizedBox(
+              height: ThreadPageTokens.headingBottom + ThreadTokens.openingTop,
+            ),
             Visibility(
               visible: bars,
               maintainState: true,

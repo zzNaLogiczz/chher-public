@@ -221,9 +221,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
   static const AppTokens cinnabarLight = AppTokens(
     style: AppearanceStyle.cinnabar,
     // 暖纸基底(v2 从冷灰换成暖调,色相与漆面同带)
-    bg: Color(0xFFFFFDFC),
-    grouped: Color(0xFFF6F3F1),
-    surface: Color(0xFFFFFFFE),
+    bg: Color(0xFFF3EEE8),
+    grouped: Color(0xFFF3EEE8),
+    surface: Color(0xFFFFFDFA),
     surface2: Color(0xFFF1EBE9),
     fill: Color.fromRGBO(120, 104, 100, .12),
     fill2: Color.fromRGBO(120, 104, 100, .22),
@@ -232,7 +232,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     greenFill: Radix.green3Light,
     greenLine: Color.fromRGBO(51, 124, 86, .16),
     separator: Color.fromRGBO(70, 40, 34, .14),
-    pressed: Color(0xFFEDE8E6),
+    pressed: Color(0x0C4C2216),
     text: Color(0xFF201A19),
     text2: Color(0xFF6E6563),
     text3: Color(0xFF9E9694),
@@ -281,9 +281,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
   /// 朱砂 / 深色(1.0.8 定稿值)
   static const AppTokens cinnabarDark = AppTokens(
     style: AppearanceStyle.cinnabar,
-    bg: Color(0xFF0D0B0A),
-    grouped: Color(0xFF0D0B0A),
-    surface: Color(0xFF1B1817),
+    bg: Color(0xFF0C0908),
+    grouped: Color(0xFF0C0908),
+    surface: Color(0xFF1B1615),
     surface2: Color(0xFF272221),
     fill: Color.fromRGBO(130, 115, 110, .24),
     fill2: Color.fromRGBO(130, 115, 110, .36),
@@ -292,7 +292,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     greenFill: Radix.green3Dark,
     greenLine: Color.fromRGBO(105, 192, 144, .18),
     separator: Color.fromRGBO(110, 96, 92, .50),
-    pressed: Color(0xFF231F1F),
+    pressed: Color(0x4D000000),
     text: Color(0xFFEEEAE8),
     text2: Color(0xFFAFA7A5),
     text3: Color(0xFF726B6A),
@@ -351,8 +351,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
   /// 1.0.7 原值字面量。
   static const AppTokens mistyLight = AppTokens(
     style: AppearanceStyle.misty,
-    bg: Color(0xFFFFFFFF),
-    grouped: Color(0xFFF5F6F8),
+    bg: Color(0xFFF4F6F9),
+    grouped: Color(0xFFF4F6F9),
     surface: Color(0xFFFFFFFF),
     surface2: Color(0xFFEEF0F3),
     fill: Color.fromRGBO(118, 118, 128, .12),
@@ -362,9 +362,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
     greenFill: Color(0xFFE6F6EB), // 1.0.7 Radix.green3Light
     greenLine: Color.fromRGBO(33, 131, 88, .16),
     separator: Color.fromRGBO(60, 60, 67, .16),
-    pressed: Color(0xFFE5E5EA),
+    pressed: Color(0x0C182640),
     text: Color(0xFF1C2024),
-    text2: Color(0xFF6B6E76),
+    text2: Color(0xFF6A6D75),
     text3: Color(0xFFA0A3AB),
     accent: Color(0xFF0D74CE),
     accentFill: Color.fromRGBO(13, 116, 206, .12),
@@ -385,9 +385,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
     warnBorder: Color(0xFFF3D673),
     scrim: Color(0x6B1C2024),
     // 漆面组退化:渐变退成纸面纯色,漆面文字退成纸面文字
-    lacTop: Color(0xFFFFFFFF),
-    lacMid: Color(0xFFFFFFFF),
-    lacBot: Color(0xFFFFFFFF),
+    lacTop: Color(0xFFF4F6F9),
+    lacMid: Color(0xFFF4F6F9),
+    lacBot: Color(0xFFF4F6F9),
     onLac: Color(0xFF1C2024),
     onLac2: Color(0xFF6B6E76),
     onLac3: Color(0xFFA0A3AB),
@@ -410,9 +410,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
   /// 薄暮 / 深色(1.0.7 基线的深色组 + 同规则退化值)
   static const AppTokens mistyDark = AppTokens(
     style: AppearanceStyle.misty,
-    bg: Color(0xFF0B0B0C),
-    grouped: Color(0xFF0B0B0C),
-    surface: Color(0xFF1C1C1E),
+    bg: Color(0xFF08090B),
+    grouped: Color(0xFF08090B),
+    surface: Color(0xFF17181B),
     surface2: Color(0xFF26282C),
     fill: Color.fromRGBO(118, 118, 128, .24),
     fill2: Color.fromRGBO(118, 118, 128, .36),
@@ -421,7 +421,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     greenFill: Color(0xFF132D21), // 1.0.7 Radix.green3Dark
     greenLine: Color.fromRGBO(61, 214, 140, .18),
     separator: Color.fromRGBO(84, 84, 88, .60),
-    pressed: Color(0xFF2C2C2F),
+    pressed: Color(0x4D000000),
     text: Color(0xFFEDEEF0),
     text2: Color(0xFFA1A4AB),
     text3: Color(0xFF6E7179),
@@ -443,9 +443,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
     warnBg: Color(0xFF302008), // 1.0.7 Radix.amber3Dark
     warnBorder: Color(0xFF5C3D05),
     scrim: Color(0x941C2024),
-    lacTop: Color(0xFF0B0B0C),
-    lacMid: Color(0xFF0B0B0C),
-    lacBot: Color(0xFF0B0B0C),
+    lacTop: Color(0xFF08090B),
+    lacMid: Color(0xFF08090B),
+    lacBot: Color(0xFF08090B),
     onLac: Color(0xFFEDEEF0),
     onLac2: Color(0xFFA1A4AB),
     onLac3: Color(0xFF6E7179),
@@ -472,6 +472,32 @@ class AppTokens extends ThemeExtension<AppTokens> {
     AppSurface.content => bg,
     AppSurface.grouped => grouped,
   };
+
+  Color get canvas => bg;
+  Color get sheet => surface;
+  bool get _warm => style == AppearanceStyle.cinnabar;
+  Color get floating => !isDark
+      ? sheet
+      : _warm
+      ? const Color(0xff272120)
+      : const Color(0xff222428);
+  Color get thumb => !isDark
+      ? sheet
+      : _warm
+      ? const Color(0xff352d2b)
+      : const Color(0xff303238);
+  Color get wellSolid => isDark
+      ? (_warm ? const Color(0xff130f0e) : const Color(0xff101113))
+      : (_warm ? const Color(0xfff8f4f0) : const Color(0xfff4f5f8));
+  Color get hue => isDark
+      ? Colors.black
+      : _warm
+      ? const Color(0xff4c2216)
+      : const Color(0xff182640);
+  Color get highlight =>
+      (_warm ? const Color(0xffffe8dc) : Colors.white).withValues(alpha: .07);
+  Color get primaryInk => onAccent;
+  Color get primaryBase => _warm && isDark ? const Color(0xff8f2622) : accent;
 
   bool get isDark => bg.computeLuminance() < 0.3;
 
@@ -839,8 +865,8 @@ abstract final class AppRadii {
 /// 间距令牌
 abstract final class AppSpace {
   static const double screen = 20;
-  static const double groupInset = 16;
-  static const double groupLabelInset = 34;
+  static const double groupInset = 12;
+  static const double groupLabelInset = 28;
   static const double groupedRowInset = groupLabelInset - groupInset;
   static const double textButtonInset = 6;
   static const double rowInset = 16;
@@ -922,7 +948,7 @@ abstract final class ImageColors {
 
 /// Fixed metadata sizes from the thread detail design; reading text uses ReadingMetrics.
 abstract final class ThreadMetrics {
-  static const metaSize = 12.5;
+  static const metaSize = 13.0;
   static const headingSize = 20.0;
   static const pillRadius = 15.0;
   static const forumRadius = 13.0;
@@ -948,104 +974,112 @@ abstract final class AppRowTokens {
   static const valueHeight = 48.0;
 }
 
-/// Profile statistics with its inset navigation row, polish final §4.
+/// Profile statistics and navigation are separate sheets.
 abstract final class UserProfileTokens {
   static const cardRadius = 22.0;
-  static const cardInset = 4.0;
-  static const rowRadius = 18.0;
-  static const statisticsHeight = 68.0;
-  static const threadsHeight = 56.0;
+  static const progressRadius = 3.0;
+  static BoxDecoration progress(Color color) => BoxDecoration(
+    borderRadius: BorderRadius.circular(progressRadius),
+    gradient: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        Color.alphaBlend(Colors.white.withValues(alpha: .28), color),
+        color,
+      ],
+    ),
+  );
+  static const threadsHeight = 64.0;
 }
 
-/// Settings final, 2026-11-14. Insets keep card and pressed surfaces concentric.
+/// Settings groups and appearance swatches.
 abstract final class SettingsTokens {
   static const cardRadius = 22.0;
-  static const cardInset = 4.0;
   static const rowRadius = 18.0;
-  static const previewInset = 6.0;
-  static const previewRadius = 16.0;
-  static const previewHeight = 104.0;
-  static const previewGap = 12.0;
-  static const selectionWidth = 2.0;
-  static const radioSize = 20.0;
+  static const previewRadius = 12.0;
+  static const previewHeight = 92.0;
+  static const previewGap = 16.0;
+  static const selectionWidth = 1.5;
   static const modeHeight = 44.0;
-  static const modeInset = 4.0;
-  static const modeThumbHeight = 36.0;
   static const rowHeight = AppRowTokens.actionHeight;
-  static const logoutHeight = AppSizes.singleLineHeight;
-  static const logoRadius = 7.0;
   static const modeLabel = TextStyle(
-    fontSize: 13.5,
-    fontWeight: FontWeight.w500,
+    fontSize: 15,
+    fontWeight: FontWeight.w400,
     height: 1.4,
   );
   static const rowLabel = TextStyle(
-    fontSize: 16,
-    fontWeight: FontWeight.w500,
+    fontSize: 17,
+    fontWeight: FontWeight.w400,
     height: 1.4,
   );
-  static const valueLabel = TextStyle(fontSize: 14.5, height: 1.4);
+  static const valueLabel = TextStyle(fontSize: 15, height: 1.4);
   static const badgeLabel = TextStyle(
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: FontWeight.w600,
     height: 1.4,
   );
   static const confirmationTitle = TextStyle(
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: FontWeight.w700,
     height: 1.4,
   );
   static const confirmationButtonHeight = 52.0;
-  static Color modeThumb(AppTokens t) => !t.isDark
-      ? t.surface
-      : t.style == AppearanceStyle.misty
-      ? const Color(0xFF3A3A3D)
-      : const Color(0xFF3A3433);
-  static Color modeTrack(AppTokens t) => t.fill.withValues(
-    alpha: t.isDark
-        ? (t.style == AppearanceStyle.misty ? .18 : .16)
-        : (t.style == AppearanceStyle.misty ? .11 : .10),
+  static (int, int, int) previewColors(
+    AppearanceStyle style,
+    bool dark,
+  ) => switch ((style, dark)) {
+    (AppearanceStyle.misty, false) => (0xfff5f6f8, 0xffe3e9f5, 0xffffffff),
+    (AppearanceStyle.misty, true) => (0xff1c1c1e, 0xff26282c, 0xff3a3b40),
+    (AppearanceStyle.cinnabar, false) => (0xfff6f3f1, 0xffaf2025, 0xfffffffe),
+    (AppearanceStyle.cinnabar, true) => (0xff1b1817, 0xff5b1614, 0xff3a3433),
+  };
+  static const previewBarRadius = 6.0;
+  static BoxDecoration swatch(
+    AppTokens t,
+    double opacity,
+    List<BoxShadow> ring,
+  ) => BoxDecoration(
+    borderRadius: BorderRadius.circular(previewRadius),
+    boxShadow: [
+      BoxShadow(
+        color: t.accent.withValues(alpha: opacity),
+        spreadRadius: 2 + selectionWidth,
+      ),
+      BoxShadow(color: t.sheet.withValues(alpha: opacity), spreadRadius: 2),
+      if (opacity < 1) ...[
+        ...ring,
+        BoxShadow(
+          color: t.hue.withValues(alpha: .35 * (1 - opacity)),
+          offset: const Offset(0, 6),
+          blurRadius: 12,
+          spreadRadius: -8,
+        ),
+      ],
+    ],
   );
   static Color strongForeground(AppTokens t) => t.isDark ? t.bg : t.onAccent;
-  static List<BoxShadow> cardShadow(AppTokens t) => [
-    for (final shadow in t.shadowE1)
-      if (shadow.blurRadius > 0) shadow,
-  ];
-  static List<BoxShadow> thumbShadow(AppTokens t) => [
-    BoxShadow(
-      color: t.scrim.withValues(alpha: t.isDark ? .4 : .12),
-      offset: const Offset(0, 1),
-      blurRadius: 2,
-    ),
-  ];
 }
 
-/// 我的页定稿的身份与浮卡尺寸。
+/// 我的页身份卡、快捷入口和落款。
 abstract final class MeTokens {
-  static const identityInset = 16.0;
-  static const identityGap = 13.0;
-  static const identityTitleGap = 16.0;
+  static const identityGap = 16.0;
+  static const identityTitleGap = 20.0;
   static const identityAvatar = 56.0;
-  static const statsGap = 16.0;
-  static const statsHeight = 44.0;
+  static const statsGap = 20.0;
+  static const statsHeight = 40.0;
   static const labelGap = 2.0;
   static const metadataGap = 6.0;
   static const loginHeight = 32.0;
   static const loginPadding = EdgeInsets.symmetric(horizontal: 16, vertical: 6);
   static const actionTarget = 44.0;
-  static const groupRadius = 10.0;
-  static const groupInset = EdgeInsets.symmetric(horizontal: 7, vertical: 2);
-  static const colophonBottom = 28.0;
-  static const colophonClearance = 68.0;
   static const identityName = TextStyle(
-    fontSize: 21,
+    fontSize: 20,
     fontWeight: FontWeight.w700,
-    fontVariations: [FontVariation('wght', 750)],
-    height: 27 / 21,
+    height: 1.3,
     letterSpacing: -.3,
   );
   static const identityMeta = TextStyle(
-    fontSize: 12.5,
+    fontSize: 13,
     height: 1.4,
     fontFeatures: [FontFeature.tabularFigures()],
   );
@@ -1053,88 +1087,62 @@ abstract final class MeTokens {
     fontSize: 12,
     fontWeight: FontWeight.w600,
   );
-  static const homeLabel = TextStyle(
-    fontSize: 13.5,
-    fontWeight: FontWeight.w600,
-  );
+  static const homeLabel = TextStyle(fontSize: 13, fontWeight: FontWeight.w600);
   static const loginLabel = TextStyle(
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: FontWeight.w600,
     height: 1.4,
   );
   static const statNumber = TextStyle(
     fontSize: 20,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
     height: 1.2,
     letterSpacing: -.2,
     fontFeatures: [FontFeature.tabularFigures()],
   );
   static const statLabel = TextStyle(fontSize: 12, height: 1.2);
   static const homeChevron = 12.0;
-  static const cardRadius = 22.0;
   static const innerRadius = 18.0;
   static const cardGap = 12.0;
-  static const entryLabel = 12.5;
-  static const avatar = 62.0;
-  static const nameSize = 25.0;
+  static const entryLabel = 12.0;
   static const compactAvatar = 28.0;
-  static const headerTail = 34.0;
-  static List<BoxShadow> cardShadow(AppTokens t) => [
-    for (final shadow in t.shadowE1)
-      if (shadow.blurRadius > 0) shadow,
-  ];
-  static List<BoxShadow> floatingShadow(AppTokens t) => [
-    for (final shadow in t.shadowE2)
-      if (shadow.blurRadius > 0) shadow,
-  ];
-  static const overlap = 34.0;
-  static Color glass(AppTokens t) => t.style == AppearanceStyle.cinnabar
-      ? t.onLac.withValues(alpha: t.isDark ? .10 : .15)
-      : t.surface.withValues(alpha: t.isDark ? .08 : .72);
-}
-
-/// 本期精选封面定稿的静态图像与排版尺寸。
-abstract final class HomeCoverTokens {
-  static const titleSize = 24.0;
-  static const inset = 20.0;
-  static const portraitThreshold = .9;
-  static const portraitAlignment = Alignment(0, -.24);
-  static const parallaxFactor = .15;
-  static const parallaxLimit = 24.0;
-  static const blur = 28.0;
-  static const blurDecodeWidth = 128;
-  static const backdropBrightness = .68;
-  static const portraitFade = Duration(milliseconds: 600);
+  static TextStyle signature(AppTokens t) => TextStyle(
+    fontSize: 12,
+    height: 1.3,
+    fontWeight: FontWeight.w400,
+    color: t.isDark
+        ? Colors.white.withValues(alpha: .16)
+        : t.hue.withValues(alpha: .30),
+    letterSpacing: 4,
+    shadows: [
+      Shadow(
+        color: (t.isDark ? Colors.black : Colors.white).withValues(alpha: .9),
+        offset: Offset(0, t.isDark ? -1 : 1),
+      ),
+    ],
+  );
 }
 
 /// 精选定稿：同心卡片和固定封面比例。
 abstract final class HomeTokens {
-  static const rowInset = 14.0;
-  static List<BoxShadow> cardShadow(AppTokens t) =>
-      t.shadowE1.where((s) => s.blurRadius > 0).toList();
-  static List<BoxShadow> floatingShadow(AppTokens t) =>
-      t.shadowE2.where((s) => s.blurRadius > 0).toList();
-  static const inset = 16.0;
-  static const featureOverlap = 40.0;
+  static const rowInset = 12.0;
+  static const inset = 12.0;
+  static const newsTimeWidth = 34.0;
   static const cardRadius = 22.0;
   static const cardPadding = 4.0;
   static const rowRadius = 18.0;
   static const shelfRadius = 22.0;
   static const shelfImageRadius = 16.0;
   static const shelfPadding = 6.0;
-  static const shelfWidth = 252.0;
+  static const shelfWidth = 196.0;
   static const shelfGap = 12.0;
-  static const shelfImageRatio = 3 / 2;
-  static const rowTitleSize = 16.0;
+  static const shelfImageRatio = 184 / 104;
   static const shelfTitleSize = 15.0;
-  static const newsDot = 6.0;
-  static double featureHeight(double width) =>
-      (width * 1.1).clamp(360.0, 480.0);
 }
 
 /// Shared tab chrome dimensions from the confirmed November prototypes.
 abstract final class TabChromeTokens {
-  static const titleTop = 28.0;
+  static const titleTop = 20.0;
   static const eyebrowHeight = 18.0;
   static const eyebrowGap = 2.0;
   static const pinnedActionTop = 4.0;
@@ -1157,30 +1165,13 @@ abstract final class TabChromeTokens {
               .withValues(alpha: opacity),
         ],
       );
-  static List<RadialGradient> mistGradients(AppTokens t) {
-    final blue = t.isDark ? const Color(0xFF18213A) : const Color(0xFFE3EBF8);
-    final violet = t.isDark ? const Color(0xFF231B33) : const Color(0xFFEEE7F6);
-    return [
-      RadialGradient(
-        center: Alignment.topLeft,
-        radius: 1.0,
-        colors: [blue, blue.withValues(alpha: 0)],
-      ),
-      RadialGradient(
-        center: Alignment.topRight,
-        radius: .8,
-        colors: [violet, violet.withValues(alpha: 0)],
-      ),
-    ];
-  }
-
   static const reverseRadius = 16.0;
   static const seamOverlap = 34.0;
   static const paperTopInset = 6.0;
   static const headerTop = 16.0;
   static const editorialBottom = 12.0;
   static const headerBottom = 32.0;
-  static const pageInset = 20.0;
+  static const pageInset = 28.0;
   static const actionInset = 72.0;
   static const actionSize = 44.0;
   static const titleTravel = 28.0;
@@ -1189,31 +1180,20 @@ abstract final class TabChromeTokens {
   static const pullResistance = 180.0;
 }
 
-/// Forum directory final, 2026-11-15.
 abstract final class ForumDirectoryTokens {
-  static const paperTopInset = TabChromeTokens.paperTopInset;
-  static const sectionPadding = EdgeInsets.fromLTRB(
-    AppSpace.groupLabelInset,
-    26,
-    AppSpace.groupLabelInset,
-    10,
-  );
-  static const markerSize = 36.0;
-  static const markerRadius = 12.0;
-  static const markerIconSize = 20.0;
-  static const markerLightTintAlpha = .13;
-  static const markerDarkTintAlpha = .30;
-  static const markerDarkIconBlend = .5;
-  static const dotSize = 5.0;
-  static const cardRadius = 22.0;
+  static const sectionPadding = EdgeInsets.fromLTRB(28, 28, 28, 12);
+  static const markerIconSize = 26.0;
   static const cardInset = 4.0;
   static const rowRadius = 18.0;
-  static const rowGap = 13.0;
-  static const rowPadding = EdgeInsets.fromLTRB(12, 12, 14, 12);
+  static const rowGap = 18.0;
+  static const rowPadding = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
   static const heading = TextStyle(fontSize: 20, fontWeight: FontWeight.w700);
-  static const name = TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
-  static const metadata = TextStyle(fontSize: 12.5, height: 1.4);
-  static const count = TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600);
+  static const name = TextStyle(
+    fontSize: 17,
+    fontWeight: FontWeight.w600,
+    height: 1.45,
+  );
+  static const metadata = TextStyle(fontSize: 13, height: 1.4);
 }
 
 /// Message list card geometry from the confirmed November design.
@@ -1221,20 +1201,21 @@ abstract final class MessageListTokens {
   static const stateMinHeight = 260.0;
   static const labelHeight = 44.0;
   static const cardRadius = 22.0;
-  static const inset = 16.0;
-  static const cardPadding = 4.0;
+  static const inset = AppSpace.groupInset;
+  static const cardPadding = 6.0;
   static const labelPadding = EdgeInsets.fromLTRB(
     AppSpace.groupLabelInset,
-    16,
+    8,
     AppSpace.groupLabelInset,
-    6,
+    0,
   );
-  static List<BoxShadow> cardShadow(AppTokens t) =>
-      t.shadowE1.where((s) => s.blurRadius > 0).toList();
 }
 
 /// Compact comment mode selector, polish final §3 (2026-11-16).
 abstract final class CommentModeTokens {
+  static const compactTrackHeight = 34.0;
+  static const compactTrackRadius = 18.0;
+  static const compactThumbHeight = compactTrackHeight - 2 * inset;
   static const trackHeight = 32.0;
   static const hitHeight = 44.0;
   static const inset = 2.0;

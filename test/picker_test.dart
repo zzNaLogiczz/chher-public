@@ -241,9 +241,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('评论'), findsOneWidget);
     expect(find.text('23'), findsOneWidget);
-    final context = tester.widget<Text>(
-      find.text('示例硬件评测'),
-    );
+    final context = tester.widget<Text>(find.text('示例硬件评测'));
     expect(context.maxLines, 1);
     expect(context.overflow, TextOverflow.ellipsis);
     expect(context.style!.color, AppTokens.light.text3);
@@ -337,7 +335,7 @@ void sheetTests() {
     expect(closeRight, moreOrLessEquals(surfaceRight - 8, epsilon: .5));
   });
 
-  testWidgets('sheet surface paints no blurred shadow over the scrim', (
+  testWidgets('sheet surface uses a floating shadow over the scrim', (
     tester,
   ) async {
     await openShortSheet(tester);
@@ -353,6 +351,7 @@ void sheetTests() {
     final shadows = decoration is ShapeDecoration
         ? decoration.shadows
         : (decoration as BoxDecoration).boxShadow;
-    expect(shadows ?? const [], isEmpty);
+    expect(shadows!.last.blurRadius, 44);
+    expect(shadows.last.offset, const Offset(0, 22));
   });
 }

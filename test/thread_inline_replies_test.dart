@@ -78,7 +78,9 @@ void main() {
     void expectFixedSpacing() {
       expect(fixture.card(4), findsOneWidget);
       final marker = tester.getRect(find.byType(ReadingListEnd));
-      final capsule = tester.getRect(find.byType(ComposeCapsule));
+      final capsule = tester.getRect(
+        find.byKey(const ValueKey('reading-float')),
+      );
       expect(capsule.top - marker.bottom, closeTo(24, .01));
     }
 
@@ -122,14 +124,17 @@ void main() {
         final last = tester.getRect(find.text('展开 1 条回复'));
         final marker = tester.getRect(find.byType(ReadingListEnd));
         final bar = tester.getRect(find.byType(ReadingBar));
-        final capsule = tester.getRect(find.byType(ComposeCapsule));
+        final capsule = tester.getRect(
+          find.byKey(const ValueKey('reading-float')),
+        );
         final viewport = tester.getRect(find.byType(CustomScrollView));
-        expect(marker.top - last.bottom, closeTo(24, .01));
+        final edgeGap = 18 + (44 - last.height) / 2;
+        expect(marker.top - last.bottom, closeTo(edgeGap, .01));
         expect(capsule.top - marker.bottom, closeTo(24, .01));
-        expect(bar.height, 24 + 48 + 10 + bottom);
+        expect(bar.height, 24 + 52 + 6 + bottom);
         expect(
           viewport.bottom - last.bottom,
-          closeTo(24 + marker.height + bar.height, .01),
+          closeTo(edgeGap + marker.height + bar.height, .01),
         );
       },
     );
@@ -199,7 +204,9 @@ void main() {
         expect(loads, 1);
       }
       final refresh = tester
-          .state<ChhersRefreshIndicatorState>(find.byType(ChhersRefreshIndicator))
+          .state<ChhersRefreshIndicatorState>(
+            find.byType(ChhersRefreshIndicator),
+          )
           .show();
       await tester.pumpAndSettle();
       await refresh;

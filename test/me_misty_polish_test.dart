@@ -1,3 +1,4 @@
+import 'package:chh_app/design/surfaces.dart';
 import 'dart:async';
 
 import 'package:chh_app/data/space_repository.dart';
@@ -166,10 +167,26 @@ void main() {
         await tester.pumpAndSettle();
         final badge = tester.widget<LevelBadge>(find.byType(LevelBadge));
         expect(badge.gid, 41);
-        expect(badge.onLacquer, style == AppearanceStyle.cinnabar);
+        expect(
+          find.descendant(
+            of: find.byType(LevelBadge),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is DecoratedBox &&
+                  widget.decoration is BoxDecoration &&
+                  (widget.decoration as BoxDecoration).gradient != null,
+            ),
+          ),
+          findsWidgets,
+        );
+        expect(tester.getSize(find.byType(LevelBadge)).height, 20);
         expect(find.text('能天使'), findsOneWidget);
         expect(find.text('测试用户组'), findsNothing);
-        expect(tester.getBottomLeft(find.text('Chhers')).dy, 844 - 84 - 28);
+        expect(
+          tester.getTopLeft(find.text('Chhers')).dy -
+              tester.getBottomLeft(find.byKey(const ValueKey('me-tools'))).dy,
+          36,
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -185,7 +202,7 @@ void main() {
       profiles.respond = (_) => pending.future;
       await tester.pumpWidget(_app(brightness: brightness));
       final before = tester.getRect(_card);
-      expect(tester.getSize(_placeholder).height, 44);
+      expect(tester.getSize(_placeholder).height, 40);
       expect(find.text('积分'), findsNothing);
       pending.complete(_profile('42'));
       await tester.pumpAndSettle();
@@ -207,8 +224,8 @@ void main() {
         );
       }
       expect(profiles.requests, [('42', false)]);
-      expect(tester.getSize(_stats).height, 44);
-      expect(tester.getSize(find.byType(LacEntryStrip)).height, 90);
+      expect(tester.getSize(_stats).height, 40);
+      expect(tester.getSize(find.byType(LacEntryStrip)).height, 78);
       final avatar = find.descendant(
         of: _card,
         matching: find.byType(AccountAvatar),
@@ -219,7 +236,11 @@ void main() {
       )) {
         expect(tester.getSize(find.byWidget(row)).height, 52);
       }
-      expect(tester.getBottomLeft(find.text('Chhers')).dy, 844 - 84 - 28);
+      expect(
+        tester.getTopLeft(find.text('Chhers')).dy -
+            tester.getBottomLeft(find.byKey(const ValueKey('me-tools'))).dy,
+        36,
+      );
       final scroll = tester
           .widget<LacquerTabScaffold>(find.byType(LacquerTabScaffold))
           .controller;
@@ -707,17 +728,12 @@ void main() {
           find.descendant(of: strip, matching: find.byType(DecoratedBox)).first,
         );
         final t = AppTokens.of(tester.element(strip));
-        expect(
-          (box.decoration as ShapeDecoration).shadows,
-          style == AppearanceStyle.misty
-              ? MeTokens.cardShadow(t)
-              : MeTokens.floatingShadow(t),
-        );
+        expect(box.decoration, AppFaces.sheet(t));
         if (style == AppearanceStyle.cinnabar) {
-          expect(_card, findsNothing);
-          expect(_stats, findsNothing);
+          expect(_card, findsOneWidget);
+          expect(_stats, findsOneWidget);
           expect(profiles.requests, [('42', false)]);
-          expect(find.text('chh'), findsOneWidget);
+          expect(find.text('chh'), findsNothing);
         }
         await tester.pumpWidget(
           _app(

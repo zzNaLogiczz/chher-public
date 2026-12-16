@@ -64,13 +64,13 @@ class AppSheetRoute<T> extends ModalSheetRoute<T> {
   @override
   Widget buildViewport(BuildContext context, Widget child) {
     Widget viewport(BuildContext context) {
-      final inset = docked ? 0.0 : AppSheetTokens.inset;
       return SheetViewport(
         padding: EdgeInsets.fromLTRB(
-          inset,
-          MediaQuery.viewPaddingOf(context).top + AppSheetTokens.inset,
-          inset,
-          docked ? MediaQuery.viewInsetsOf(context).bottom : inset,
+          0,
+          MediaQuery.viewPaddingOf(context).top +
+              (docked ? AppSheetTokens.composerTop : AppSheetTokens.inset),
+          0,
+          docked ? MediaQuery.viewInsetsOf(context).bottom : 0,
         ),
         child: child,
       );

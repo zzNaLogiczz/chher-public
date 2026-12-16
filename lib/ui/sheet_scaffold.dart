@@ -9,11 +9,11 @@ import 'package:smooth_sheets/smooth_sheets.dart';
 
 import '../design/icons.dart';
 import '../design/motion.dart';
-import '../design/shapes.dart';
 import '../design/sheet_tokens.dart';
 import 'sheet_route.dart';
 export 'sheet_route.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/typography.dart';
 import 'press.dart';
 
@@ -105,10 +105,7 @@ class SheetHeader extends StatelessWidget {
             height: 21,
             child: Center(
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: t.fill2,
-                  borderRadius: BorderRadius.circular(AppRadii.bar),
-                ),
+                decoration: AppFaces.well(t, radius: 3),
                 child: const SizedBox(width: 36, height: 5),
               ),
             ),
@@ -256,6 +253,7 @@ Future<T?> showAppSheet<T>(
   bool fadeWhenReduced = false,
   bool holdViewInsetsOnExit = false,
   bool avoidKeyboard = false,
+  Color? barrierColor,
 }) {
   final t = AppTokens.of(context);
   final reduced = MediaQuery.disableAnimationsOf(context);
@@ -276,7 +274,7 @@ Future<T?> showAppSheet<T>(
         ),
         child: SafeArea(top: false, child: builder(context)),
       ),
-      barrierColor: t.scrim,
+      barrierColor: barrierColor ?? t.scrim,
       reduced: reduced,
       fadeWhenReduced: fadeWhenReduced,
       holdViewInsetsOnExit: holdViewInsetsOnExit,
@@ -284,10 +282,7 @@ Future<T?> showAppSheet<T>(
   );
 }
 
-/// 弹层面:四角 40 连续曲率圆角、surface 底;自带 Sheet 的弹层也用它
-///
-/// 不画 e3 阴影:弹层下面总有遮罩,阴影看不出来,而对整张弹层做模糊
-/// 在真机上每帧要 Raster 约 8ms(QA12)。透明 Material 给文字默认样式。
+/// 弹层贴底，仅上方两角裁切。
 class AppSheetSurface extends StatelessWidget {
   final Widget child;
   const AppSheetSurface({super.key, required this.child});
@@ -295,16 +290,19 @@ class AppSheetSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    const radius = BorderRadius.all(Radius.circular(AppSheetTokens.radius));
-    final shape = kContinuousCorners
-        ? const RoundedSuperellipseBorder(borderRadius: radius)
-        : const RoundedRectangleBorder(borderRadius: radius);
-    final content = Material(type: MaterialType.transparency, child: child);
+    const radius = BorderRadius.vertical(
+      top: Radius.circular(AppSheetTokens.radius),
+    );
     return DecoratedBox(
-      decoration: ShapeDecoration(color: t.surface, shape: shape),
-      child: kContinuousCorners
-          ? ClipRSuperellipse(borderRadius: radius, child: content)
-          : ClipRRect(borderRadius: radius, child: content),
+      decoration: AppFaces.floating(
+        t,
+        radius: AppSheetTokens.radius,
+        docked: true,
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Material(type: MaterialType.transparency, child: child),
+      ),
     );
   }
 }

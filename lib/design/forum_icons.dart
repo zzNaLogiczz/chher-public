@@ -10,6 +10,10 @@ const _forumIconRules = [
   (keywords: ['建议', '意见', '投诉'], icon: SolarIconsOutline.mailbox),
   (keywords: ['勋章'], icon: SolarIconsOutline.medalStar),
   (keywords: ['交易'], icon: SolarIconsOutline.tagPrice),
+  (keywords: ['电脑讨论'], icon: SolarIconsOutline.display),
+  (keywords: ['桌面与外设'], icon: SolarIconsOutline.keyboard),
+  (keywords: ['摄影'], icon: SolarIconsOutline.camera),
+  (keywords: ['手机与平板'], icon: SolarIconsOutline.smartphone2),
   (keywords: ['电脑', '硬件'], icon: SolarIconsOutline.cpuBolt),
   (keywords: ['新品', '纽斯'], icon: SolarIconsOutline.starsMinimalistic),
   (keywords: ['家居'], icon: SolarIconsOutline.sofa_2),
@@ -44,9 +48,30 @@ IconData forumIconForName(String name) {
 /// Category descriptions never determine the marker color.
 Color forumCategoryTint(String name, AppTokens t) {
   final title = forumCategoryName(name).title;
-  if (title.contains('讨论')) return t.tintDai;
-  if (title.contains('互动')) return t.tintTan;
-  if (title.contains('分享')) return t.tintCi;
-  if (title.contains('站务')) return t.tintMo;
+  final red = t.style == AppearanceStyle.cinnabar;
+  if (title.contains('讨论') || title.contains('收藏')) {
+    return t.isDark ? const Color(0xffbaa7ff) : const Color(0xff8e4ec6);
+  }
+  if (title.contains('互动')) {
+    return t.isDark
+        ? const Color(0xffff977d)
+        : red
+        ? const Color(0xffc2410c)
+        : const Color(0xffe5590a);
+  }
+  if (title.contains('分享')) {
+    return t.isDark
+        ? const Color(0xff0bd8b6)
+        : red
+        ? const Color(0xff2b8a6e)
+        : const Color(0xff12a594);
+  }
+  if (title.contains('站务')) {
+    return t.isDark
+        ? const Color(0xff70b8ff)
+        : red
+        ? const Color(0xff3b6bb0)
+        : const Color(0xff0d74ce);
+  }
   return t.tintZhe;
 }

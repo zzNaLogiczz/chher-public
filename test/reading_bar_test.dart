@@ -52,8 +52,8 @@ void main() {
       final favorite = tester.getRect(find.byKey(ReadingBar.favoriteKey));
       final compose = tester.getRect(find.byType(ComposeCapsule));
       expect(favorite.size, const Size(44, 44));
-      expect(favorite.right, lessThan(compose.left));
-      expect(compose.right, lessThan(originalRight.left));
+      expect(favorite.right, equals(compose.left));
+      expect(compose.right, equals(originalRight.left));
       expect(tester.getRect(find.byKey(ReadingBar.actionKey)), originalRight);
       expect(find.byTooltip('收藏'), findsOneWidget);
       await tester.tap(find.byKey(ReadingBar.favoriteKey));
@@ -117,7 +117,7 @@ void main() {
   });
 
   testWidgets(
-    'circle shows the count in the body and back-to-top in comments',
+    'button shows the count in the body and back-to-top in comments',
     (tester) async {
       var shown = 0, top = 0, composed = 0;
       Widget bar(bool inComments) => app(
@@ -168,46 +168,89 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(tester.widget<Text>(find.text('写评论…')).maxLines, 1);
+    expect(
+      tester.getSize(find.byType(ComposeCapsule)).width,
+      greaterThanOrEqualTo(44),
+    );
+    expect(find.text('1234'), findsOneWidget);
   });
 
-  testWidgets('thread bar has a 24dp paper fade and an accent count badge', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      app(
-        ReadingBar(
-          placeholder: '写回复…',
-          threadStyle: true,
-          onCompose: () {},
-          count: 9,
-          inComments: false,
-          onShowComments: () {},
-          onBackToTop: () {},
+  testWidgets(
+    'thread bar has a 24dp paper fade and one floating capsule with inline counts',
+    (tester) async {
+      await tester.pumpWidget(
+        app(
+          ReadingBar(
+            placeholder: '写回复…',
+            threadStyle: true,
+            favorited: false,
+            favoriteCount: 164,
+            onCompose: () {},
+            count: 9,
+            inComments: false,
+            onShowComments: () {},
+            onBackToTop: () {},
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final bar = find.byType(ReadingBar);
-    final t = AppTokens.of(tester.element(bar));
-    final fade = find.descendant(
-      of: bar,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is DecoratedBox &&
-            widget.decoration is BoxDecoration &&
-            (widget.decoration as BoxDecoration).gradient is LinearGradient,
-      ),
-    );
-    final fadeBox = tester.widget<DecoratedBox>(fade);
-    final gradient =
-        (fadeBox.decoration as BoxDecoration).gradient! as LinearGradient;
-    expect(gradient.stops![1] * tester.getSize(fade).height, closeTo(24, .01));
-    expect(gradient.colors, [t.bg.withValues(alpha: 0), t.bg]);
-    final badge = tester.widget<DecoratedBox>(
-      find.byKey(CountBadge.surfaceKey),
-    );
-    expect((badge.decoration as BoxDecoration).color, t.accent);
-  });
+      );
+      await tester.pumpAndSettle();
+      final bar = find.byType(ReadingBar);
+      final t = AppTokens.of(tester.element(bar));
+      final fade = find.descendant(
+        of: bar,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).gradient is LinearGradient,
+        ),
+      );
+      final fadeBox = tester.widget<DecoratedBox>(fade);
+      final gradient =
+          (fadeBox.decoration as BoxDecoration).gradient! as LinearGradient;
+      expect(
+        gradient.stops![1] * tester.getSize(fade).height,
+        closeTo(24, .01),
+      );
+      expect(gradient.colors, [t.bg.withValues(alpha: 0), t.bg]);
+      expect(find.byType(CountBadge), findsNothing);
+      final reply = find.byKey(ReadingBar.actionKey);
+      final favorite = find.byKey(ReadingBar.favoriteKey);
+      for (final (button, number) in [(reply, '9'), (favorite, '164')]) {
+        final label = find.descendant(of: button, matching: find.text(number));
+        final style = tester.widget<Text>(label).style!;
+        expect(style.color, t.text2);
+        expect(style.fontSize, 13);
+        expect(style.fontFeatures, const [FontFeature.tabularFigures()]);
+        expect(tester.getRect(button).right - tester.getRect(label).right, 12);
+      }
+      for (final button in [reply, favorite, find.byType(ComposeCapsule)]) {
+        expect(tester.getSize(button).height, 44);
+        expect(
+          find.descendant(
+            of: button,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is DecoratedBox &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration as BoxDecoration).boxShadow != null,
+            ),
+          ),
+          findsNothing,
+        );
+      }
+      final capsule = find.byKey(const ValueKey('reading-float'));
+      expect(capsule, findsOneWidget);
+      expect(tester.getSize(capsule).height, 52);
+      final surface =
+          tester.widget<DecoratedBox>(capsule).decoration as BoxDecoration;
+      expect(surface.color, t.floating);
+      expect(surface.boxShadow, isNotEmpty);
+      expect(tester.widget<Icon>(find.byIcon(AppIcons.compose)).size, 21);
+      expect(tester.widget<Icon>(find.byIcon(AppIcons.bookmark)).size, 21);
+      expect(tester.widget<Text>(find.text('写回复…')).style!.fontSize, 15);
+    },
+  );
 
   testWidgets('quote block uses a rounded neutral fill without a rule', (
     tester,
@@ -225,8 +268,8 @@ void main() {
         .map((b) => b.decoration)
         .whereType<BoxDecoration>()
         .first;
-    expect(quote.color, AppTokens.light.fill);
-    expect(quote.borderRadius, BorderRadius.circular(18));
+    expect(quote.color, AppTokens.light.pressed);
+    expect(quote.borderRadius, BorderRadius.circular(14));
     expect(quote.border, isNull);
     expect(find.text('测试回复者甲'), findsOneWidget);
     expect(find.text('展开'), findsNothing);
@@ -261,9 +304,8 @@ Widget postApp(Widget child) => MaterialApp(
 );
 
 void postCardTests() {
-  testWidgets('comment reply is a semibold text2 action below the body', (
-    tester,
-  ) async {
+  testWidgets('comment body is the reply target', (tester) async {
+    var replies = 0;
     const comment = Post(
       pid: 7,
       floor: 7,
@@ -277,28 +319,16 @@ void postCardTests() {
           post: comment,
           isOpening: false,
           commentStyle: true,
-          onReply: () {},
+          onReply: () => replies++,
         ),
       ),
     );
-    final control = find.byKey(const ValueKey('comment-reply-7'));
-    final action = tester.widget<Text>(
-      find.descendant(of: control, matching: find.text('回复')),
-    );
-    expect(action.style!.color, AppTokens.light.text2);
-    expect(action.style!.fontWeight, FontWeight.w600);
-    expect(action.style!.fontSize, 13);
-    expect(
-      find.descendant(of: control, matching: find.byType(Icon)),
-      findsNothing,
-    );
-    expect(
-      tester.getTopLeft(control).dy,
-      greaterThan(tester.getBottomLeft(find.text('要**打不开')).dy),
-    );
+    expect(find.text('回复'), findsNothing);
+    await tester.tap(find.text('要**打不开'));
+    expect(replies, 1);
   });
 
-  testWidgets('opening post hides #1 and replies use a text reply action', (
+  testWidgets('opening post hides #1 and floor replies use the body', (
     tester,
   ) async {
     const opening = Post(
@@ -314,6 +344,7 @@ void postCardTests() {
     expect(find.text('#1'), findsNothing);
     expect(find.text('楼主'), findsOneWidget);
 
+    var replies = 0;
     const reply = Post(
       pid: 3,
       floor: 3,
@@ -322,23 +353,13 @@ void postCardTests() {
       content: [TextBlock('哈哈，就是牛逼，谢谢！')],
     );
     await tester.pumpWidget(
-      postApp(PostCard(post: reply, isOpening: false, onReply: () {})),
+      postApp(
+        PostCard(post: reply, isOpening: false, onReply: () => replies++),
+      ),
     );
     expect(find.text('#3'), findsOneWidget);
-    final action = tester.widget<Text>(find.text('回复'));
-    expect(action.style!.color, AppTokens.light.text2);
-    // 回复不再是灰色胶囊:动作周围没有填充底色的 DecoratedBox
-    final filled = tester
-        .widgetList<DecoratedBox>(
-          find.ancestor(
-            of: find.text('回复'),
-            matching: find.byType(DecoratedBox),
-          ),
-        )
-        .where((b) {
-          final d = b.decoration;
-          return d is BoxDecoration && d.color == AppTokens.light.fill;
-        });
-    expect(filled, isEmpty);
+    expect(find.text('回复'), findsNothing);
+    await tester.tap(find.text('哈哈，就是牛逼，谢谢！'));
+    expect(replies, 1);
   });
 }

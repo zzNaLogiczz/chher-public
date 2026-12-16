@@ -212,239 +212,218 @@ void main() {
     });
   });
 
-  for (final brightness in Brightness.values) {
-    for (final scale in [1.0, 2.0]) {
-      testWidgets('misty guest messages keeps card gap $brightness ${scale}x', (
-        tester,
-      ) async {
-        chhSession.loggedIn = false;
-        chhSession.badges = const HeaderBadges(notices: 0, messages: 0);
-        await _surface(tester, scale);
-        final repo = _GuestMessages();
-        await tester.pumpWidget(
-          _app(
-            MessagesTabPage(repository: repo),
-            brightness: brightness,
-            scale: scale,
-          ),
-        );
-        await tester.pumpAndSettle();
-        final cardTop =
-            tester.getTopLeft(find.byType(StateView)).dy -
-            MessageListTokens.cardPadding;
-        expect(
-          cardTop - tester.getBottomLeft(_largeSegment).dy,
-          closeTo(20, .01),
-        );
-        expect(find.byType(NoticeFilter), findsNothing);
-        expect(find.byKey(const ValueKey('message-filter-row')), findsNothing);
-        expect(find.text('登录后查看消息'), findsOneWidget);
-        expect(find.text('登录').hitTestable(), findsOneWidget);
-        expect(repo.sends, 0);
-        expect(tester.takeException(), isNull);
-      });
-      testWidgets(
-        'misty messages geometry and collapse $brightness ${scale}x',
-        (tester) async {
-          await _surface(tester, scale);
-          final repo = FakeMessages();
-          await tester.pumpWidget(
-            _app(
-              MessagesTabPage(repository: repo),
-              brightness: brightness,
-              scale: scale,
-            ),
-          );
-          await tester.pumpAndSettle();
-          final header = tester.getRect(_tabHeader);
-          final segment = tester.getRect(_largeSegment);
-          expect(header.top, _statusHeight);
-          expect(tester.widget<Text>(_headerText('消息')).style!.fontSize, 32);
-          expect(
-            segment.top - header.bottom,
-            closeTo(TabChromeTokens.mistySegmentGap, .01),
-          );
-          expect(segment.height, scale == 1 ? 44 : greaterThanOrEqualTo(44));
-          expect(
-            tester.getTopLeft(_firstDate()).dy - segment.bottom,
-            closeTo(20, 1),
-          );
-          expect(find.text('chh'), findsNothing);
-          await _expectCollapse(
-            tester,
-            regionEnd: _largeSegment,
-            compact: _smallSegment,
-          );
-          expect(repo.sends, 0);
-        },
-      );
-
-      testWidgets('misty forums geometry and collapse $brightness ${scale}x', (
-        tester,
-      ) async {
-        await _surface(tester, scale);
-        await tester.pumpWidget(
-          _app(_forums(), brightness: brightness, scale: scale),
-        );
-        await tester.pumpAndSettle();
-        final header = tester.getRect(_tabHeader);
-        final section = find.byKey(const ValueKey('forum-section-0'));
-        expect(_headerText('2 个版块'), findsOneWidget);
-        expect(header.top, _statusHeight);
-        expect(tester.widget<Text>(_headerText('版块')).style!.fontSize, 32);
-        expect(tester.widget<Text>(section).data, '收藏');
-        expect(tester.getTopLeft(section).dy - header.bottom, closeTo(20, .01));
-        expect(find.text('chh'), findsNothing);
-        await _expectCollapse(
-          tester,
-          regionEnd: _tabHeader,
-          compact: find.byKey(const ValueKey('forum-directory-jump')),
-        );
-      });
-
-      for (final logged in [true, false]) {
+  for (final style in AppearanceStyle.values) {
+    for (final brightness in Brightness.values) {
+      for (final scale in [1.0, 2.0]) {
         testWidgets(
-          'misty me logged=$logged geometry and collapse $brightness ${scale}x',
+          '$style guest messages keeps card gap $brightness ${scale}x',
           (tester) async {
-            chhSession.loggedIn = logged;
-            if (!logged) {
-              chhSession.badges = const HeaderBadges(notices: 0, messages: 0);
-            }
+            chhSession.loggedIn = false;
+            chhSession.badges = const HeaderBadges(notices: 0, messages: 0);
             await _surface(tester, scale);
+            final repo = _GuestMessages();
             await tester.pumpWidget(
               _app(
-                MePage(repository: FixtureSpace()),
+                MessagesTabPage(repository: repo),
                 brightness: brightness,
+                style: style,
+                scale: scale,
+              ),
+            );
+            await tester.pumpAndSettle();
+            final cardTop =
+                tester.getTopLeft(find.byType(StateView)).dy -
+                MessageListTokens.cardPadding;
+            expect(
+              cardTop - tester.getBottomLeft(_largeSegment).dy,
+              closeTo(20, .01),
+            );
+            expect(find.byType(NoticeFilter), findsNothing);
+            expect(
+              find.byKey(const ValueKey('message-filter-row')),
+              findsNothing,
+            );
+            expect(find.text('登录后查看消息'), findsOneWidget);
+            expect(find.text('登录').hitTestable(), findsOneWidget);
+            expect(repo.sends, 0);
+            expect(tester.takeException(), isNull);
+          },
+        );
+        testWidgets(
+          '$style messages geometry and collapse $brightness ${scale}x',
+          (tester) async {
+            await _surface(tester, scale);
+            final repo = FakeMessages();
+            await tester.pumpWidget(
+              _app(
+                MessagesTabPage(repository: repo),
+                brightness: brightness,
+                style: style,
                 scale: scale,
               ),
             );
             await tester.pumpAndSettle();
             final header = tester.getRect(_tabHeader);
-            final identity = tester.getRect(_identity);
-            final card = find.byKey(const ValueKey('me-identity-card'));
-            final cardRect = tester.getRect(card);
-            final avatar = find.byKey(const ValueKey('me-identity-avatar'));
+            final segment = tester.getRect(_largeSegment);
             expect(header.top, _statusHeight);
-            expect(tester.widget<Text>(_headerText('我的')).style!.fontSize, 32);
-            expect(cardRect.top - header.bottom, closeTo(16, .01));
-            expect(identity.top - cardRect.top, closeTo(16, .01));
-            expect(tester.getSize(avatar), const Size(56, 56));
-            if (!logged) {
-              final logo = find.descendant(
-                of: avatar,
-                matching: find.byKey(const ValueKey('avatar-logo')),
-              );
-              expect(
-                (tester.widget<Image>(logo).image as ResizeImage).imageProvider,
-                const AssetImage('assets/brand/chhers-logo.png'),
-              );
-            }
+            expect(tester.widget<Text>(_headerText('消息')).style!.fontSize, 32);
             expect(
-              tester
-                  .widget<Text>(
-                    find.descendant(
-                      of: card,
-                      matching: find.text(logged ? '测试账号' : '未登录'),
-                    ),
-                  )
-                  .style!
-                  .fontSize,
-              21,
+              segment.top - header.bottom,
+              closeTo(TabChromeTokens.mistySegmentGap, .01),
             );
-            if (logged) {
-              final entries = tester.getRect(find.byType(LacEntryStrip));
-              expect(entries.top - cardRect.bottom, closeTo(12, .01));
-              await tester.scrollUntilVisible(_tools, 32);
-              await tester.pumpAndSettle();
-              expect(
-                tester.getTopLeft(_tools).dy -
-                    tester.getBottomLeft(find.byType(LacEntryStrip)).dy,
-                closeTo(12, .01),
-              );
-              tester
-                  .state<ScrollableState>(find.byType(Scrollable))
-                  .position
-                  .jumpTo(0);
-              await tester.pumpAndSettle();
-              expect(find.text('UID 100001'), findsOneWidget);
-              expect(find.text('主页'), findsOneWidget);
-            } else {
-              expect(
-                tester.getTopLeft(_tools).dy - cardRect.bottom,
-                closeTo(12, .01),
-              );
-              expect(find.byType(LacEntryStrip), findsNothing);
-              expect(find.text('登录'), findsOneWidget);
-              expect(find.textContaining('UID '), findsNothing);
-            }
+            expect(segment.height, scale == 1 ? 44 : greaterThanOrEqualTo(44));
+            final date = tester.getRect(_firstDate());
+            expect(date.left, 28);
+            expect(
+              date.top - segment.bottom,
+              closeTo(4 + (44 - date.height) / 2, .01),
+            );
             expect(find.text('chh'), findsNothing);
             await _expectCollapse(
               tester,
-              regionEnd: card,
-              compact: find.byType(SlidingCompactTitle),
+              regionEnd: _largeSegment,
+              compact: _smallSegment,
+            );
+            expect(repo.sends, 0);
+          },
+        );
+
+        testWidgets(
+          '$style forums geometry and collapse $brightness ${scale}x',
+          (tester) async {
+            await _surface(tester, scale);
+            await tester.pumpWidget(
+              _app(
+                _forums(),
+                brightness: brightness,
+                style: style,
+                scale: scale,
+              ),
+            );
+            await tester.pumpAndSettle();
+            final header = tester.getRect(_tabHeader);
+            final section = find.byKey(const ValueKey('forum-section-0'));
+            expect(_headerText('2 个版块'), findsOneWidget);
+            expect(header.top, _statusHeight);
+            expect(tester.widget<Text>(_headerText('版块')).style!.fontSize, 32);
+            expect(tester.widget<Text>(section).data, '收藏');
+            expect(
+              tester.getTopLeft(section).dy - header.bottom,
+              closeTo(20, .01),
+            );
+            expect(find.text('chh'), findsNothing);
+            await _expectCollapse(
+              tester,
+              regionEnd: _tabHeader,
+              compact: find.byKey(const ValueKey('forum-directory-jump')),
             );
           },
         );
+
+        for (final logged in [true, false]) {
+          testWidgets(
+            '$style me logged=$logged geometry and collapse $brightness ${scale}x',
+            (tester) async {
+              chhSession.loggedIn = logged;
+              if (!logged) {
+                chhSession.badges = const HeaderBadges(notices: 0, messages: 0);
+              }
+              await _surface(tester, scale);
+              await tester.pumpWidget(
+                _app(
+                  MePage(repository: FixtureSpace()),
+                  brightness: brightness,
+                  style: style,
+                  scale: scale,
+                ),
+              );
+              await tester.pumpAndSettle();
+              final header = tester.getRect(_tabHeader);
+              final identity = tester.getRect(_identity);
+              final card = find.byKey(const ValueKey('me-identity-card'));
+              final cardRect = tester.getRect(card);
+              final avatar = find.byKey(const ValueKey('me-identity-avatar'));
+              expect(header.top, _statusHeight);
+              expect(
+                tester.widget<Text>(_headerText('我的')).style!.fontSize,
+                32,
+              );
+              expect(cardRect.top - header.bottom, closeTo(20, .01));
+              // The account switcher reserves its full 44 dp touch target.
+              if (logged && scale == 1) {
+                final switcher = find.byKey(const ValueKey('me-account-name'));
+                expect(
+                  tester.getSize(switcher).height,
+                  greaterThanOrEqualTo(44),
+                );
+                expect(identity.top - cardRect.top, closeTo(12, .01));
+                expect(
+                  tester.getTopLeft(avatar).dy - cardRect.top,
+                  closeTo(17, .01),
+                );
+              } else {
+                expect(identity.top - cardRect.top, closeTo(18, .01));
+              }
+              expect(tester.getSize(avatar), const Size(56, 56));
+              if (!logged) {
+                final logo = find.descendant(
+                  of: avatar,
+                  matching: find.byKey(const ValueKey('avatar-logo')),
+                );
+                expect(
+                  (tester.widget<Image>(logo).image as ResizeImage)
+                      .imageProvider,
+                  const AssetImage('assets/brand/chhers-logo.png'),
+                );
+              }
+              expect(
+                tester
+                    .widget<Text>(
+                      find.descendant(
+                        of: card,
+                        matching: find.text(logged ? '测试账号' : '未登录'),
+                      ),
+                    )
+                    .style!
+                    .fontSize,
+                20,
+              );
+              if (logged) {
+                final entries = tester.getRect(find.byType(LacEntryStrip));
+                expect(entries.top - cardRect.bottom, closeTo(12, .01));
+                await tester.scrollUntilVisible(_tools, 32);
+                await tester.pumpAndSettle();
+                expect(
+                  tester.getTopLeft(_tools).dy -
+                      tester.getBottomLeft(find.byType(LacEntryStrip)).dy,
+                  closeTo(12, .01),
+                );
+                tester
+                    .state<ScrollableState>(find.byType(Scrollable))
+                    .position
+                    .jumpTo(0);
+                await tester.pumpAndSettle();
+                expect(find.text('UID 100001'), findsOneWidget);
+                expect(find.text('主页'), findsOneWidget);
+              } else {
+                expect(
+                  tester.getTopLeft(_tools).dy - cardRect.bottom,
+                  closeTo(12, .01),
+                );
+                expect(find.byType(LacEntryStrip), findsNothing);
+                expect(find.text('登录'), findsOneWidget);
+                expect(find.textContaining('UID '), findsNothing);
+              }
+              expect(find.text('chh'), findsNothing);
+              await _expectCollapse(
+                tester,
+                regionEnd: card,
+                compact: find.byType(SlidingCompactTitle),
+              );
+            },
+          );
+        }
       }
-
-      testWidgets(
-        'cinnabar keeps original three tab seams $brightness ${scale}x',
-        (tester) async {
-          await _surface(tester, scale);
-          Widget app(Widget child) => _app(
-            child,
-            brightness: brightness,
-            scale: scale,
-            style: AppearanceStyle.cinnabar,
-          );
-          await tester.pumpWidget(
-            app(MessagesTabPage(repository: FakeMessages())),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.getTopLeft(_tabHeader).dy, _statusHeight);
-          final date = tester.getRect(_firstDate());
-          expect(
-            date.top - tester.getBottomLeft(_large).dy,
-            closeTo(32 + 34 + 6 + 16 + (44 - date.height) / 2, .01),
-          );
-          expect(find.text('chh'), findsOneWidget);
-          expect(tester.takeException(), isNull);
-
-          await tester.pumpWidget(app(_forums()));
-          await tester.pumpAndSettle();
-          expect(tester.getTopLeft(_tabHeader).dy, _statusHeight);
-          expect(
-            tester
-                    .getTopLeft(find.byKey(const ValueKey('forum-section-0')))
-                    .dy -
-                tester.getBottomLeft(_large).dy,
-            closeTo(12 + 34 + 6 + 26, .01),
-          );
-          expect(find.text('chh'), findsOneWidget);
-          expect(tester.takeException(), isNull);
-
-          await tester.pumpWidget(app(MePage(repository: FixtureSpace())));
-          await tester.pumpAndSettle();
-          expect(tester.getTopLeft(_tabHeader).dy, _statusHeight);
-          final entries = tester.getRect(find.byType(LacEntryStrip));
-          expect(
-            entries.top - tester.getBottomLeft(_identity).dy,
-            closeTo(34 + 32, .01),
-          );
-          final markClip = find
-              .ancestor(of: find.text('chh'), matching: find.byType(ClipRect))
-              .first;
-          expect(
-            tester.getBottomLeft(markClip).dy - entries.top,
-            MeTokens.overlap,
-          );
-          expect(
-            tester.getTopLeft(_tools).dy - entries.bottom,
-            closeTo(12, .01),
-          );
-          expect(tester.takeException(), isNull);
-        },
-      );
     }
   }
 }

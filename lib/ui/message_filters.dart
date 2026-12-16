@@ -212,9 +212,7 @@ class _MessageFilterLabelState extends State<MessageFilterLabel>
                 animation: _swap,
                 builder: (_, _) {
                   final p = _swap.value.clamp(0.0, 1.0);
-                  final style = AppType.footnote.copyWith(
-                    fontWeight: FontWeight.w600,
-                  );
+                  const style = AppType.footnote;
                   return Stack(
                     children: [
                       if (p < 1 && _previous != null)

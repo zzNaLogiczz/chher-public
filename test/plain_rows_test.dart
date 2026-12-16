@@ -1,6 +1,4 @@
 import 'package:chh_app/design/theme.dart';
-import 'package:chh_app/design/tokens.dart';
-import 'package:chh_app/design/forum_tokens.dart';
 import 'package:chh_app/design/icons.dart';
 import 'package:chh_app/models/models.dart';
 import 'package:chh_app/ui/plain_rows.dart';
@@ -70,7 +68,7 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
-  testWidgets('thread row shows category, avatar and inline reply count', (
+  testWidgets('thread row shows category and reply count without avatar', (
     tester,
   ) async {
     await tester.pumpWidget(app(ThreadRow(thread: thread(1), onTap: () {})));
@@ -82,10 +80,7 @@ void main() {
     expect(find.text('电脑讨论(新)'), findsNothing);
     expect(find.text('测试主题作者'), findsOneWidget);
     expect(tester.widget<PlainRow>(find.byType(PlainRow)).verticalPadding, 12);
-    expect(
-      tester.getSize(find.byKey(const ValueKey('thread-avatar-1'))).width,
-      16,
-    );
+    expect(find.byKey(const ValueKey('thread-avatar-1')), findsNothing);
   });
 
   testWidgets('zero replies hide icon and count; account rows omit author', (
@@ -299,8 +294,17 @@ void main() {
       expect(find.text('4 条'), findsOneWidget);
       expect(built, 0);
       expect(
-        tester.getSize(find.byType(PinnedGroupRow)).height,
-        AppSizes.singleLineHeight + 2 * ForumTokens.groupInset,
+        tester
+            .getSize(
+              find
+                  .descendant(
+                    of: find.byType(PinnedGroupRow),
+                    matching: find.byType(DecoratedBox),
+                  )
+                  .first,
+            )
+            .height,
+        48,
       );
     },
   );

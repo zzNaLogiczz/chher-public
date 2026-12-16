@@ -200,7 +200,8 @@ void main() {
       ),
     );
     final size = tester.getSize(find.byType(AppSegmented<int>));
-    expect(size.height, 32);
+    expect(size.height, 44);
+    expect(tester.getSize(find.byKey(AppSegmented.thumbKey)).height, 28);
     expect(size.width, lessThan(200));
   });
 

@@ -435,7 +435,7 @@ class _ExpressiveComposerState extends State<ExpressiveComposer>
           padding: EdgeInsets.only(
             top:
                 MediaQuery.viewPaddingOf(mediaContext).top +
-                AppSheetTokens.inset,
+                AppSheetTokens.composerTop,
             bottom: MediaQuery.viewInsetsOf(mediaContext).bottom,
           ),
           child: sheet,

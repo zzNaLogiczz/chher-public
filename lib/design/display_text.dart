@@ -2,12 +2,12 @@ final _displayParts = RegExp(
   r'(```[\s\S]*?```|``[^\r\n]*?``|`[^`\r\n]*`|'
   r'(?:[a-z][a-z\d+.-]*://|www\.|mailto:|(?:[a-z\d-]+\.)+[a-z]{2,}[/#?])'
   r'[^\s<>"“”，。！？；、]+|\b[a-z_$][\w$.]*\([^\r\n()]*\))|'
-  r'(?<=\p{Script=Han})([,?!:;])(?=\p{Script=Han})|”|\.{3,}(?=\s*$)',
+  r'(?<=\p{Script=Han})(,|\.(?!\.)|[?!:;](?=\p{Script=Han}))|”|\.{3,}(?=\s*$)',
   caseSensitive: false,
   unicode: true,
 );
 
-const _fullWidth = {',': '，', '?': '？', '!': '！', ':': '：', ';': '；'};
+const _fullWidth = {'.': '。', ',': '，', '?': '？', '!': '！', ':': '：', ';': '；'};
 final _newForumSuffix = RegExp(r'\s*[(（]新[)）]\s*$');
 
 String formatForumName(String name) =>

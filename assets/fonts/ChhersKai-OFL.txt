@@ -1,6 +1,10 @@
 Chhers Kai Regular (assets/fonts/ChhersKai-Regular.ttf) is a Modified Version of LXGW WenKai GB 1.530 Regular
-(https://github.com/lxgw/LxgwWenKaiGB): subset to the GB 2312 character set with fontTools and renamed.
-It does not use the Reserved Font Names. The original copyright notice and license follow.
+(https://github.com/lxgw/LxgwWenKaiGB):
+subset to 通用规范汉字表 (8105 characters), GB 2312 and common punctuation, symbols, Latin and kana with fontTools and renamed.
+It does not use any Reserved Font Name.
+assets/fonts/preview/ChhersPeek-Kai.ttf (Chhers Peek Kai) is a further subset that holds only the two glyphs of 读帖, shown in the font picker.
+
+The original copyright notice and license follow.
 
 Copyright 2022-2026 LXGW (https://github.com/lxgw/LxgwWenKaiGB), with Reserved Font Name '霞鹜', '霞鶩', '落霞孤鹜', '落霞孤鶩' and 'LXGW'. [ADDITIONAL PERMISSION] The Reserved Font Names '霞鹜', '霞鶩', '落霞孤鹜', '落霞孤鶩' and 'LXGW' may continue to be used in Modified Versions recompiled from the Original Version, without modifications to the font source code; or in Modified Versions subsetted or converted to other formats (e.g., WOFF/WOFF2) solely for web font delivery, provided such Modified Versions are not made available as installable desktop fonts (e.g., on mainstream platforms like Google Fonts, or third-party non-commercial platforms recognized by the author @lxgw; other web font platforms please contact the author @lxgw for confirmation).
 Copyright 2020 The Klee Project Authors (https://github.com/fontworks-fonts/Klee)

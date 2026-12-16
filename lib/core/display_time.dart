@@ -9,6 +9,15 @@ final _dayTime = RegExp(r'^(今天|昨天|前天)\s+(\d{1,2}):(\d{2})(?::(\d{2})
 final _relativeTime = RegExp(r'^(\d+)\s*(秒|分钟|小时|天)前$');
 final _sitePrefix = RegExp(r'^(?:发表于|最后发表)[:：]?\s*');
 
+/// 日期由分组标题承载。日期不含时分时，不补造午夜时间。
+String messageClock(String raw) {
+  final parsed = _parse(raw, DateTime.now());
+  if (parsed == null) return raw;
+  if (!parsed.hasClock) return '';
+  final at = parsed.at;
+  return '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+}
+
 /// 明确含日期的混合元信息，如门户文章的「时间 | 作者」，只替换时间片段。
 final _embeddedTime = RegExp(
   r'(?<![\d/-])\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?'

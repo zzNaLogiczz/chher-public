@@ -36,6 +36,7 @@ import '../ui/message_filters.dart';
 import '../ui/message_pager.dart';
 import '../design/motion.dart';
 import '../design/notice_tokens.dart';
+import '../design/surfaces.dart';
 import 'follow_feed_page.dart';
 import 'pm_thread_page.dart';
 import 'thread_detail_page.dart';
@@ -62,7 +63,7 @@ class MessagesPage extends StatelessWidget {
       MessagesBody(repository: repository, showTitle: true);
 }
 
-/// 底栏"消息"用:漆面骨架(分段住进漆面,列表在纸面上)
+/// 底栏消息页。
 class MessagesTabPage extends StatelessWidget {
   final MessageRepository? repository;
   const MessagesTabPage({super.key, this.repository});
@@ -74,7 +75,7 @@ class MessagesTabPage extends StatelessWidget {
 class MessagesBody extends StatefulWidget {
   final bool showTitle;
 
-  /// 一级页形态:分段上漆、列表进纸面;推送路由保持纸面标题行
+  /// 推送路由保留返回按钮，一级页使用共享大标题。
   final bool tab;
   final MessageRepository? repository;
   final FollowIndex? follows;
@@ -170,7 +171,6 @@ class _MessagesBodyState extends State<MessagesBody> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: chhSession,
     builder: (context, _) {
-      final onLac = AppTokens.of(context).style == AppearanceStyle.cinnabar;
       final auth = chhSession.authenticationRevision;
       final pmFilter = _pm == 0 ? PmFilter.privatePm : PmFilter.announcePm;
       Widget segmented({bool compact = false}) => AppSegmented<int>(
@@ -181,7 +181,6 @@ class _MessagesBodyState extends State<MessagesBody> {
         value: _section,
         onChanged: _select,
         compact: compact,
-        onLac: onLac,
         position: _position,
         messageStyle: true,
         badgeCounts: [chhSession.badges.notices, chhSession.badges.messages],
@@ -189,11 +188,11 @@ class _MessagesBodyState extends State<MessagesBody> {
       final header = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!widget.tab) LargeTitleHeader(title: '消息', onLac: onLac),
+          if (!widget.tab) const LargeTitleHeader(title: '消息'),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpace.groupInset,
-              TabChromeTokens.mistySegmentGap,
+              12,
               AppSpace.groupInset,
               0,
             ),
@@ -215,11 +214,6 @@ class _MessagesBodyState extends State<MessagesBody> {
                   : '没有${_type == null ? noticeViewLabels[_view] : noticeTypes(_view).firstWhere((e) => e.value == _type).label}提醒',
               identity: (n) => n.id,
               date: (n) => n.occurredAtText,
-              precedingBottomPadding: (n) =>
-                  NoticeTokens.rowPadding.bottom +
-                  (n.replyText?.trim().isNotEmpty == true
-                      ? NoticeTokens.quotePadding.bottom
-                      : 0),
               load: (page, {bool refresh = false}) => _repository.notices(
                 view: noticeViews[_view],
                 type: _type,
@@ -245,7 +239,6 @@ class _MessagesBodyState extends State<MessagesBody> {
               buildScroll: buildScroll,
               active: i == _section,
               onRefreshReady: (refresh) => _refresh[i] = refresh,
-              compactMisty: widget.tab,
             )
           : _MessageFeed<PmConversation>(
               key: ValueKey((
@@ -262,8 +255,6 @@ class _MessagesBodyState extends State<MessagesBody> {
               empty: _pm == 0 ? '还没有私人消息' : '暂时没有公共消息',
               identity: (c) => c.id,
               date: (c) => c.timeRaw,
-              precedingBottomPadding: (_) =>
-                  NoticeTokens.conversationPadding.bottom,
               load: (page, {bool refresh = false}) => _repository.conversations(
                 filter: pmFilter,
                 page: page,
@@ -337,7 +328,6 @@ class _MessagesBodyState extends State<MessagesBody> {
               buildScroll: buildScroll,
               active: i == _section,
               onRefreshReady: (refresh) => _refresh[i] = refresh,
-              compactMisty: widget.tab,
             );
       Widget pager([TabScrollBuilder? buildScroll]) => MessagePager(
         value: _section,
@@ -347,16 +337,12 @@ class _MessagesBodyState extends State<MessagesBody> {
         onSettled: _sharedChrome ? _restorePreview : null,
         itemBuilder: (context, i) => page(i, buildScroll),
       );
-      final unread = chhSession.badges.total;
       return _sharedChrome
           ? LacquerTabScaffold(
-              mistyCompact: widget.tab,
+              mistyCompact: true,
               contentOnPaper: true,
               title: '消息',
               slivers: const [],
-              eyebrow: widget.tab
-                  ? (unread > 0 ? '$unread 条未读' : '全部已读')
-                  : null,
               controller: _scrollFor(_section),
               scrollOffset: _mastOffset,
               mastOffsetForScroll: (pixels) =>
@@ -370,7 +356,6 @@ class _MessagesBodyState extends State<MessagesBody> {
                       ChromeButton(
                         icon: AppIcons.back,
                         tooltip: '返回',
-                        onLac: onLac,
                         onPressed: () => Navigator.of(context).maybePop(),
                       ),
                     ]
@@ -452,11 +437,7 @@ class _FollowNotice extends StatelessWidget {
         0,
       ),
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: t.surface,
-          borderRadius: BorderRadius.circular(MessageListTokens.cardRadius),
-          boxShadow: MessageListTokens.cardShadow(t),
-        ),
+        decoration: AppFaces.sheet(t),
         child: PressHighlight(
           borderRadius: BorderRadius.circular(MessageListTokens.cardRadius),
           onTap: () => Navigator.of(context).push(
@@ -590,10 +571,10 @@ class _NoticeRow extends StatelessWidget {
       avatar: AvatarImage(
         url: notice.avatarUrl,
         name: notice.actor ?? '',
-        size: 40,
+        size: NoticeTokens.avatar,
       ),
       name: notice.actor ?? '系统',
-      time: formatDisplayTime(raw: notice.occurredAtText),
+      time: messageClock(notice.occurredAtText),
       text:
           notice.action ??
           notice.summary.replaceFirst(notice.actor ?? '', '').trim(),
@@ -685,7 +666,6 @@ class _MessageFeed<T> extends StatefulWidget {
     required this.itemBuilder,
     required this.identity,
     required this.date,
-    required this.precedingBottomPadding,
     required this.empty,
     required this.filter,
     required this.scroll,
@@ -693,7 +673,6 @@ class _MessageFeed<T> extends StatefulWidget {
     required this.onRefreshReady,
     required this.revision,
     this.buildScroll,
-    this.compactMisty = false,
     this.groupByDate = true,
     this.retainOnRefresh = false,
     this.updateCount = 0,
@@ -704,7 +683,6 @@ class _MessageFeed<T> extends StatefulWidget {
   final Widget Function(T) itemBuilder;
   final String Function(T) identity;
   final String Function(T) date;
-  final double Function(T) precedingBottomPadding;
   final String empty;
   final Widget filter;
   final Widget? leading;
@@ -716,7 +694,6 @@ class _MessageFeed<T> extends StatefulWidget {
   final Object revision;
   final bool groupByDate;
   final bool retainOnRefresh;
-  final bool compactMisty;
   final int updateCount;
   @override
   State<_MessageFeed<T>> createState() => _MessageFeedState<T>();
@@ -1061,19 +1038,12 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
         if (!login) SliverToBoxAdapter(child: _label(null, first: true)),
         _card(
           SliverToBoxAdapter(
-            child:
-                widget.compactMisty &&
-                    AppTokens.of(context).style == AppearanceStyle.misty
-                ? ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: MessageListTokens.stateMinHeight,
-                    ),
-                    child: child,
-                  )
-                : SizedBox(
-                    height: MessageListTokens.stateMinHeight,
-                    child: child,
-                  ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: MessageListTokens.stateMinHeight,
+              ),
+              child: child,
+            ),
           ),
         ),
       ];
@@ -1098,7 +1068,7 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
         SliverToBoxAdapter(child: _label(group.day, first: index == 0)),
         _card(
           SliverList.builder(
-            itemCount: group.rows.length + (index == groups.length - 1 ? 1 : 0),
+            itemCount: group.rows.length,
             findChildIndexCallback: (key) {
               if (key is! ValueKey<String>) return null;
               final index = group.rows.indexWhere(
@@ -1107,7 +1077,6 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
               return index < 0 ? null : index;
             },
             itemBuilder: (_, i) {
-              if (i == group.rows.length) return _footer(error);
               final item = group.rows[i], id = widget.identity(group.rows[i]);
               return _NewMessageRow(
                 key: ValueKey(id),
@@ -1122,26 +1091,20 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
           ),
         ),
       ],
+      SliverToBoxAdapter(child: _footer(error)),
     ];
   }
 
   Widget _footer(Object? error) {
-    final preceding = widget.precedingBottomPadding(_items.last);
-    const following = MessageListTokens.cardPadding;
     if (error == null && (_busy || !_hasNext)) {
       return ListFooter(
         loading: _busy,
         exhausted: !_hasNext,
         endLabel: '已显示全部消息',
-        precedingBottomPadding: preceding,
-        followingBottomPadding: following,
       );
     }
     return Padding(
-      padding: EdgeInsets.only(
-        top: ListEndTokens.markerPadding(preceding),
-        bottom: ListEndTokens.markerPadding(following),
-      ),
+      padding: const EdgeInsets.symmetric(vertical: ListEndTokens.markerGap),
       child: Center(
         child: error != null
             ? AppButton(
@@ -1163,13 +1126,11 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
   Widget _card(Widget sliver) => SliverPadding(
     padding: const EdgeInsets.symmetric(horizontal: MessageListTokens.inset),
     sliver: DecoratedSliver(
-      decoration: BoxDecoration(
-        color: AppTokens.of(context).surface,
-        borderRadius: BorderRadius.circular(MessageListTokens.cardRadius),
-        boxShadow: MessageListTokens.cardShadow(AppTokens.of(context)),
-      ),
+      decoration: AppFaces.sheet(AppTokens.of(context)),
       sliver: SliverPadding(
-        padding: const EdgeInsets.all(MessageListTokens.cardPadding),
+        padding: const EdgeInsets.symmetric(
+          vertical: MessageListTokens.cardPadding,
+        ),
         sliver: sliver,
       ),
     ),
@@ -1177,36 +1138,27 @@ class _MessageFeedState<T> extends State<_MessageFeed<T>>
 
   Widget _label(String? day, {required bool first}) => Padding(
     key: first ? const ValueKey('message-filter-row') : null,
-    padding:
-        first &&
-            widget.compactMisty &&
-            AppTokens.of(context).style == AppearanceStyle.misty
-        ? MessageListTokens.labelPadding.copyWith(
-            top:
-                TabChromeTokens.mistyContentGap -
-                ((MessageListTokens.labelHeight -
-                            MediaQuery.textScalerOf(
-                                  context,
-                                ).scale(AppType.sizeFootnote) *
-                                AppType.footnote.height!)
-                        .clamp(0.0, MessageListTokens.labelHeight) /
-                    2),
-          )
+    padding: first
+        ? MessageListTokens.labelPadding.copyWith(top: 4)
         : MessageListTokens.labelPadding,
-    child: Row(
-      children: [
-        if (day != null)
-          Expanded(
-            child: Text(
-              day,
-              style: AppType.footnote.copyWith(
-                color: AppTokens.of(context).text3,
-                fontWeight: FontWeight.w600,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(
+        minHeight: MessageListTokens.labelHeight,
+      ),
+      child: Row(
+        children: [
+          if (day != null)
+            Expanded(
+              child: Text(
+                day,
+                style: AppType.footnote.copyWith(
+                  color: AppTokens.of(context).text3,
+                ),
               ),
             ),
-          ),
-        if (first) widget.filter,
-      ],
+          if (first) widget.filter,
+        ],
+      ),
     ),
   );
 }
@@ -1267,22 +1219,21 @@ class _MessageSkeleton extends StatelessWidget {
     final t = AppTokens.of(context);
     return Container(
       key: const ValueKey('message-skeleton-card'),
-      margin: EdgeInsets.fromLTRB(
+      margin: const EdgeInsets.fromLTRB(
         MessageListTokens.inset,
-        MessageListTokens.labelPadding.vertical + MessageListTokens.labelHeight,
+        4 + MessageListTokens.labelHeight,
         MessageListTokens.inset,
         0,
       ),
-      padding: const EdgeInsets.all(MessageListTokens.cardPadding),
-      decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(MessageListTokens.cardRadius),
+      padding: const EdgeInsets.symmetric(
+        vertical: MessageListTokens.cardPadding,
       ),
+      decoration: AppFaces.sheet(t),
       child: Column(
         children: List.generate(
           3,
           (i) => Padding(
-            padding: NoticeTokens.rowPadding,
+            padding: NoticeTokens.rowPadding.copyWith(top: 14),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

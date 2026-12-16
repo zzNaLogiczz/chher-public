@@ -181,10 +181,10 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    final back = tester.getRect(find.byTooltip('返回'));
+    final back = tester.getRect(find.text('取消'));
     final field = tester.getRect(find.byType(TextField));
     expect(back.center.dy, moreOrLessEquals(field.center.dy, epsilon: 2));
-    expect(back.right, lessThanOrEqualTo(field.left));
+    expect(back.left, greaterThanOrEqualTo(field.right));
     expect(find.text('搜索'), findsNothing);
   });
 
@@ -209,7 +209,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('search results align at 20dp and omit the count and scope', (
+  testWidgets('search results align at 28dp with inline response count', (
     tester,
   ) async {
     await _phone(tester);
@@ -235,15 +235,18 @@ void main() {
     expect(find.byType(ThreadRow), findsOneWidget);
     final title = find.text('装机散热记录');
     final summary = find.text('这是一段装机经验的真实搜索摘要');
-    final replies = find.text('3');
+    final replies = find.text('3 回复');
     expect(tester.widget<Text>(title).maxLines, 1);
     expect(tester.widget<Text>(summary).maxLines, 2);
-    expect(tester.getTopLeft(title).dx, 20);
-    expect(tester.getTopRight(replies).dx, moreOrLessEquals(370, epsilon: 1));
+    expect(tester.getTopLeft(title).dx, 28);
+    expect(
+      tester.getTopLeft(replies).dx,
+      greaterThan(tester.getTopRight(find.text('2020年10月18日')).dx),
+    );
     expect(find.text('电脑讨论'), findsOneWidget);
     expect(find.text('reader'), findsOneWidget);
     expect(find.text('2020年10月18日'), findsOneWidget);
-    expect(find.text('3 回复'), findsNothing);
+    expect(find.text('3 回复'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -271,7 +274,7 @@ void main() {
     for (final bar in bars.evaluate()) {
       expect(
         (bar.renderObject! as RenderBox).localToGlobal(Offset.zero).dx,
-        20,
+        28,
       );
     }
     final field = tester.element(find.byType(TextField));
@@ -287,8 +290,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getRect(row.first), placeholderRect);
     expect(tester.getRect(row.at(1)), nextPlaceholderRect);
-    expect(tester.getTopLeft(find.text('散热改装')).dx, 20);
-    expect(tester.getTopRight(find.text('1')).dx, closeTo(300, 1));
+    expect(tester.getTopLeft(find.text('散热改装')).dx, 28);
+    expect(tester.getTopRight(find.text('1 回复')).dx, lessThanOrEqualTo(292));
     expect(tester.element(find.byType(TextField)), same(field));
     expect(tester.getRect(find.byType(TextField)), fieldRect);
     expect(tester.takeException(), isNull);

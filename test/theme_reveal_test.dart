@@ -265,8 +265,8 @@ void main() {
           .widget<StylePreviewCard>(
             find.byKey(const ValueKey('settings-style-cinnabar')),
           )
-          .emphasis,
-      1,
+          .selected,
+      isTrue,
     );
     await tester.pumpAndSettle();
     expect(tester.binding.transientCallbackCount, 0);

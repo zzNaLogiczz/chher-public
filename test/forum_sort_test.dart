@@ -192,7 +192,8 @@ void main() {
     final count = repo.requests.length;
     await tester.tap(find.byTooltip('排序'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('关闭'));
+    expect(find.byTooltip('关闭'), findsNothing);
+    await tester.tapAt(const Offset(100, 100));
     await tester.pumpAndSettle();
     expect(repo.requests.length, count);
     expect(_sort(tester), ThreadSort.posted);

@@ -103,6 +103,12 @@ ThreadListPage parseThreadListDocument(dom.Document doc, {int? forumFid}) {
         lastPostTimeRaw: lastAt,
         hasImages: hasImages,
         sticky: sticky,
+        siteSticky:
+            sticky &&
+            tbody.querySelector(
+                  '[title*="全局置顶"], [title*="全站置顶"], [src*="pin_3"], .fico-pin-3',
+                ) !=
+                null,
         forumFid: forumFid,
         forumName: forumName,
       ),

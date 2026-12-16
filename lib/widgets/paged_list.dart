@@ -7,6 +7,8 @@ library;
 import 'package:flutter/material.dart';
 import '../data/user_block_index.dart';
 import '../ui/app_button.dart';
+import '../ui/grouped.dart';
+import '../ui/plain_rows.dart';
 
 import '../design/tokens.dart';
 import '../models/models.dart';
@@ -46,12 +48,7 @@ class PagedList<T> extends StatefulWidget {
     this.emptyMessage = '这里还没有内容',
     this.onPassword,
     this.precedingBottomPadding,
-    this.padding = const EdgeInsets.fromLTRB(
-      AppSpace.screen,
-      0,
-      AppSpace.screen,
-      0,
-    ),
+    this.padding = EdgeInsets.zero,
   });
 
   @override
@@ -209,7 +206,14 @@ class PagedListState<T> extends State<PagedList<T>> {
               items.map((e) => widget.itemBuilder(context, e)).toList(),
             );
           }
-          return widget.itemBuilder(context, items[index]);
+          return GroupedSlice(
+            first: index == 0,
+            last: index == rowCount - 1,
+            child: PlainRowScope(
+              inset: AppSpace.groupedRowInset,
+              child: widget.itemBuilder(context, items[index]),
+            ),
+          );
         }
         if (err != null) {
           return Padding(

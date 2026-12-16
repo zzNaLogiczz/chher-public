@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:motor/motor.dart';
 
 import '../design/chat_tokens.dart';
+import '../design/surfaces.dart';
 import '../core/chh_urls.dart';
 import '../models/models.dart';
 import '../design/motion.dart';
@@ -33,16 +34,12 @@ class ChatBubble extends StatefulWidget {
   final String text;
   final List<InlineNode> nodes;
   final bool mine;
-  final bool joinsPrevious;
-  final bool joinsNext;
   final bool pending;
   const ChatBubble({
     super.key,
     required this.text,
     this.nodes = const [],
     required this.mine,
-    this.joinsPrevious = false,
-    this.joinsNext = false,
     this.pending = false,
   });
 
@@ -81,7 +78,7 @@ class _ChatBubbleState extends State<ChatBubble>
     // The dialog must retain the source font metrics as well as its decoration.
     final menu = InheritedTheme.captureAll(
       context,
-      _ChatCopyMenu(rect: rect, bubble: _content(t, 1), text: widget.text),
+      _ChatCopyMenu(rect: rect, bubble: _content(t), text: widget.text),
     );
     await showGeneralDialog<void>(
       context: context,
@@ -96,28 +93,17 @@ class _ChatBubbleState extends State<ChatBubble>
     _press(false);
   }
 
-  Widget _content(AppTokens t, double alpha) {
-    const round = Radius.circular(ChatTokens.bubbleRadius);
-    const joined = Radius.circular(ChatTokens.joinedRadius);
-    final style = AppType.body.copyWith(
-      fontSize: ChatTokens.bodySize,
-      height: 1.5,
-      color: (widget.mine ? ChatTokens.outgoingForeground(t) : t.text)
-          .withValues(alpha: alpha),
+  Widget _content(AppTokens t) {
+    final style = AppType.callout.copyWith(
+      letterSpacing: 0,
+      color: widget.mine ? t.primaryInk : t.text,
     );
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: (widget.mine ? t.accent : t.surface).withValues(alpha: alpha),
-        boxShadow: widget.mine ? null : ChatTokens.bubbleShadow(t),
-        borderRadius: BorderRadius.only(
-          topLeft: !widget.mine && widget.joinsPrevious ? joined : round,
-          topRight: widget.mine && widget.joinsPrevious ? joined : round,
-          bottomLeft: !widget.mine && widget.joinsNext ? joined : round,
-          bottomRight: widget.mine && widget.joinsNext ? joined : round,
-        ),
-      ),
+      decoration: widget.mine
+          ? AppFaces.satin(t, bubble: true, radius: ChatTokens.bubbleRadius)
+          : AppFaces.sheet(t, radius: ChatTokens.bubbleRadius),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: widget.nodes.isEmpty
             ? Text(widget.text, style: style)
             : RichContentText(
@@ -162,8 +148,8 @@ class _ChatBubbleState extends State<ChatBubble>
             duration: MediaQuery.disableAnimationsOf(context)
                 ? AppMotion.reducedFade
                 : AppMotion.fade,
-            builder: (_, alpha, _) =>
-                RepaintBoundary(child: _content(t, alpha)),
+            child: RepaintBoundary(child: _content(t)),
+            builder: (_, alpha, child) => Opacity(opacity: alpha, child: child),
           ),
         ),
       ),

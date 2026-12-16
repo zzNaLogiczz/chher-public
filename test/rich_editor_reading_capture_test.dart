@@ -223,7 +223,7 @@ void main() {
       expect(style('斜体').fontStyle, FontStyle.italic);
       expect(style('下划线').decoration, TextDecoration.underline);
       expect(style('删除线').decoration, TextDecoration.lineThrough);
-      expect(style('宋体字').fontFamily, 'serif');
+      expect(style('宋体字').fontFamily, 'ChhersSerif');
       expect(style('等宽 9800X3D').fontFamily, 'monospace');
 
       final dark = brightness == Brightness.dark;

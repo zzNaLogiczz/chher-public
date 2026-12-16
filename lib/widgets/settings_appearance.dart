@@ -1,19 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:motor/motor.dart';
-import 'package:solar_icons/solar_icons.dart';
 
 import '../core/appearance.dart';
 import '../design/motion.dart';
-import '../design/shapes.dart';
-import '../design/theme.dart';
+
 import '../design/theme_reveal.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/typography.dart';
 import '../ui/chrome_button.dart';
 import '../ui/press.dart';
 
-/// 独立风格卡与页面上的明暗胶囊。
+/// 共享卡面上的风格色样与明暗切换。
 class SettingsAppearance extends StatefulWidget {
   final AppearanceController controller;
   const SettingsAppearance({super.key, required this.controller});
@@ -42,7 +41,7 @@ class _SettingsAppearanceState extends State<SettingsAppearance> {
       onPointerUp: (_) =>
           WidgetsBinding.instance.addPostFrameCallback((_) => _origin = null),
       child: Padding(
-        padding: EdgeInsets.zero,
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
         child: Column(
           children: [
             _StyleSelectorRow(
@@ -55,7 +54,7 @@ class _SettingsAppearanceState extends State<SettingsAppearance> {
                 }
               },
             ),
-            const SizedBox(height: SettingsTokens.previewGap),
+            const SizedBox(height: 12),
             _ModeSlideBar(
               modes: modes,
               selected: controller.mode,
@@ -229,7 +228,7 @@ class _StyleSelectorRow extends StatelessWidget {
                 key: ValueKey('settings-style-${styles[i].name}'),
                 style: styles[i],
                 selected: selected == styles[i],
-                emphasis: selected == styles[i] ? 1 : 0,
+
                 dot: styles[i] == AppearanceStyle.cinnabar && showCinnabarDot,
                 onTap: () {
                   if (selected == styles[i]) return;
@@ -260,76 +259,66 @@ class _ModeSlideBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
     final selectedIndex = modes.indexOf(selected).clamp(0, modes.length - 1);
-    // Measure once per theme/text-scale change, outside the spring builder.
-    final labelWidths = <double>[];
-    for (final mode in modes) {
-      final painter = TextPainter(
-        text: TextSpan(text: mode.label, style: SettingsTokens.modeLabel),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      labelWidths.add(painter.width);
-      painter.dispose();
-    }
     return SizedBox(
       key: const ValueKey('settings-mode-track'),
       height: SettingsTokens.modeHeight,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: SettingsTokens.modeTrack(t),
-          shape: appShape(AppRadii.full),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: SettingsTokens.modeInset,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            top: 4,
+            bottom: 4,
+            child: DecoratedBox(decoration: AppFaces.well(t, radius: 99)),
           ),
-          child: _SpringSlideTrack(
-            count: modes.length,
-            index: selectedIndex,
-            onSelect: (index) => onSelect(modes[index]),
-            builder: (context, position, itemWidth, step) => Stack(
-              children: [
-                Positioned(
-                  left: 0,
-                  top: SettingsTokens.modeInset,
-                  bottom: SettingsTokens.modeInset,
-                  width: itemWidth,
-                  child: Transform.translate(
-                    offset: Offset(position * step, 0),
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        key: const ValueKey('settings-mode-thumb'),
-                        decoration: ShapeDecoration(
-                          color: SettingsTokens.modeThumb(t),
-                          shape: appShape(AppRadii.full),
-                          shadows: SettingsTokens.thumbShadow(t),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: _SpringSlideTrack(
+              count: modes.length,
+              index: selectedIndex,
+              onSelect: (index) => onSelect(modes[index]),
+              builder: (context, position, itemWidth, step) => Stack(
+                children: [
+                  Positioned(
+                    left: 0,
+                    top: 6,
+                    bottom: 6,
+                    width: itemWidth,
+                    child: Transform.translate(
+                      offset: Offset(position * step, 0),
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          key: const ValueKey('settings-mode-thumb'),
+                          decoration: AppFaces.thumb(t),
                         ),
                       ),
                     ),
                   ),
-                ),
-                Row(
-                  children: [
-                    for (var i = 0; i < modes.length; i++)
-                      Expanded(
-                        child: _ModeOption(
-                          mode: modes[i],
-                          labelWidth: labelWidths[i],
-                          selected: selected == modes[i],
-                          emphasis: (1 - (position - i).abs()).clamp(0.0, 1.0),
-                          onTap: () {
-                            if (selected == modes[i]) return;
-                            HapticFeedback.selectionClick();
-                            onSelect(modes[i]);
-                          },
+                  Row(
+                    children: [
+                      for (var i = 0; i < modes.length; i++)
+                        Expanded(
+                          child: _ModeOption(
+                            mode: modes[i],
+
+                            selected: selected == modes[i],
+                            emphasis: (1 - (position - i).abs()).clamp(
+                              0.0,
+                              1.0,
+                            ),
+                            onTap: () {
+                              if (selected == modes[i]) return;
+                              HapticFeedback.selectionClick();
+                              onSelect(modes[i]);
+                            },
+                          ),
                         ),
-                      ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -337,14 +326,14 @@ class _ModeSlideBar extends StatelessWidget {
 
 class _ModeOption extends StatelessWidget {
   final AppearanceMode mode;
-  final double labelWidth;
+
   final bool selected;
   final double emphasis;
   final VoidCallback onTap;
 
   const _ModeOption({
     required this.mode,
-    required this.labelWidth,
+
     required this.selected,
     required this.emphasis,
     required this.onTap,
@@ -365,40 +354,17 @@ class _ModeOption extends StatelessWidget {
         child: SizedBox(
           height: SettingsTokens.modeHeight,
           child: ExcludeSemantics(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final labelStyle = SettingsTokens.modeLabel.copyWith(
-                  color: labelColor,
-                );
-                final showIcon = labelWidth + 28 <= constraints.maxWidth;
-                return Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (showIcon) ...[
-                          if (mode == AppearanceMode.system)
-                            CustomPaint(
-                              size: const Size.square(14),
-                              painter: _SystemModeIcon(labelColor),
-                            )
-                          else
-                            Icon(
-                              mode == AppearanceMode.light
-                                  ? SolarIconsBold.sun
-                                  : SolarIconsBold.moon,
-                              size: 16,
-                              color: labelColor,
-                            ),
-                          const SizedBox(width: 6),
-                        ],
-                        Text(mode.label, style: labelStyle),
-                      ],
-                    ),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  mode.label,
+                  style: SettingsTokens.modeLabel.copyWith(
+                    color: labelColor,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                   ),
-                );
-              },
+                ),
+              ),
             ),
           ),
         ),
@@ -407,43 +373,17 @@ class _ModeOption extends StatelessWidget {
   }
 }
 
-class _SystemModeIcon extends CustomPainter {
-  const _SystemModeIcon(this.color);
-  final Color color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawArc(
-      rect.deflate(1),
-      1.5707963268,
-      3.1415926536,
-      true,
-      Paint()..color = color,
-    );
-    canvas.drawOval(
-      rect.deflate(1),
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_SystemModeIcon oldDelegate) => color != oldDelegate.color;
-}
-
 class StylePreviewCard extends StatelessWidget {
   final AppearanceStyle style;
   final bool selected;
-  final double emphasis;
+
   final bool dot;
   final VoidCallback onTap;
   const StylePreviewCard({
     super.key,
     required this.style,
     required this.selected,
-    this.emphasis = 1,
+
     required this.dot,
     required this.onTap,
   });
@@ -458,67 +398,43 @@ class StylePreviewCard extends StatelessWidget {
         semanticLabel: style.label,
         scale: AppPressScale.card,
         onTap: onTap,
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: t.surface,
-            shape: appShape(SettingsTokens.cardRadius),
-            shadows: SettingsTokens.cardShadow(t),
-          ),
-          child: Stack(
+        child: ExcludeSemantics(
+          child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.all(SettingsTokens.previewInset),
-                child: ExcludeSemantics(
-                  child: Column(
-                    children: [
-                      _StyleMiniature(style: style),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                style.label,
-                                style: AppType.subhead.copyWith(
-                                  color: t.text,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            if (dot) ...[
-                              const SizedBox(width: 6),
-                              Transform.translate(
-                                offset: const Offset(0, -5),
-                                child: DotBadge(visible: dot),
-                              ),
-                            ],
-                            const Spacer(),
-                            _StyleCheckBadge(selected: selected),
-                          ],
-                        ),
-                      ),
-                    ],
+              TweenAnimationBuilder<double>(
+                tween: Tween(end: selected ? 1 : 0),
+                duration: reduced ? AppMotion.reducedFade : AppMotion.fade,
+                child: _StyleMiniature(style: style),
+                builder: (context, opacity, child) => DecoratedBox(
+                  key: ValueKey('settings-style-outline-${style.name}'),
+                  decoration: SettingsTokens.swatch(
+                    t,
+                    opacity,
+                    AppFaces.ring(t).boxShadow!,
                   ),
+                  child: child,
                 ),
               ),
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(end: selected ? 1 : 0),
-                    duration: reduced ? AppMotion.reducedFade : AppMotion.fade,
-                    builder: (context, opacity, _) => DecoratedBox(
-                      key: ValueKey('settings-style-outline-${style.name}'),
-                      decoration: ShapeDecoration(
-                        shape: appShape(SettingsTokens.cardRadius).copyWith(
-                          side: BorderSide(
-                            color: t.accent.withValues(alpha: opacity),
-                            width: SettingsTokens.selectionWidth,
-                          ),
-                        ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      style.label,
+                      style: AppType.subhead.copyWith(
+                        color: selected ? t.accent : t.text,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
                       ),
                     ),
                   ),
-                ),
+                  if (dot) ...[
+                    const SizedBox(width: 4),
+                    DotBadge(visible: dot),
+                  ],
+                ],
               ),
             ],
           ),
@@ -528,175 +444,45 @@ class StylePreviewCard extends StatelessWidget {
   }
 }
 
-class _StyleCheckBadge extends StatelessWidget {
-  final bool selected;
-  const _StyleCheckBadge({required this.selected});
-  @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    return SizedBox.square(
-      dimension: SettingsTokens.radioSize,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          if (!selected)
-            DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: t.text3, width: 1.5),
-              ),
-              child: const SizedBox.expand(),
-            ),
-          SingleMotionBuilder(
-            value: selected ? 1.0 : 0.0,
-            motion: AppMotion.pop,
-            active: !MediaQuery.disableAnimationsOf(context),
-            builder: (context, value, _) => Transform.scale(
-              scale: value.clamp(0.0, 2.0),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: t.accent,
-                  shape: BoxShape.circle,
-                ),
-                child: SizedBox.square(
-                  dimension: SettingsTokens.radioSize,
-                  child: Icon(
-                    Icons.check_rounded,
-                    size: 14,
-                    color: SettingsTokens.strongForeground(t),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _StyleMiniature extends StatelessWidget {
-  final AppearanceStyle style;
   const _StyleMiniature({required this.style});
+  final AppearanceStyle style;
   @override
   Widget build(BuildContext context) {
-    final t = tokensFor(Theme.of(context).brightness, style);
-    final misty = style == AppearanceStyle.misty;
-    Widget bar(Color color, double width, double height) => DecoratedBox(
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(AppRadii.bar),
-      ),
-      child: SizedBox(width: width, height: height),
+    final (bg, band, bar) = SettingsTokens.previewColors(
+      style,
+      AppTokens.of(context).isDark,
     );
-    return AppClip(
-      radius: SettingsTokens.previewRadius,
-      child: SizedBox(
-        height: SettingsTokens.previewHeight,
-        child: ColoredBox(
-          color: t.grouped,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(SettingsTokens.previewRadius),
+      child: ColoredBox(
+        color: Color(bg),
+        child: SizedBox(
+          height: SettingsTokens.previewHeight,
           child: Stack(
             children: [
               Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
-                height: 50,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: misty
-                        ? LinearGradient(
-                            colors: [
-                              t.mistyBlue.withValues(alpha: .16),
-                              t.mistyViolet.withValues(alpha: .12),
-                            ],
-                          )
-                        : t.lacGradient,
-                  ),
-                ),
+                height: 30,
+                child: ColoredBox(color: Color(band)),
               ),
-              if (!misty)
+              for (final (top, right) in const [(42.0, 12.0), (64.0, 36.0)])
                 Positioned(
-                  top: 44,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
+                  top: top,
+                  left: 12,
+                  right: right,
+                  height: 14,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: t.grouped,
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(SettingsTokens.logoRadius),
+                      color: Color(bar),
+                      borderRadius: BorderRadius.circular(
+                        SettingsTokens.previewBarRadius,
                       ),
                     ),
                   ),
                 ),
-              Positioned(
-                left: 12,
-                top: 15,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: t.warnBg,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const SizedBox.square(dimension: 15),
-                ),
-              ),
-              Positioned(
-                left: 33,
-                top: 20,
-                child: bar(misty ? t.text : t.onLac, 36, 5),
-              ),
-              Positioned(
-                left: 10,
-                right: 10,
-                top: 38,
-                height: 24,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: t.surface,
-                    borderRadius: BorderRadius.circular(AppRadii.xs),
-                    boxShadow: SettingsTokens.cardShadow(t),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        for (final color
-                            in misty
-                                ? [
-                                    t.mistyBlue,
-                                    t.mistyOrange,
-                                    t.mistyGreen,
-                                    t.mistyViolet,
-                                  ]
-                                : List.filled(4, t.accent))
-                          bar(color, 5, 5),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 10,
-                right: 10,
-                top: 68,
-                height: 24,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: t.surface,
-                    borderRadius: BorderRadius.circular(AppRadii.xs),
-                    boxShadow: SettingsTokens.cardShadow(t),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: bar(t.text.withValues(alpha: .28), 30, 4),
-                    ),
-                  ),
-                ),
-              ),
             ],
           ),
         ),

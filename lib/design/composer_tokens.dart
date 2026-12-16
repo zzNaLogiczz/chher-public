@@ -20,7 +20,7 @@ abstract final class ComposerTokens {
     fontSize: AppType.sizeBody,
     fontWeight: FontWeight(650),
   );
-  static const cancel = TextStyle(fontSize: AppType.sizeCallout);
+  static const cancel = TextStyle(fontSize: 16);
   static const cancelRadius = 22.0;
   static const cancelInset = 10.0;
   static const contextEndInset = 24.0;
@@ -37,7 +37,7 @@ abstract final class ComposerTokens {
   static const editorContentPadding = EdgeInsets.symmetric(vertical: 4);
   static const editorMinHeight = 92.0;
   static const chatPanelTopInset = 6.0;
-  static const chatEditorInsets = EdgeInsets.fromLTRB(editorInset, 0, 14, 0);
+  static const chatEditorInsets = EdgeInsets.symmetric(horizontal: 4);
   static const chatInputPadding = EdgeInsets.symmetric(vertical: 10);
   static const chatInputMinHeight = 44.0;
   static const chatMaxLines = 5;
@@ -137,7 +137,7 @@ abstract final class ComposerTokens {
   static const barRadius = barWidth / 2;
   static const barHeights = [6.0, 12.0, 17.0, 12.0, 6.0];
   static const voiceLabel = TextStyle(
-    fontSize: AppType.sizeFilter,
+    fontSize: 14,
     fontWeight: FontWeight.w600,
   );
 

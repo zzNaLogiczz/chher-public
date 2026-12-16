@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:solar_icons/solar_icons.dart';
 
 import '../core/display_time.dart';
 import '../data/follow_index.dart';
@@ -14,8 +15,9 @@ import '../widgets/chhers_refresh_indicator.dart';
 import '../widgets/level_badge.dart';
 import '../design/level_tokens.dart';
 import '../design/motion.dart';
-import '../design/shapes.dart';
+
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/typography.dart';
 import '../di.dart';
 import '../data/user_block_index.dart';
@@ -88,7 +90,7 @@ class _UserPageState extends State<UserPage> {
               groupLevels: widget.groupLevels,
               blockIndex: widget.blockIndex,
               blockSource: widget.blockSource,
-              topPadding: chromeHeight + 12,
+              topPadding: chromeHeight + 8,
               refreshEdgeOffset: chromeHeight,
               onLoaded: (profile) {
                 if (_name != profile.name) {
@@ -96,8 +98,8 @@ class _UserPageState extends State<UserPage> {
                 }
               },
               onIdentityHeight: (height) {
-                if (_collapseAt != height + 12) {
-                  setState(() => _collapseAt = height + 12);
+                if (_collapseAt != height + 8) {
+                  setState(() => _collapseAt = height + 8);
                 }
               },
             ),
@@ -346,102 +348,123 @@ class _IdentityCard extends StatelessWidget {
             remainingCredits: remaining,
           )
         : null;
-    return Column(
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: t.surface,
-            shape: BoxShape.circle,
-            boxShadow: t.shadowE1,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: AccountAvatar(
-              name: profile.name,
-              url: profile.avatarUrl,
-              size: 88,
-              refreshable: true,
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          profile.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: AppType.title1.copyWith(color: t.text),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            Text(
-              'UID ${profile.uid}',
-              style: AppType.footnote.copyWith(color: t.text3),
-            ),
-            if (group != null && group.trim().isNotEmpty) ...[
-              if (LevelDefinition.lookup(profile.groupId) != null)
-                LevelBadge(gid: profile.groupId)
-              else
-                Text(group, style: AppType.footnote.copyWith(color: t.text2)),
-              if (remaining != null) ...[
-                _LevelProgress(remaining: remaining, progress: progress),
-                Text(
-                  '差 $remaining 积分',
-                  style: AppType.caption.copyWith(color: t.text3),
-                ),
-              ],
-            ],
-          ],
-        ),
-        ListenableBuilder(
-          listenable: blocks,
-          builder: (context, _) {
-            final entry = blocks.entryFor(profile.uid);
-            final note = entry?.note;
-            return ExpressiveVisibility(
-              key: ValueKey(blocks.epoch),
-              visible: entry != null,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 10),
+    final level = LevelDefinition.lookup(profile.groupId);
+    final showGroup = group != null && group.trim().isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              AccountAvatar(
+                name: profile.name,
+                url: profile.avatarUrl,
+                size: 64,
+                refreshable: true,
+              ),
+              const SizedBox(width: 16),
+              Expanded(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: t.warnBg,
-                        borderRadius: BorderRadius.circular(AppRadii.xs),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        child: Text(
-                          '已加入黑名单',
-                          style: AppType.footnote.copyWith(color: t.warn),
-                        ),
-                      ),
+                    Text(
+                      profile.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.title1.copyWith(color: t.text),
                     ),
-                    if (note != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          note,
-                          textAlign: TextAlign.center,
-                          style: AppType.subhead.copyWith(color: t.text2),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          'UID ${profile.uid}',
+                          style: AppType.footnote.copyWith(color: t.text3),
                         ),
+                        if (showGroup)
+                          if (level != null)
+                            LevelBadge(gid: profile.groupId)
+                          else
+                            Text(
+                              group,
+                              style: AppType.footnote.copyWith(color: t.text2),
+                            ),
+                      ],
+                    ),
+                    if (showGroup && remaining != null) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          _LevelProgress(
+                            remaining: remaining,
+                            progress: progress,
+                            color: level == null
+                                ? t.text2
+                                : LevelPalette.forStyle(t.style, level.tier).b,
+                          ),
+                          Text(
+                            '差 $remaining 积分',
+                            style: AppType.footnote.copyWith(color: t.text3),
+                          ),
+                        ],
                       ),
+                    ],
                   ],
                 ),
               ),
-            );
-          },
-        ),
-      ],
+            ],
+          ),
+          ListenableBuilder(
+            listenable: blocks,
+            builder: (context, _) {
+              final entry = blocks.entryFor(profile.uid);
+              final note = entry?.note;
+              return ExpressiveVisibility(
+                key: ValueKey(blocks.epoch),
+                visible: entry != null,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Column(
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: t.warnBg,
+                          borderRadius: BorderRadius.circular(AppRadii.xs),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            '已加入黑名单',
+                            style: AppType.footnote.copyWith(color: t.warn),
+                          ),
+                        ),
+                      ),
+                      if (note != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            note,
+                            textAlign: TextAlign.center,
+                            style: AppType.subhead.copyWith(color: t.text2),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 }
@@ -477,23 +500,19 @@ class _ProfileActions extends StatelessWidget {
       final blocked = blocks.isBlocked(uid);
       final followed = followIndex.isFollowed(uid);
       return Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.groupInset,
-          18,
-          AppSpace.groupInset,
-          0,
-        ),
+        padding: const EdgeInsets.fromLTRB(28, 16, 28, 0),
         child: Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 10,
+          spacing: 12,
           runSpacing: 8,
           children: [
             if (!blocked)
               _ProfilePill(
                 label: followed ? '已关注' : '关注',
                 icon: followed ? AppIcons.userCheck : AppIcons.userPlus,
-                foreground: followed ? t.text2 : t.accent,
-                background: followed ? t.fill : t.accentFill,
+                foreground: followed ? t.text2 : t.primaryInk,
+                decoration: followed
+                    ? AppFaces.sheet(t, radius: 99)
+                    : AppFaces.satin(t),
                 onTap: () {
                   if (!isCurrent()) return;
                   toggleUserFollow(
@@ -506,11 +525,9 @@ class _ProfileActions extends StatelessWidget {
               ),
             _ProfilePill(
               label: blocked ? '解除黑名单' : '加入黑名单',
-              foreground: blocked
-                  ? t.accent
-                  : (t.isDark ? Radix.red11Dark : Radix.red11Light),
-              background: blocked ? t.fill : null,
-              outlined: !blocked,
+              foreground: blocked ? t.accent : t.red,
+              icon: SolarIconsOutline.forbiddenCircle,
+              decoration: AppFaces.sheet(t, radius: 99),
               onTap: () {
                 if (!isCurrent()) return;
                 toggleUserBlock(
@@ -533,66 +550,69 @@ class _ProfileActions extends StatelessWidget {
 
 class _ProfilePill extends StatelessWidget {
   final String label;
-  final IconData? icon;
+  final IconData icon;
   final Color foreground;
-  final Color? background;
-  final bool outlined;
+  final BoxDecoration decoration;
   final VoidCallback onTap;
   const _ProfilePill({
     required this.label,
-    this.icon,
+    required this.icon,
     required this.foreground,
-    this.background,
-    this.outlined = false,
+    required this.decoration,
     required this.onTap,
   });
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: ShapeDecoration(
-      color: background,
-      shape: appShape(AppRadii.full).copyWith(
-        side: outlined
-            ? BorderSide(color: foreground, width: AppSpace.hairline)
-            : BorderSide.none,
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      Positioned.fill(
+        top: 2,
+        bottom: 2,
+        child: DecoratedBox(decoration: decoration),
       ),
-    ),
-    child: PressHighlight(
-      onTap: onTap,
-      semanticLabel: label,
-      borderRadius: BorderRadius.circular(AppRadii.full),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: AppSizes.singleLineHeight),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
+      PressHighlight(
+        onTap: onTap,
+        semanticLabel: label,
+        borderRadius: BorderRadius.circular(AppRadii.full),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppSizes.singleLineHeight,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 10, 22, 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 Icon(icon, size: 18, color: foreground),
                 const SizedBox(width: 6),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  style: AppType.subhead.copyWith(
-                    color: foreground,
-                    fontWeight: FontWeight.w600,
+                Flexible(
+                  child: Text(
+                    label,
+                    style: AppType.subhead.copyWith(
+                      color: foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
+    ],
   );
 }
 
 class _LevelProgress extends StatelessWidget {
   final int remaining;
   final double? progress;
-  const _LevelProgress({required this.remaining, this.progress});
+  final Color color;
+  const _LevelProgress({
+    required this.remaining,
+    this.progress,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -602,12 +622,15 @@ class _LevelProgress extends StatelessWidget {
       label: '升级进度',
       value: '差 $remaining 积分',
       child: SizedBox(
-        width: 56,
-        height: 4,
+        width: 72,
+        height: 6,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadii.xs),
-          child: ColoredBox(
-            color: t.fill,
+          borderRadius: BorderRadius.circular(UserProfileTokens.progressRadius),
+          child: DecoratedBox(
+            decoration: AppFaces.well(
+              t,
+              radius: UserProfileTokens.progressRadius,
+            ),
             child: TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: progress ?? 0),
               duration: MediaQuery.disableAnimationsOf(context)
@@ -620,10 +643,7 @@ class _LevelProgress extends StatelessWidget {
                   widthFactor: value.clamp(0, 1),
                   heightFactor: 1,
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: t.accent,
-                      borderRadius: BorderRadius.circular(AppRadii.xs),
-                    ),
+                    decoration: UserProfileTokens.progress(color),
                   ),
                 ),
               ),
@@ -646,88 +666,29 @@ class _Statistics extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final columns = [
-      if (profile.onlineHours != null)
-        _Statistic(value: profile.onlineHours!, label: '在线时长', suffix: '小时'),
-      if (profile.credits != null)
-        _Statistic(value: profile.credits!, label: '积分'),
-      if (profile.evil != null) _Statistic(value: profile.evil!, label: '邪恶指数'),
-    ];
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: AppTokens.of(context).surface,
-        shape: appShape(UserProfileTokens.cardRadius),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(UserProfileTokens.cardInset),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (columns.isNotEmpty)
-              ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: UserProfileTokens.statisticsHeight,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Center(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final column in columns) Expanded(child: column),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            _ThreadsRow(profile: profile, onTap: onThreadsTap),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Statistic extends StatelessWidget {
-  final int value;
-  final String label;
-  final String? suffix;
-  const _Statistic({required this.value, required this.label, this.suffix});
-
-  @override
-  Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Flexible(
-                child: Text(
-                  '$value',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppType.title2.copyWith(color: t.text),
-                ),
-              ),
-              if (suffix != null) ...[
-                const SizedBox(width: 2),
-                Text(suffix!, style: AppType.footnote.copyWith(color: t.text2)),
-              ],
-            ],
+    final values = [
+      if (profile.onlineHours != null) ('小时在线', profile.onlineHours!),
+      if (profile.credits != null) ('积分', profile.credits!),
+      if (profile.evil != null) ('邪恶指数', profile.evil!),
+    ];
+    return Column(
+      children: [
+        if (values.isNotEmpty) ...[
+          DecoratedBox(
+            decoration: AppFaces.sheet(t),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: AccountStats(values),
+            ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: AppType.footnote.copyWith(color: t.text2),
-          ),
+          const SizedBox(height: 12),
         ],
-      ),
+        DecoratedBox(
+          decoration: AppFaces.sheet(t),
+          child: _ThreadsRow(profile: profile, onTap: onThreadsTap),
+        ),
+      ],
     );
   }
 }
@@ -743,14 +704,14 @@ class _ThreadsRow extends StatelessWidget {
     final subtitle = [
       if (profile.threads != null) '主题 ${profile.threads}',
       if (profile.replies != null) '回帖 ${profile.replies}',
-    ].join('，');
+    ].join('  ');
     return PressHighlight(
       key: UserPage.threadsKey,
       onTap: onTap,
       semanticLabel: '主题与回复',
-      borderRadius: BorderRadius.circular(UserProfileTokens.rowRadius),
+      borderRadius: BorderRadius.circular(UserProfileTokens.cardRadius),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             minHeight: UserProfileTokens.threadsHeight,
@@ -758,22 +719,20 @@ class _ThreadsRow extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '主题与回复',
-                      style: AppType.headline.copyWith(color: t.text),
-                    ),
-                    if (subtitle.isNotEmpty)
-                      Text(
-                        subtitle,
-                        style: AppType.footnote.copyWith(color: t.text2),
-                      ),
-                  ],
+                child: Text(
+                  '主题与回复',
+                  style: AppType.body.copyWith(color: t.text),
                 ),
               ),
+              if (subtitle.isNotEmpty)
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    subtitle,
+                    style: AppType.subhead.copyWith(color: t.text3),
+                    textAlign: TextAlign.end,
+                  ),
+                ),
               const SizedBox(width: 6),
               Icon(AppIcons.forward, size: 13, color: t.text3),
             ],

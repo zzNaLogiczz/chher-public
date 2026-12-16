@@ -11,7 +11,8 @@ import 'package:chh_app/network/chh_client.dart';
 import 'package:chh_app/pages/messages_page.dart';
 import 'package:chh_app/pages/pm_thread_page.dart';
 import 'package:chh_app/parser/header_parser.dart';
-import 'package:chh_app/ui/app_button.dart';
+import 'package:chh_app/design/icons.dart';
+import 'package:chh_app/widgets/chhers_loader.dart';
 import 'package:chh_app/ui/message_filters.dart';
 import 'package:chh_app/ui/chat.dart';
 import 'package:chh_app/widgets/lacquer_tab_scaffold.dart';
@@ -311,34 +312,30 @@ void main() {
     await showPm(tester, repository);
     final send = find.byKey(const ValueKey('pm-send'));
     final field = find.byKey(const ValueKey('pm-input'));
-    final surface = find.descendant(
+    final icon = find.descendant(
       of: send,
-      matching: find.byKey(AppButton.surfaceKey),
+      matching: find.byIcon(AppIcons.send),
     );
-    final label = find.descendant(of: send, matching: find.text('发送'));
-    expect(label, findsOneWidget);
-    final empty = tester.getRect(surface);
-    expect(empty.size, const Size(60, 36));
-    expect(tester.getCenter(label), empty.center);
-    expect(empty.right, 390 - 8);
-    expect(tester.getSize(send).height, greaterThanOrEqualTo(44));
-    expect(
-      tester.widget<AppButton>(send).variant,
-      AppButtonVariant.composerSend,
-    );
-    expect(tester.widget<AppButton>(send).onPressed, isNull);
+    expect(icon, findsOneWidget);
+    final empty = tester.getRect(send);
+    expect(empty.size, const Size(44, 44));
+    expect(tester.getCenter(icon), empty.center);
+    expect(empty.right, 390 - 16 - 6);
+    expect(tester.getCenter(field).dy, empty.center.dy);
+    expect(tester.widget<IconButton>(send).tooltip, '发送');
+    expect(tester.widget<IconButton>(send).onPressed, isNull);
     await tester.tap(send);
     await tester.pump();
     expect(repository.sends, 0);
 
     await tester.enterText(field, '打字以启用发送');
     await tester.pumpAndSettle();
-    expect(tester.getRect(surface), empty);
-    expect(tester.widget<AppButton>(send).onPressed, isNotNull);
+    expect(tester.getRect(send), empty);
+    expect(tester.widget<IconButton>(send).onPressed, isNotNull);
     await tester.enterText(field, '  ');
     await tester.pumpAndSettle();
-    expect(tester.getRect(surface), empty);
-    expect(tester.widget<AppButton>(send).onPressed, isNull);
+    expect(tester.getRect(send), empty);
+    expect(tester.widget<IconButton>(send).onPressed, isNull);
   });
 
   testWidgets(
@@ -358,9 +355,9 @@ void main() {
       final send = find.byKey(const ValueKey('pm-send'));
       await tester.tap(send);
       await tester.pump();
-      final button = tester.widget<AppButton>(send);
-      expect(button.state, AppButtonState.busy);
-      expect(button.label, '发送中');
+      final button = tester.widget<IconButton>(send);
+      expect(button.icon, isA<ChhersSpinner>());
+      expect(button.tooltip, '发送中');
       expect(
         tester
             .widget<TextField>(find.byKey(const ValueKey('pm-input')))

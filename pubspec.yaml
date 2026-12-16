@@ -18,7 +18,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.24+10024
+version: 1.0.25+10025
 
 environment:
   sdk: ^3.12.2
@@ -89,7 +89,14 @@ flutter:
   assets:
     - assets/brand/chhers-logo.png
     - assets/support/
+    - assets/fonts/ChhersFangsong-OFL.txt
     - assets/fonts/ChhersKai-OFL.txt
+    - assets/fonts/ChhersMarker-OFL.txt
+    - assets/fonts/ChhersSerif-OFL.txt
+    - assets/fonts/ChhersXiaolai-OFL.txt
+    - assets/fonts/ChhersYouzai-OFL.txt
+    - assets/fonts/LXGWNeoXiHei-IPA.txt
+    - assets/fonts/SmileySans-OFL.txt
     - third_party/jpegli/LICENSE
     - third_party/highway/LICENSE
     - third_party/libjpeg-turbo/LICENSE.md
@@ -109,3 +116,47 @@ flutter:
     - family: ChhersKai
       fonts:
         - asset: assets/fonts/ChhersKai-Regular.ttf
+    - family: ChhersSerif
+      fonts:
+        - asset: assets/fonts/ChhersSerif-Regular.ttf
+        - asset: assets/fonts/ChhersSerif-Bold.ttf
+          weight: 700
+    - family: ChhersFangsong
+      fonts:
+        - asset: assets/fonts/ChhersFangsong-Regular.ttf
+    - family: ChhersXiaolai
+      fonts:
+        - asset: assets/fonts/ChhersXiaolai-Regular.ttf
+    - family: ChhersYouzai
+      fonts:
+        - asset: assets/fonts/ChhersYouzai-Regular.ttf
+    - family: ChhersMarker
+      fonts:
+        - asset: assets/fonts/ChhersMarker-Regular.ttf
+    - family: SmileySans
+      fonts:
+        - asset: assets/fonts/SmileySans-Oblique.ttf
+    - family: LXGWNeoXiHei
+      fonts:
+        - asset: assets/fonts/LXGWNeoXiHei.ttf
+    - family: ChhersPeekKai
+      fonts:
+        - asset: assets/fonts/preview/ChhersPeek-Kai.ttf
+    - family: ChhersPeekSerif
+      fonts:
+        - asset: assets/fonts/preview/ChhersPeek-Serif.ttf
+    - family: ChhersPeekFangsong
+      fonts:
+        - asset: assets/fonts/preview/ChhersPeek-Fangsong.ttf
+    - family: ChhersPeekXiaolai
+      fonts:
+        - asset: assets/fonts/preview/ChhersPeek-Xiaolai.ttf
+    - family: ChhersPeekYouzai
+      fonts:
+        - asset: assets/fonts/preview/ChhersPeek-Youzai.ttf
+    - family: ChhersPeekMarker
+      fonts:
+        - asset: assets/fonts/preview/ChhersPeek-Marker.ttf
+    - family: ChhersPeekOblique
+      fonts:
+        - asset: assets/fonts/preview/ChhersPeek-Oblique.ttf

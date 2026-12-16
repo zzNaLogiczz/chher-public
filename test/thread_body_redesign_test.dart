@@ -176,18 +176,27 @@ void main() {
         ),
       );
       expect(tester.getTopLeft(avatar).dx, 20);
-      expect(tester.getSize(avatar), const Size.square(44));
-      expect(tester.getTopLeft(time).dx, tester.getTopLeft(name).dx);
+      expect(tester.getSize(avatar), const Size.square(40));
+      expect(tester.getTopLeft(find.text('楼主')).dx, tester.getTopLeft(name).dx);
+      expect(
+        tester.getTopLeft(time).dx,
+        greaterThan(tester.getBottomRight(find.text('楼主')).dx),
+      );
       expect(
         tester.getTopLeft(time).dy,
         greaterThan(tester.getBottomLeft(name).dy),
       );
-      expect(tester.getSize(surface), const Size.square(36));
+      expect(surface, findsNothing);
+      expect(tester.getSize(more), const Size.square(44));
+      final ink = AppTokens.of(tester.element(more));
       expect(
-        (tester.widget<DecoratedBox>(surface).decoration as BoxDecoration)
-            .color,
-        AppTokens.of(tester.element(more)).surface2,
+        tester.widget<SolidMoreIcon>(find.byType(SolidMoreIcon)).color,
+        ink.text3,
       );
+      final author = tester.widget<Text>(name).style!;
+      expect(author.fontSize, 17);
+      expect(author.fontWeight, FontWeight.w600);
+      expect(author.color, ink.text);
       expect(tester.getTopLeft(find.byType(RichContentText)).dx, 20);
       final body = tester.widget<RichContentText>(find.byType(RichContentText));
       expect(body.style!.fontSize, 17);
@@ -244,15 +253,11 @@ void main() {
         expect(rating.top - text.bottom, 8);
         if (!opening) expect(rating.height, 36);
         if (!opening) {
-          final timeRow = tester.getRect(
-            find
-                .descendant(
-                  of: find.byType(CommentMetaRow),
-                  matching: find.byType(Row),
-                )
-                .first,
+          expect(find.text('回复'), findsNothing);
+          expect(
+            tester.getBottomLeft(find.byType(PostCard).last).dy - rating.bottom,
+            4,
           );
-          expect(timeRow.top - rating.bottom, 6);
         }
       }
     }

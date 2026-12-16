@@ -85,9 +85,24 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.m of source code must retain the above copyright notice, this list of conditions and the following disclaimer. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. Neither the name of Weebly nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL Weebly, Inc BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## Chhers Kai 字体
+## 阅读字体
 
-Chhers Kai 是霞鹜文楷 GB 1.530 的修改版，裁剪至 GB2312 字符集并重新命名，未使用保留字体名。版权归 LXGW 和 The Klee Project Authors 所有，按 SIL Open Font License 1.1（OFL-1.1）许可。[版权声明及许可原文](assets/fonts/ChhersKai-OFL.txt)
+「阅读设置」里可选的内置字体。标为「修改版」的只做了两件事：用 fontTools 裁剪字符（通用规范汉字表 8105 字、GB 2312，以及常用标点、符号、拉丁字母和假名），并改用 Chhers 开头的新名字，未使用任何保留字体名。`assets/fonts/preview/` 里的 Chhers Peek 系列是只含「读帖」两个字的进一步裁剪，用在字体选择卡片上。每款字体的版权声明和许可全文见表中链接。
+
+| 应用内名称 | 打包文件 | 来源 | 版权 | 许可 |
+|---|---|---|---|---|
+| 霞鹜新晰黑 | `LXGWNeoXiHei.ttf`（原版，未修改） | [LXGW Neo XiHei](https://github.com/lxgw/LxgwNeoXiHei) 1.309 | LXGW | IPA Font License v1.0（[全文](assets/fonts/LXGWNeoXiHei-IPA.txt)） |
+| 思源宋体 | `ChhersSerif-Regular.ttf`、`ChhersSerif-Bold.ttf`（修改版 Chhers Serif，取可变字体的 400 和 700 字重） | [Noto Serif SC](https://github.com/notofonts/noto-cjk) 2.003 | Adobe | OFL-1.1（[全文](assets/fonts/ChhersSerif-OFL.txt)） |
+| 朱雀仿宋 | `ChhersFangsong-Regular.ttf`（修改版 Chhers Fangsong） | [Zhuque Fangsong](https://github.com/TrionesType/zhuque) 0.212 | Zhejiang JadeFoci Technology Co. LTD | OFL-1.1（[全文](assets/fonts/ChhersFangsong-OFL.txt)） |
+| 文楷 | `ChhersKai-Regular.ttf`（修改版 Chhers Kai） | [霞鹜文楷 GB](https://github.com/lxgw/LxgwWenKaiGB) 1.530 | LXGW、The Klee Project Authors | OFL-1.1（[全文](assets/fonts/ChhersKai-OFL.txt)） |
+| 小赖字体 | `ChhersXiaolai-Regular.ttf`（修改版 Chhers Xiaolai） | [小赖字体](https://github.com/lxgw/kose-font) 3.126 | LXGW、Nozomi Seto | OFL-1.1（[全文](assets/fonts/ChhersXiaolai-OFL.txt)） |
+| 悠哉字体 | `ChhersYouzai-Regular.ttf`（修改版 Chhers Youzai） | [悠哉字体](https://github.com/lxgw/yozai-font) 0.868 | LXGW、Y.Oz（Y.OzVox） | OFL-1.1（[全文](assets/fonts/ChhersYouzai-OFL.txt)） |
+| 得意黑 | `SmileySans-Oblique.ttf`（原版，未修改） | [得意黑 Smiley Sans](https://github.com/atelier-anchor/smiley-sans) 2.0.1 | atelierAnchor | OFL-1.1（[全文](assets/fonts/SmileySans-OFL.txt)） |
+| 霞鹜漫黑 | `ChhersMarker-Regular.ttf`（修改版 Chhers Marker） | [霞鹜漫黑](https://github.com/lxgw/LxgwMarkerGothic) 1.015 | The LXGW Marker Gothic Project Authors | OFL-1.1（[全文](assets/fonts/ChhersMarker-OFL.txt)） |
+
+- 霞鹜文楷的保留字体名包括「霞鹜」和「LXGW」，所以修改版在应用里只叫「文楷」。
+- 得意黑和霞鹜新晰黑按原文件打包：前者的保留字体名包括「得意黑」，后者的 IPA 许可要求修改版换名并附带差异说明。原样分发两者都不受这些限制。
+- 这 8 份许可原文作为资源随安装包一起分发（`assets/fonts/` 下的 txt 文件）。
 
 ## Solar Icons 图形
 

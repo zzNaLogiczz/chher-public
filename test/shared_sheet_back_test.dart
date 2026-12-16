@@ -210,32 +210,33 @@ void main() {
     expect(find.text('detail'), findsNothing);
   });
 
-  testWidgets('sheet has 8 inset, follows drag and dims scrim by position', (
-    tester,
-  ) async {
-    await mountSheet(tester);
-    final panel = find.byType(AppSheetSurface);
-    final before = tester.getRect(panel);
-    expect(before.left, 8);
-    expect(before.right, 792);
-    expect(before.bottom, 592);
-    final route = ModalRoute.of(tester.element(panel))! as AppSheetRoute;
-    final visibility = route.sheetVisibility.value;
-    final gesture = await tester.startGesture(
-      tester.getCenter(find.text('panel')),
-    );
-    await gesture.moveBy(const Offset(0, 30));
-    await tester.pump();
-    final atStart = tester.getRect(panel).top;
-    await gesture.moveBy(const Offset(0, 60));
-    await tester.pump();
-    expect(tester.getRect(panel).top - atStart, closeTo(60, .1));
-    expect(route.sheetVisibility.value, lessThan(visibility));
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(tester.getRect(panel).top, closeTo(before.top, .1));
-    expect(tester.binding.transientCallbackCount, 0);
-  });
+  testWidgets(
+    'sheet docks at the bottom, follows drag and dims scrim by position',
+    (tester) async {
+      await mountSheet(tester);
+      final panel = find.byType(AppSheetSurface);
+      final before = tester.getRect(panel);
+      expect(before.left, 0);
+      expect(before.right, 800);
+      expect(before.bottom, 600);
+      final route = ModalRoute.of(tester.element(panel))! as AppSheetRoute;
+      final visibility = route.sheetVisibility.value;
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('panel')),
+      );
+      await gesture.moveBy(const Offset(0, 30));
+      await tester.pump();
+      final atStart = tester.getRect(panel).top;
+      await gesture.moveBy(const Offset(0, 60));
+      await tester.pump();
+      expect(tester.getRect(panel).top - atStart, closeTo(60, .1));
+      expect(route.sheetVisibility.value, lessThan(visibility));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(panel).top, closeTo(before.top, .1));
+      expect(tester.binding.transientCallbackCount, 0);
+    },
+  );
 
   testWidgets('sheet closes past 40 percent even with a slow release', (
     tester,

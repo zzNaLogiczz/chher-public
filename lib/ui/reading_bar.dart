@@ -1,6 +1,6 @@
-/// 帖子页与文章页共用的阅读工具栏:"写回复…"输入胶囊 + 一个圆钮(规格 §6.9)
+/// 帖子页与文章页共用的阅读工具栏。
 ///
-/// 圆钮在正文里显示评论数(点击去评论区),进入评论区后原地变成"回到顶部"。
+/// 右钮在正文里显示评论数，进入评论区后原地变成“回到顶部”。
 library;
 
 import 'package:flutter/material.dart';
@@ -10,9 +10,9 @@ import 'package:motor/motor.dart';
 import '../design/icons.dart';
 import '../design/motion.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/thread_page_tokens.dart';
 import '../design/typography.dart';
-import 'chrome_button.dart';
 import 'press.dart';
 
 /// Shares the actual toolbar geometry without rebuilding the reading content.
@@ -51,13 +51,9 @@ class ReadingBar extends StatelessWidget {
     bool threadStyle = false,
   }) =>
       ThreadPageTokens.readingBarFadeHeight +
-      _capsuleSize(threadStyle) +
+      ThreadPageTokens.readingBarSize +
       ThreadPageTokens.readingBarBottomPadding +
       bottomPadding;
-
-  static double _capsuleSize(bool threadStyle) => threadStyle
-      ? ThreadPageTokens.readingBarSize
-      : ThreadPageTokens.articleBarSize;
 
   final String placeholder;
   final bool threadStyle;
@@ -91,22 +87,122 @@ class ReadingBar extends StatelessWidget {
     final t = AppTokens.of(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final size = _capsuleSize(threadStyle);
+    const size = 44.0;
     const top = ThreadPageTokens.readingBarFadeHeight;
     final bottomInset = bottom + ThreadPageTokens.readingBarBottomPadding;
     final fadeStop =
         top / heightFor(bottomPadding: bottom, threadStyle: threadStyle);
-    final fill = threadStyle ? t.surface : t.glass;
     final background = threadStyle ? t.bg : t.grouped;
-    final countLabel = (favoriteCount ?? 0) > 0 ? favoriteCount : null;
-    final shadows = threadStyle
-        ? t.shadowE2.where((s) => s.blurRadius > 0).toList()
-        : t.shadowE1;
-    final surface = BoxDecoration(
-      color: fill,
-      borderRadius: BorderRadius.circular(AppRadii.full),
-      boxShadow: shadows,
+    final countLabel = favorited != null && (favoriteCount ?? 0) > 0
+        ? favoriteCount
+        : null;
+    final replyLabel = (count ?? 0) > 0 ? count : null;
+    final countStyle = AppType.footnote.copyWith(
+      color: t.text2,
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
+    Widget action(double maxWidth, {required bool favorite}) {
+      final switched = favorite ? favorited! : inComments;
+      final label = favorite
+          ? (switched ? '取消收藏' : '收藏')
+          : (switched ? '回到顶部' : '查看评论');
+      final number = favorite ? countLabel : replyLabel;
+      final onTap = favorite
+          ? (favoriteBusy ? null : onToggleFavorite)
+          : (inComments ? onBackToTop : onShowComments);
+      final showCount = number != null && (favorite || !switched);
+      return Tooltip(
+        message: label,
+        child: PressScale(
+          key: favorite ? favoriteKey : actionKey,
+          onTap: onTap,
+          semanticLabel: !showCount
+              ? label
+              : favorite
+              ? '$label，$number 人收藏'
+              : '$label，$number 条评论',
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxWidth,
+              minWidth: size,
+              minHeight: size,
+              maxHeight: size,
+            ),
+            child: SingleMotionBuilder(
+              value: switched ? 1.0 : 0.0,
+              motion: favorite ? AppMotion.pop : AppMotion.select,
+              active: !reduced,
+              builder: (_, v, _) {
+                final p = v.clamp(0.0, 1.0);
+                final fraction = favorite ? 1.0 : 1 - p;
+                return Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: favorite && number == null
+                        ? 0
+                        : AppSpace.groupInset,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Opacity(
+                            opacity: 1 - p,
+                            child: Transform.scale(
+                              scale: 1 - .3 * p,
+                              child: Icon(
+                                favorite
+                                    ? AppIcons.bookmark
+                                    : AppIcons.comments,
+                                size: 21,
+                                color: t.text,
+                              ),
+                            ),
+                          ),
+                          Opacity(
+                            opacity: p,
+                            child: Transform.scale(
+                              scale: .7 + .3 * p,
+                              child: Icon(
+                                favorite
+                                    ? AppIcons.bookmarkFilled
+                                    : AppIcons.up,
+                                size: 21,
+                                color: favorite ? t.accent : t.text,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (number != null && fraction > 0) ...[
+                        SizedBox(width: 6 * fraction),
+                        Flexible(
+                          child: ExcludeSemantics(
+                            child: Opacity(
+                              opacity: fraction,
+                              child: Align(
+                                widthFactor: fraction,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text('$number', style: countStyle),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+    }
+
     return DecoratedBox(
       // 栏下垫一段页面底色渐变,滚动内容在这里自然淡出
       decoration: BoxDecoration(
@@ -118,163 +214,42 @@ class ReadingBar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(14, top, 14, bottomInset),
-        child: Row(
-          children: [
-            if (favorited != null) ...[
-              Tooltip(
-                message: favorited! ? '取消收藏' : '收藏',
-                child: PressScale(
-                  key: favoriteKey,
-                  onTap: favoriteBusy ? null : onToggleFavorite,
-                  semanticLabel:
-                      '${favorited! ? '取消收藏' : '收藏'}'
-                      '${countLabel == null ? '' : '，$countLabel 人收藏'}',
-                  child: DecoratedBox(
-                    decoration: surface,
-                    child: SizedBox(
-                      width: countLabel == null ? size : null,
-                      height: size,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: countLabel == null ? 0 : 14,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            SingleMotionBuilder(
-                              value: favorited! ? 1.0 : 0.0,
-                              motion: AppMotion.pop,
-                              active: !reduced,
-                              builder: (_, v, _) {
-                                final p = v.clamp(0.0, 1.0);
-                                return Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Opacity(
-                                      opacity: 1 - p,
-                                      child: Transform.scale(
-                                        scale: 1 - .3 * p,
-                                        child: Icon(
-                                          AppIcons.bookmark,
-                                          size: 20,
-                                          color: t.text,
-                                        ),
-                                      ),
-                                    ),
-                                    Opacity(
-                                      opacity: p,
-                                      child: Transform.scale(
-                                        scale: .7 + .3 * p,
-                                        child: Icon(
-                                          AppIcons.bookmarkFilled,
-                                          size: 20,
-                                          color: t.accent,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              },
-                            ),
-                            if (countLabel != null) ...[
-                              const SizedBox(width: 6),
-                              Text(
-                                '$countLabel',
-                                style: AppType.footnote.copyWith(color: t.text),
-                              ),
-                            ],
-                          ],
-                        ),
+        padding: EdgeInsets.fromLTRB(16, top, 16, bottomInset),
+        child: DecoratedBox(
+          key: const ValueKey('reading-float'),
+          decoration: AppFaces.floating(t),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // 窄屏或大字号下，给中间输入按钮留出图标与边距。
+
+                const minCompose = 64.0;
+                final available = constraints.maxWidth - minCompose;
+                final maxButton = favorited == null
+                    ? available
+                    : countLabel == null
+                    ? available - size
+                    : available / 2;
+                return Row(
+                  children: [
+                    if (favorited != null) ...[
+                      action(maxButton, favorite: true),
+                    ],
+                    Expanded(
+                      child: ComposeCapsule(
+                        placeholder: placeholder,
+                        onTap: onCompose,
+                        color: Colors.transparent,
+                        readingBar: true,
                       ),
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-            ],
-            Expanded(
-              child: ComposeCapsule(
-                placeholder: placeholder,
-                onTap: onCompose,
-                color: fill,
-                height: size,
-                shadows: shadows,
-              ),
+                    action(maxButton, favorite: false),
+                  ],
+                );
+              },
             ),
-            const SizedBox(width: 10),
-            Tooltip(
-              message: inComments ? '回到顶部' : '查看评论',
-              child: PressScale(
-                key: actionKey,
-                onTap: inComments ? onBackToTop : onShowComments,
-                semanticLabel: inComments ? '回到顶部' : '查看评论',
-                child: SizedBox.square(
-                  dimension: size,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: surface.copyWith(
-                            borderRadius: BorderRadius.circular(AppRadii.full),
-                          ),
-                        ),
-                      ),
-                      // 两个图标同一位置交替:评论 ↔ 回到顶部
-                      Center(
-                        child: SingleMotionBuilder(
-                          value: inComments ? 1.0 : 0.0,
-                          motion: AppMotion.select,
-                          active: !reduced,
-                          builder: (_, v, _) {
-                            final p = v.clamp(0.0, 1.0);
-                            return Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Opacity(
-                                  opacity: 1 - p,
-                                  child: Transform.scale(
-                                    scale: 1 - .3 * p,
-                                    child: Icon(
-                                      AppIcons.comments,
-                                      size: 20,
-                                      color: t.text,
-                                    ),
-                                  ),
-                                ),
-                                Opacity(
-                                  opacity: p,
-                                  child: Transform.scale(
-                                    scale: .7 + .3 * p,
-                                    child: Icon(
-                                      AppIcons.up,
-                                      size: 20,
-                                      color: t.text,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                      Positioned(
-                        top: -4,
-                        right: -6,
-                        child: CountBadge(
-                          count: inComments ? 0 : (count ?? 0),
-                          tone: BadgeTone.neutral,
-                          color: threadStyle ? t.accent : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -282,21 +257,19 @@ class ReadingBar extends StatelessWidget {
 }
 
 /// "写回复…/写评论…"输入胶囊,点击打开编辑器。
-/// 阅读工具栏用玻璃底加 e1,弹层底部用 fill 底(规格 §6.9、§7)。
+/// 阅读工具栏和讨论弹层共用，弹层保留紧凑尺寸。
 class ComposeCapsule extends StatelessWidget {
   final String placeholder;
   final VoidCallback? onTap;
   final Color? color;
-  final List<BoxShadow>? shadows;
-  final double height;
+  final bool readingBar;
 
   const ComposeCapsule({
     super.key,
     required this.placeholder,
     this.onTap,
     this.color,
-    this.shadows,
-    this.height = 44,
+    this.readingBar = false,
   });
 
   @override
@@ -308,16 +281,21 @@ class ComposeCapsule extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: color ?? t.fill,
-          borderRadius: BorderRadius.circular(AppRadii.full),
-          boxShadow: shadows,
+          borderRadius: BorderRadius.circular(
+            readingBar ? ThreadPageTokens.readingBarSize / 2 : AppRadii.full,
+          ),
         ),
         child: SizedBox(
-          height: height,
+          height: 44,
           child: Row(
             children: [
-              const SizedBox(width: 16),
-              Icon(AppIcons.compose, size: 18, color: t.text3),
-              const SizedBox(width: 8),
+              SizedBox(width: readingBar ? 8 : 16),
+              Icon(
+                AppIcons.compose,
+                size: readingBar ? 21 : 18,
+                color: t.text3,
+              ),
+              SizedBox(width: 8),
               Expanded(
                 child: Text(
                   placeholder,
@@ -326,7 +304,7 @@ class ComposeCapsule extends StatelessWidget {
                   style: AppType.subhead.copyWith(color: t.text3),
                 ),
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: readingBar ? 8 : 12),
             ],
           ),
         ),

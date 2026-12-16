@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:chh_app/data/editorial_cover_cache.dart';
 import 'package:chh_app/data/forum_repository.dart';
 import 'package:chh_app/data/portal_repository.dart';
 import 'package:chh_app/design/theme.dart';
@@ -124,26 +122,9 @@ Future<void> _feed(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  late Directory directory;
-  late EditorialCoverCache covers;
-  await tester.runAsync(() async {
-    directory = await Directory.systemTemp.createTemp('refresh-covers-');
-    covers = EditorialCoverCache.forTesting(
-      File('${directory.path}/covers.json'),
-    );
-    await covers.load();
-  });
-  addTearDown(() async {
-    covers.dispose();
-    await directory.delete(recursive: true);
-  });
   await tester.pumpWidget(
     _app(
-      FeedPage(
-        portalRepository: portal,
-        forumRepository: _Forum(),
-        coverCache: covers,
-      ),
+      FeedPage(portalRepository: portal, forumRepository: _Forum()),
       style: style,
       brightness: brightness,
     ),
@@ -179,7 +160,9 @@ Future<TestGesture> _dragForWordmark(WidgetTester tester, Finder row) async {
   final mark = tester.widget<ChhersLoader>(_pullWordmark);
   expect(mark.progress, inExclusiveRange(0, 1));
   final tokens = AppTokens.of(tester.element(_pullWordmark));
-  final onLac = tokens.style == AppearanceStyle.cinnabar;
+  final onLac =
+      tokens.style == AppearanceStyle.cinnabar &&
+      find.byType(FeedPage).evaluate().isNotEmpty;
   expect(mark.color, onLac ? tokens.onLac : tokens.text3);
   await gesture.moveBy(const Offset(0, 260));
   await tester.pump();

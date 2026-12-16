@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:chh_app/core/chh_urls.dart';
 import 'package:chh_app/data/image_disk_cache.dart';
 import 'package:chh_app/data/thread_read_index.dart';
 import 'package:chh_app/design/thread_row_tokens.dart';
@@ -74,11 +73,11 @@ void main() {
         final t = AppTokens.of(tester.element(find.byType(ThreadRow)));
         final title = tester.widget<Text>(find.text('帖子标题 1'));
         expect(title.style!.fontSize, ThreadRowTokens.title.fontSize);
-        expect(title.style!.height, 1.42);
-        expect(title.maxLines, 1);
+        expect(title.style!.height, 1.5);
+        expect(title.maxLines, 2);
         expect(title.style!.color, t.text);
         expect(find.text('+3'), findsOneWidget);
-        expect(tester.widget<AvatarImage>(find.byType(AvatarImage)).size, 16);
+        expect(find.byType(AvatarImage), findsNothing);
         expect(client.requested, isEmpty);
         expect(find.textContaining('·', findRichText: true), findsNothing);
         await tester.pumpWidget(row(const ThreadReadSeen()));
@@ -93,74 +92,42 @@ void main() {
         expect(find.text('+3'), findsNothing);
         expect(find.text('回复'), findsNothing);
         expect(find.text('17'), findsOneWidget);
-        final faded = tester.widget<AnimatedOpacity>(
-          find.ancestor(
-            of: find.byType(AvatarImage),
-            matching: find.byType(AnimatedOpacity),
-          ),
-        );
-        expect(faded.opacity, ThreadRowTokens.seenAvatarOpacity);
+        expect(find.byType(AvatarImage), findsNothing);
         expect(tester.binding.transientCallbackCount, 0);
         expect(tester.takeException(), isNull);
       });
     }
   }
 
-  testWidgets(
-    'only painted avatars request detail URLs, failures show app logo',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 320));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final controller = ScrollController();
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        _app(
-          ListView.builder(
-            controller: controller,
-            scrollCacheExtent: const ScrollCacheExtent.pixels(1000),
-            itemExtent: 100,
-            itemCount: 30,
-            itemBuilder: (_, i) => ThreadRow(
-              thread: _thread(i, uid: '${68733 + i}'),
-              forumStyle: true,
-            ),
+  testWidgets('scrolling never requests thread-list avatars', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _app(
+        ListView.builder(
+          controller: controller,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(1000),
+          itemExtent: 100,
+          itemCount: 30,
+          itemBuilder: (_, i) => ThreadRow(
+            thread: _thread(i, uid: '${68733 + i}'),
+            forumStyle: true,
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byType(AvatarImage, skipOffstage: false).evaluate().length,
-        greaterThan(4),
-      );
-      expect(client.requested.length, greaterThan(0));
-      expect(client.requested.length, lessThanOrEqualTo(4));
-      expect(client.requested.first.toString(), ChhUrls.avatar('68733'));
-      expect(
-        client.requested.every((url) => !url.path.contains('avatar.php')),
-        isTrue,
-      );
-      expect(
-        client.requested.any(
-          (url) => url.toString() == ChhUrls.avatar('68743'),
-        ),
-        isFalse,
-      );
-      expect(find.byKey(const ValueKey('avatar-logo')), findsWidgets);
-      final calls = client.requested.length;
-      await tester.pump(const Duration(seconds: 1));
-      expect(client.requested.length, calls);
-      controller.jumpTo(1000);
-      await tester.pumpAndSettle();
-      expect(
-        client.requested.any(
-          (url) => url.toString() == ChhUrls.avatar('68743'),
-        ),
-        isTrue,
-      );
-      expect(tester.takeException(), isNull);
-      expect(tester.binding.transientCallbackCount, 0);
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(AvatarImage, skipOffstage: false), findsNothing);
+    expect(client.requested, isEmpty);
+    controller.jumpTo(1000);
+    await tester.pumpAndSettle();
+    expect(find.byType(AvatarImage, skipOffstage: false), findsNothing);
+    expect(client.requested, isEmpty);
+    expect(tester.takeException(), isNull);
+    expect(tester.binding.transientCallbackCount, 0);
+  });
 
   testWidgets('forum row supports large text and preserves access to login', (
     tester,

@@ -1,4 +1,4 @@
-/// 底栏:四个一级目的地的常驻导航(朱漆红 v2 选中态:朱 100 底)
+/// 底栏:四个一级目的地的常驻导航(选中态用实心图标)
 library;
 
 import 'package:motor/motor.dart';
@@ -9,6 +9,7 @@ import '../design/typography.dart';
 import 'package:flutter/material.dart';
 
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../ui/chrome_button.dart';
 import 'expressive_controls.dart';
 
@@ -63,159 +64,138 @@ class AppBottomNavigation extends StatelessWidget {
     final scale =
         MediaQuery.textScalerOf(context).scale(AppType.sizeFootnote) /
         AppType.sizeFootnote;
-    final height = 68.0 + (scale - 1).clamp(0.0, 1.5) * 20;
+    final height = 58.0 + (scale - 1).clamp(0.0, 1.5) * 20;
     return DecoratedBox(
-      decoration: BoxDecoration(color: t.surface),
+      decoration: AppFaces.bottom(t),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          height: height,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final slot = constraints.maxWidth / 4;
-              return Stack(
-                children: [
-                  SingleMotionBuilder(
-                    value: index.toDouble(),
-                    motion: AppMotion.select,
-                    active: !reduced,
-                    builder: (_, position, _) => Positioned(
-                      left: slot * (position + .5) - 23,
-                      top: 7,
-                      width: 46,
-                      height: 34,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: t.accentFill,
-                          borderRadius: BorderRadius.circular(AppRadii.sm),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: SizedBox(
+            height: height,
+            child: Row(
+              children: [
+                for (var i = 0; i < destinations.length; i++)
+                  Expanded(
+                    child: Semantics(
+                      selected: i == index,
+                      hint:
+                          destinations[i] == AppDestination.messages &&
+                              messagesBadge <= 0 &&
+                              messagesDot
+                          ? '关注的人有新帖'
+                          : null,
+                      child: PressScale(
+                        onTap: () => onNavigate(destinations[i]),
+                        onLongPress: destinations[i] == AppDestination.me
+                            ? onMeLongPress
+                            : null,
+                        longPressDuration: destinations[i] == AppDestination.me
+                            ? AppMotion.longPress
+                            : null,
+                        semanticLabel:
+                            destinations[i] == AppDestination.messages &&
+                                messagesBadge > 0
+                            ? '消息，$messagesBadge 条未读'
+                            : destinations[i].label,
+                        scale: AppPressScale.control,
+                        child: SizedBox(
+                          height: height,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                height: 24,
+                                child: Center(
+                                  child: SingleMotionBuilder(
+                                    value: i == index ? 1.0 : 0.0,
+                                    active: !reduced,
+                                    motion: AppMotion.select,
+                                    builder: (_, emphasis, _) => Transform.scale(
+                                      scale: 1 + .08 * emphasis,
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          Icon(
+                                            i == index
+                                                ? destinations[i].icon
+                                                : const [
+                                                    AppIcons.home,
+                                                    AppIcons.forums,
+                                                    AppIcons.comments,
+                                                    AppIcons.person,
+                                                  ][i],
+                                            size: 24,
+                                            color: Color.lerp(
+                                              t.text2,
+                                              t.accent,
+                                              emphasis,
+                                            ),
+                                          ),
+                                          if (destinations[i] ==
+                                                  AppDestination.messages &&
+                                              messagesBadge <= 0)
+                                            Positioned(
+                                              top: -1,
+                                              right: -3,
+                                              child: AnimatedSwitcher(
+                                                key: ValueKey(messagesDotEpoch),
+                                                duration: reduced
+                                                    ? AppMotion.reducedFade
+                                                    : AppMotion.fade,
+                                                child: messagesDot
+                                                    ? DotBadge(
+                                                        visible: true,
+                                                        color: t.accent,
+                                                      )
+                                                    : const SizedBox.shrink(),
+                                              ),
+                                            ),
+                                          if (destinations[i] ==
+                                              AppDestination.me)
+                                            Positioned(
+                                              top: -1,
+                                              right: -3,
+                                              child: DotBadge(visible: meDot),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              DefaultTextStyle.merge(
+                                style: TextStyle(
+                                  fontSize: AppType.sizeCaption,
+                                  height: 1,
+                                  fontWeight: FontWeight.w400,
+                                  color: i == index ? t.accent : t.text2,
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(destinations[i].label),
+                                      if (destinations[i] ==
+                                              AppDestination.messages &&
+                                          messagesBadge > 0) ...[
+                                        const SizedBox(width: 4),
+                                        Text('$messagesBadge'),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  Row(
-                    children: [
-                      for (var i = 0; i < destinations.length; i++)
-                        Expanded(
-                          child: Semantics(
-                            selected: i == index,
-                            hint:
-                                destinations[i] == AppDestination.messages &&
-                                    messagesBadge <= 0 &&
-                                    messagesDot
-                                ? '关注的人有新帖'
-                                : null,
-                            child: PressScale(
-                              onTap: () => onNavigate(destinations[i]),
-                              onLongPress: destinations[i] == AppDestination.me
-                                  ? onMeLongPress
-                                  : null,
-                              longPressDuration:
-                                  destinations[i] == AppDestination.me
-                                  ? AppMotion.longPress
-                                  : null,
-                              semanticLabel: destinations[i].label,
-                              scale: AppPressScale.control,
-                              child: SizedBox(
-                                height: height,
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    SizedBox(
-                                      height: 34,
-                                      child: Center(
-                                        child: SingleMotionBuilder(
-                                          value: i == index ? 1.0 : 0.0,
-                                          active: !reduced,
-                                          motion: AppMotion.select,
-                                          builder: (_, emphasis, _) =>
-                                              Transform.scale(
-                                                scale: 1 + .08 * emphasis,
-                                                child: Stack(
-                                                  clipBehavior: Clip.none,
-                                                  children: [
-                                                    Icon(
-                                                      destinations[i].icon,
-                                                      size: 24,
-                                                      color: Color.lerp(
-                                                        t.text3,
-                                                        t.accent,
-                                                        emphasis,
-                                                      ),
-                                                    ),
-                                                    if (destinations[i] ==
-                                                            AppDestination
-                                                                .messages &&
-                                                        (messagesBadge > 0 ||
-                                                            !messagesDot))
-                                                      Positioned(
-                                                        top: -6,
-                                                        left: 16,
-                                                        child: CountBadge(
-                                                          count: messagesBadge,
-                                                        ),
-                                                      ),
-                                                    if (destinations[i] ==
-                                                            AppDestination
-                                                                .messages &&
-                                                        messagesBadge <= 0)
-                                                      Positioned(
-                                                        top: -1,
-                                                        right: -3,
-                                                        child: AnimatedSwitcher(
-                                                          key: ValueKey(
-                                                            messagesDotEpoch,
-                                                          ),
-                                                          duration: reduced
-                                                              ? AppMotion
-                                                                    .reducedFade
-                                                              : AppMotion.fade,
-                                                          child: messagesDot
-                                                              ? DotBadge(
-                                                                  visible: true,
-                                                                  color:
-                                                                      t.accent,
-                                                                )
-                                                              : const SizedBox.shrink(),
-                                                        ),
-                                                      ),
-                                                    if (destinations[i] ==
-                                                        AppDestination.me)
-                                                      Positioned(
-                                                        top: -1,
-                                                        right: -3,
-                                                        child: DotBadge(
-                                                          visible: meDot,
-                                                        ),
-                                                      ),
-                                                  ],
-                                                ),
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      destinations[i].label,
-                                      style: TextStyle(
-                                        fontSize: AppType.sizeFootnote,
-                                        height: 1.4,
-                                        fontWeight: i == index
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
-                                        color: i == index ? t.accent : t.text2,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              );
-            },
+              ],
+            ),
           ),
         ),
       ),

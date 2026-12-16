@@ -11,12 +11,12 @@ import '../ui/quote.dart';
 import '../ui/hit_slop.dart';
 import '../ui/press.dart';
 import '../pages/user_drawer.dart';
-import 'post_card.dart' show CommentMetaRow;
 import '../models/article_discussion.dart';
 import '../models/models.dart';
 import '../models/quote_presentation.dart';
 import 'article_image.dart';
 import 'avatar_image.dart';
+import 'comment_row_interaction.dart';
 import 'rich_content_text.dart';
 import 'content_link_block.dart';
 import 'site_link_card.dart';
@@ -58,17 +58,8 @@ class ArticleCommentTile extends StatelessWidget {
     final metrics = ReadingMetrics.of(context);
     final avatar = nested ? metrics.avatarNested : metrics.avatar;
     if (part == ArticleCommentPart.footer) {
-      return HitSlopRegion(
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: avatar + 10,
-            bottom: metrics.commentVPad,
-          ),
-          child: _metadata(),
-        ),
-      );
+      return SizedBox(height: metrics.commentVPad);
     }
-    // 与帖子评论同样式:圆形头像、名字、正文,时间后跟浅色"回复"
     return HitSlopRegion(
       child: Padding(
         padding: EdgeInsets.only(
@@ -104,9 +95,9 @@ class ArticleCommentTile extends StatelessWidget {
                             comment.author,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: AppType.footnote.copyWith(
+                            style: AppType.subhead.copyWith(
                               fontWeight: FontWeight.w600,
-                              color: t.text2,
+                              color: t.text,
                             ),
                           ),
                         ),
@@ -114,22 +105,28 @@ class ArticleCommentTile extends StatelessWidget {
                       if (byAuthor)
                         Padding(
                           padding: const EdgeInsets.only(left: 6),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: t.accentFill,
-                              borderRadius: BorderRadius.circular(AppRadii.xs),
+                          child: Text(
+                            '作者',
+                            style: AppType.footnote.copyWith(
+                              color: t.accent,
+                              fontWeight: FontWeight.w600,
                             ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
+                          ),
+                        ),
+                      if (comment.timeRaw?.isNotEmpty == true ||
+                          comment.time != null)
+                        Flexible(
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: Text(
+                              formatDisplayTime(
+                                raw: comment.timeRaw,
+                                at: comment.time,
                               ),
-                              child: Text(
-                                '作者',
-                                style: AppType.caption.copyWith(
-                                  color: t.accent,
-                                ),
-                              ),
+                              semanticsLabel: comment.timeRaw,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppType.footnote.copyWith(color: t.text3),
                             ),
                           ),
                         ),
@@ -137,15 +134,20 @@ class ArticleCommentTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   if (part == ArticleCommentPart.complete)
-                    DiscussionCommentContent(
-                      blocks: comment.content,
-                      hideQuotes: hideQuotes,
-                      fallback: comment.text,
-                      prefix: replyToAuthor == null
-                          ? null
-                          : '回复 $replyToAuthor：',
+                    CommentBody(
+                      key: ValueKey('article-comment-reply-${comment.cid}'),
+                      author: comment.author,
+                      onTap: onReply,
+                      child: DiscussionCommentContent(
+                        onTap: onReply,
+                        blocks: comment.content,
+                        hideQuotes: hideQuotes,
+                        fallback: comment.text,
+                        prefix: replyToAuthor == null
+                            ? null
+                            : '回复 $replyToAuthor：',
+                      ),
                     ),
-                  if (part == ArticleCommentPart.complete) _metadata(),
                 ],
               ),
             ),
@@ -154,13 +156,6 @@ class ArticleCommentTile extends StatelessWidget {
       ),
     );
   }
-
-  Widget _metadata() => CommentMetaRow(
-    timeLabel: formatDisplayTime(raw: comment.timeRaw, at: comment.time),
-    timeSemanticsLabel: comment.timeRaw,
-    replyKey: ValueKey('article-comment-reply-${comment.cid}'),
-    onReply: onReply,
-  );
 
   Widget _profileLink(
     BuildContext context, {
@@ -181,6 +176,7 @@ class ArticleCommentTile extends StatelessWidget {
 }
 
 class DiscussionCommentContent extends StatelessWidget {
+  final VoidCallback? onTap;
   final List<ContentBlock> blocks;
   final String fallback;
   final bool hideQuotes;
@@ -189,6 +185,7 @@ class DiscussionCommentContent extends StatelessWidget {
   final String? prefix;
 
   const DiscussionCommentContent({
+    this.onTap,
     super.key,
     required this.blocks,
     this.fallback = '',
@@ -200,10 +197,12 @@ class DiscussionCommentContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
     final metrics = ReadingMetrics.of(context);
-    final style = TextStyle(
-      fontSize: metrics.commentSize,
-      color: t.text,
-      height: metrics.commentHeight,
+    final style = metrics.font.apply(
+      TextStyle(
+        fontSize: metrics.commentSize,
+        color: t.text,
+        height: metrics.commentHeight,
+      ),
     );
     final firstText = blocks.indexWhere((block) => block is TextBlock);
     return MediaQuery(
@@ -214,7 +213,11 @@ class DiscussionCommentContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (blocks.isEmpty && fallback.isNotEmpty)
-            SelectableText('${prefix ?? ''}$fallback', style: style)
+            SelectableText(
+              '${prefix ?? ''}$fallback',
+              onTap: onTap,
+              style: style,
+            )
           // 没有文字段落(只有图片等)时,回复对象单独一行
           else if (prefix != null && firstText < 0)
             Text(prefix!, style: style),
@@ -223,6 +226,7 @@ class DiscussionCommentContent extends StatelessWidget {
                 segment.block is QuoteBlock &&
                 !(segment.block as QuoteBlock).isNotice))
               DiscussionCommentBlock(
+                onTap: onTap,
                 block: segment.block!,
                 siteLinks: segment.siteLinks,
                 linksGrouped: segment.linksGrouped,
@@ -241,6 +245,7 @@ class DiscussionCommentContent extends StatelessWidget {
 
 /// One independently laid-out paragraph, image, quote or link in a comment.
 class DiscussionCommentBlock extends StatelessWidget {
+  final VoidCallback? onTap;
   final ContentBlock block;
   final List<SiteLinkBlock>? siteLinks;
   final bool linksGrouped;
@@ -249,6 +254,7 @@ class DiscussionCommentBlock extends StatelessWidget {
   final bool last;
   final String? prefix;
   const DiscussionCommentBlock({
+    this.onTap,
     super.key,
     required this.block,
     this.siteLinks,
@@ -263,10 +269,12 @@ class DiscussionCommentBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
     final metrics = ReadingMetrics.of(context);
-    final style = TextStyle(
-      fontSize: metrics.commentSize,
-      color: t.text,
-      height: metrics.commentHeight,
+    final style = metrics.font.apply(
+      TextStyle(
+        fontSize: metrics.commentSize,
+        color: t.text,
+        height: metrics.commentHeight,
+      ),
     );
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(
@@ -283,6 +291,7 @@ class DiscussionCommentBlock extends StatelessWidget {
           bottom: last ? 0 : ReadingMetrics.paragraphGap,
         ),
         child: RichContentText(
+          replyTarget: onTap != null,
           block: prefix != null
               ? _prefixed(block as TextBlock, prefix!)
               : block as TextBlock,
@@ -359,9 +368,11 @@ class DiscussionQuote extends StatelessWidget {
         author: display.source ?? '',
         timeRaw: display.timeRaw,
         text: _plain(display.children),
-        bodyStyle: TextStyle(
-          fontSize: metrics.commentSize,
-          height: metrics.commentHeight,
+        bodyStyle: metrics.font.apply(
+          TextStyle(
+            fontSize: metrics.commentSize,
+            height: metrics.commentHeight,
+          ),
         ),
         expandedContent: _hasMedia(display.children)
             ? Theme(

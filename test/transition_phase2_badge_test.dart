@@ -149,7 +149,7 @@ void main() {
     }
   }
 
-  testWidgets('CountBadge fits top bar, messages and both reading tools', (
+  testWidgets('badges stay on chrome and messages, reading counts sit inline', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(320, 600));
@@ -209,7 +209,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(badge, findsNWidgets(5));
+      expect(badge, findsOneWidget);
       expect(tester.getSize(chrome), const Size.square(44));
       final chromeSurface = tester.getRect(find.byKey(ChromeButton.surfaceKey));
       final chromeBadge = tester.getRect(within(chrome));
@@ -217,7 +217,13 @@ void main() {
       expect(chromeBadge.right, chromeSurface.right + 6);
       for (final (index, label) in ['提醒', '私信'].indexed) {
         final option = find.byKey(ValueKey('segment-$index'));
-        final optionBadge = tester.getRect(within(option));
+        expect(within(option), findsNothing);
+        final optionBadge = tester.getRect(
+          find.descendant(
+            of: option,
+            matching: find.text(index == 0 ? '12' : '99'),
+          ),
+        );
         expect(tester.getRect(option).contains(optionBadge.center), isTrue);
         expect(
           tester.getRect(find.text(label)).right,
@@ -225,12 +231,19 @@ void main() {
         );
       }
       final reading = find.byKey(ReadingBar.actionKey);
-      final readingBadge = tester.getRect(within(reading));
-      expect(readingBadge.top, tester.getRect(reading).top - 4);
-      expect(readingBadge.right, lessThan(320));
-      final bottomBadge = tester.getRect(within(bottom));
-      expect(tester.getRect(bottom).contains(bottomBadge.topLeft), isTrue);
-      expect(bottomBadge.bottom, lessThan(tester.getRect(find.text('消息')).top));
+      expect(within(reading), findsNothing);
+      final number = tester.getRect(
+        find.descendant(of: reading, matching: find.text('99')),
+      );
+      final action = tester.getRect(reading);
+      expect(number.center.dy, closeTo(action.center.dy, .01));
+      expect(number.right, closeTo(action.right - 12, .01));
+      expect(number.right, lessThan(320));
+      expect(within(bottom), findsNothing);
+      expect(
+        find.descendant(of: bottom, matching: find.text('99')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     }
   });

@@ -45,24 +45,48 @@ TextSpan sentence(WidgetTester tester) =>
         as TextSpan;
 
 void main() {
+  testWidgets('rating reason stays alongside the score above the source', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(
+        const NoticeRow(
+          avatar: SizedBox(),
+          name: '阿岚',
+          time: '10:30',
+          text: '评分了您的帖子　邪恶指数 +8　学到了',
+          scoreText: '邪恶指数 +8',
+          title: '装机记录',
+          category: 'rate',
+        ),
+      ),
+    );
+    expect(sentence(tester).toPlainText(), '阿岚 评分了您的帖子');
+    final score = tester.getRect(find.text('邪恶指数 +8'));
+    final reason = tester.getRect(find.text('学到了'));
+    expect(reason.left, greaterThan(score.right));
+    expect(reason.top, score.top);
+    expect(tester.getTopLeft(find.text('装机记录')).dy, greaterThan(reason.bottom));
+  });
+
   testWidgets(
-    'notice sentence keeps one name and highlights the source score',
+    'notice sentence keeps one name and keeps the source score on its own line',
     (tester) async {
       await tester.pumpWidget(app(row()));
       await tester.pumpAndSettle();
       final text = sentence(tester);
       expect(text.toPlainText(), '测试坛友 给你的帖子评分');
       final score = tester.widget<Text>(find.text('+5'));
-      expect(score.style!.color, AppTokens.light.accent);
-      expect(score.style!.fontWeight, FontWeight.w600);
-      final title = tester.widget<Text>(find.text('《本地测试帖子标题》'));
+      expect(score.style!.color, AppTokens.light.text);
+      expect(score.style!.fontWeight, FontWeight.w400);
+      final title = tester.widget<Text>(find.text('本地测试帖子标题'));
       expect(title.maxLines, 1);
-      expect(title.style!.color, AppTokens.light.text2);
+      expect(title.style!.color, AppTokens.light.text3);
       expect(
         tester.getSize(find.byKey(const ValueKey('notice-avatar'))).width,
         NoticeTokens.avatar,
       );
-      expect(find.byKey(const ValueKey('notice-kind')), findsOneWidget);
+      expect(find.byKey(const ValueKey('notice-kind')), findsNothing);
       expect(find.byKey(const ValueKey('notice-quote')), findsNothing);
       final decorations = tester.widgetList<DecoratedBox>(
         find.byType(DecoratedBox),
@@ -114,8 +138,8 @@ void main() {
         greaterThan(tester.getRect(action).top),
       );
       expect(
-        tester.getRect(title).left,
-        greaterThan(tester.getRect(score).right),
+        tester.getRect(title).top,
+        greaterThan(tester.getRect(score).bottom),
       );
       expect(tester.takeException(), isNull);
     },
@@ -166,26 +190,29 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
-  testWidgets('system notice uses a bell and only the system identity', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      app(
-        const NoticeRow(
-          avatar: Text('不应出现的头像'),
-          name: '不应出现的名字',
-          time: '',
-          text: '账号资料已更新',
-          system: true,
-          category: 'post',
+  testWidgets(
+    'system notice uses the Chhers logo and only the system identity',
+    (tester) async {
+      await tester.pumpWidget(
+        app(
+          const NoticeRow(
+            avatar: Text('不应出现的头像'),
+            name: '不应出现的名字',
+            time: '',
+            text: '账号资料已更新',
+            system: true,
+            category: 'post',
+          ),
         ),
-      ),
-    );
-    expect(sentence(tester).toPlainText(), '系统 账号资料已更新');
-    expect(find.byIcon(AppIcons.notification), findsOneWidget);
-    expect(find.byKey(const ValueKey('notice-kind')), findsNothing);
-    expect(find.textContaining('不应出现'), findsNothing);
-  });
+      );
+      expect(sentence(tester).toPlainText(), '系统');
+      expect(find.text('账号资料已更新'), findsOneWidget);
+      expect(find.byKey(const ValueKey('notice-system-logo')), findsOneWidget);
+      expect(find.byIcon(AppIcons.notification), findsNothing);
+      expect(find.byKey(const ValueKey('notice-kind')), findsNothing);
+      expect(find.textContaining('不应出现'), findsNothing);
+    },
+  );
 
   testWidgets(
     'outgoing conversation preview uses a muted prefix and 48 avatar',
@@ -247,13 +274,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.text('《本地测试帖子标题》'), findsOneWidget);
+        expect(find.text('本地测试帖子标题'), findsOneWidget);
         expect(find.text('17:40'), findsOneWidget);
         expect(
           tester
               .widget<Text>(find.byKey(const ValueKey('notice-sentence')))
               .maxLines,
-          2,
+          1,
         );
       });
     }

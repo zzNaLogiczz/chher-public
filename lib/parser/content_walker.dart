@@ -214,7 +214,10 @@ class _BlockWalker {
     _walkChildren(root);
     _flush();
     _cardsForLinkOnlyPost();
-    if (richText) _normalizeFontSizes(out, quoteSource);
+    if (richText) {
+      _normalizeFontSizes(out, quoteSource);
+      _normalizeFontFaces(out, quoteSource);
+    }
     return out;
   }
 

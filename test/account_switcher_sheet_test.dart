@@ -183,18 +183,13 @@ void main() {
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
         home: const Scaffold(
-          body: Column(
-            children: [AddAccountMark.switcher(), AddAccountMark.settings()],
-          ),
+          body: Column(children: [AddAccountMark.switcher()]),
         ),
       ),
     );
     final marks = find.byType(AddAccountMark);
     final tokens = AppTokens.of(tester.element(marks.first));
-    for (final (index, size, length, width) in [
-      (0, 44.0, 18.0, 2.0),
-      (1, 32.0, 14.0, 1.8),
-    ]) {
+    for (final (index, size, length, width) in [(0, 44.0, 18.0, 2.0)]) {
       final mark = marks.at(index);
       final background = find.descendant(
         of: mark,

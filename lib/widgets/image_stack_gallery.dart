@@ -17,6 +17,7 @@ import '../design/motion.dart';
 import '../design/tokens.dart';
 import '../design/typography.dart';
 import '../design/image_tokens.dart';
+import '../design/surfaces.dart';
 import 'image_grid.dart';
 import 'net_image.dart';
 import 'image_stack_mode_toggle.dart';
@@ -105,7 +106,13 @@ class ImageStackExpandedImage extends StatelessWidget {
           excludeFromSemantics: true,
           onTap: () => _open(context),
           child: RepaintBoundary(
-            child: ClipRRect(borderRadius: radius, child: child),
+            child: DecoratedBox(
+              decoration: AppFaces.ring(
+                t,
+                radius: ImageStackTokens.expandedRadius,
+              ),
+              child: ClipRRect(borderRadius: radius, child: child),
+            ),
           ),
         ),
       );
@@ -1201,7 +1208,9 @@ class _ImageStackGalleryState extends State<ImageStackGallery>
             decoration: BoxDecoration(
               color: ImageStackTokens.paper(t),
               borderRadius: BorderRadius.circular(radius),
-              boxShadow: _expanded ? null : ImageStackTokens.frontShadow,
+              boxShadow: _expanded
+                  ? AppFaces.ring(t, radius: radius).boxShadow
+                  : ImageStackTokens.frontShadow,
             ),
             child: Padding(
               padding: EdgeInsets.all(edge),

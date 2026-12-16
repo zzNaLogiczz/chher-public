@@ -8,6 +8,7 @@ class BalancedTitle extends StatefulWidget {
   final String title;
   final TextStyle style;
   final int? maxLines;
+  final int orphanMinLength;
 
   /// The resting width for a title that shares a moving cover.
   final double? measurementWidth;
@@ -17,6 +18,7 @@ class BalancedTitle extends StatefulWidget {
     super.key,
     required this.style,
     this.maxLines,
+    this.orphanMinLength = AppType.titleOrphanMinLength,
     this.measurementWidth,
   });
 
@@ -61,6 +63,7 @@ class _BalancedTitleState extends State<BalancedTitle> {
           style,
           scaler,
           maxLines,
+          widget.orphanMinLength,
           direction,
           locale,
           heightBehavior,
@@ -96,7 +99,7 @@ class _BalancedTitleState extends State<BalancedTitle> {
     final lastCharacter = TextPosition(offset: title.trimRight().length - 1);
     final last = painter.getLineBoundary(lastCharacter);
     final tail = title.substring(last.start, last.end).trim();
-    if (tail.characters.length >= AppType.titleOrphanMinLength) return null;
+    if (tail.characters.length >= widget.orphanMinLength) return null;
 
     var low = 0.0;
     var high = available;

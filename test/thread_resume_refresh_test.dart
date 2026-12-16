@@ -267,7 +267,8 @@ void main() {
           MediaQuery.of(tester.element(reader)).padding.top +
           NavOverlay.barHeight;
       final y21 = tester.getTopLeft(find.textContaining('第21楼第0段')).dy;
-      await tester.drag(list, Offset(0, bar + 60 - y21));
+      // Position floor 20 below the navigation bar even with the compact comment rows.
+      await tester.drag(list, Offset(0, bar + 100 - y21));
       await tester.pumpAndSettle(const Duration(seconds: 2));
       Navigator.of(tester.element(reader)).pop();
       await tester.pumpAndSettle(const Duration(seconds: 2));

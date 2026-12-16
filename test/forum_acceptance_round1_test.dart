@@ -315,26 +315,16 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final scaffold = tester.widget<LacquerTabScaffold>(
-          find.byType(LacquerTabScaffold),
-        );
         final scroll = tester.widget<CustomScrollView>(
           find.byType(CustomScrollView),
         );
         final header = (scroll.slivers.first as SliverToBoxAdapter).child!;
-        final misty = style == AppearanceStyle.misty;
         final headerBottom = tester.getBottomLeft(find.byWidget(header)).dy;
-        final contentEdge = headerBottom + (misty ? 0 : scaffold.seamOverlap);
+        final contentEdge = headerBottom;
         final firstTop = tester
             .getTopLeft(find.byKey(const ValueKey('forum-section-0')))
             .dy;
-        expect(
-          firstTop - contentEdge,
-          closeTo(misty ? 20 : 32, .01),
-          reason: misty
-              ? 'Misty starts 20dp below the title without a seam'
-              : 'Cinnabar retains 6dp paper inset and 26dp section spacing',
-        );
+        expect(firstTop - contentEdge, closeTo(20, .01));
         for (var i = 0; i < 2; i++) {
           final section = find
               .ancestor(
@@ -344,7 +334,7 @@ void main() {
               .first;
           expect(
             tester.widget<SliverPadding>(section).padding,
-            misty && i == 0
+            i == 0
                 ? ForumDirectoryTokens.sectionPadding.copyWith(top: 0)
                 : ForumDirectoryTokens.sectionPadding,
           );

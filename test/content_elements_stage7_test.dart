@@ -134,7 +134,8 @@ void main() {
             find.text(formatDisplayTime(raw: '2026-11-15 12:00')),
             findsOneWidget,
           );
-          await tester.tap(find.text('回复'));
+          expect(replies, 0);
+          await tester.tap(find.text('作者被禁止或删除，内容已自动屏蔽'));
           await tester.pumpAndSettle();
           expect(replies, 1);
           expect(tester.binding.transientCallbackCount, 0);

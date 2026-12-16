@@ -3,7 +3,7 @@
 /// 规格 §5.6:顶栏、列表、工具栏、状态页用线条;底栏外观不变。
 library;
 
-import 'package:flutter/material.dart' show Icons;
+import 'package:flutter/material.dart';
 import 'package:solar_icons/solar_icons.dart';
 
 abstract final class AppIcons {
@@ -51,7 +51,16 @@ abstract final class AppIcons {
   static const lock = SolarIconsOutline.lock;
   static const views = SolarIconsOutline.eye;
   static const filter = SolarIconsOutline.filter;
-  static const copy = SolarIconsOutline.copy;
+  static const copy = Icons.copy_outlined;
+
+  // Solar's copy glyph fills the intersection of the two sheets.
+  static Widget line(
+    IconData icon, {
+    required double size,
+    required Color color,
+  }) => icon == copy
+      ? CustomPaint(size: Size.square(size), painter: _CopyIcon(color))
+      : Icon(icon, size: size, color: color);
   static const tag = SolarIconsOutline.hashtag;
   static const image = SolarIconsOutline.gallery;
   static const camera = SolarIconsOutline.cameraMinimalistic;
@@ -91,4 +100,49 @@ abstract final class AppIcons {
   static const tabForums = SolarIconsBold.widget_5;
   static const tabMessages = SolarIconsBold.chatRoundDots;
   static const tabMe = SolarIconsBold.userRounded;
+}
+
+class _CopyIcon extends CustomPainter {
+  final Color color;
+  const _CopyIcon(this.color);
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    final ink = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeJoin = StrokeJoin.round;
+    const radius = Radius.circular(3);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(8.75, 8.75, 11.5, 11.5),
+        radius,
+      ),
+      ink,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(15.25, 8.75)
+        ..lineTo(15.25, 6.75)
+        ..arcToPoint(
+          const Offset(12.25, 3.75),
+          radius: radius,
+          clockwise: false,
+        )
+        ..lineTo(6.75, 3.75)
+        ..arcToPoint(const Offset(3.75, 6.75), radius: radius, clockwise: false)
+        ..lineTo(3.75, 12.25)
+        ..arcToPoint(
+          const Offset(6.75, 15.25),
+          radius: radius,
+          clockwise: false,
+        )
+        ..lineTo(8.75, 15.25),
+      ink,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CopyIcon old) => old.color != color;
 }

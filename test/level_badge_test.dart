@@ -622,49 +622,25 @@ void main() {
         expect(author.overflow, TextOverflow.ellipsis);
         final badge = tester.getRect(find.byType(LevelBadge));
         final owner = tester.getRect(find.text('楼主'));
-        expect(
-          badge.left,
-          greaterThanOrEqualTo(tester.getRect(find.text(name)).right),
-        );
+
+        final authorBox = tester.getRect(find.text(name));
+        if (opening) {
+          expect(badge.top, greaterThanOrEqualTo(authorBox.bottom));
+        } else {
+          expect(badge.left, greaterThanOrEqualTo(authorBox.right));
+          expect(badge.center.dy, closeTo(authorBox.center.dy, .01));
+        }
         expect(owner.left, greaterThan(badge.right));
         expect(owner.right, lessThanOrEqualTo(320));
         final ownerBadge = find.byKey(const ValueKey('post-owner-100'));
-        expect(tester.getSize(ownerBadge).height, 18);
-        final outline =
-            tester
-                    .widget<DecoratedBox>(
-                      find.descendant(
-                        of: ownerBadge,
-                        matching: find.byType(DecoratedBox),
-                      ),
-                    )
-                    .decoration
-                as BoxDecoration;
-        expect(outline.borderRadius, BorderRadius.circular(5));
-        expect(outline.color, isNull);
-        expect(
-          outline.border,
-          Border.all(
-            color: AppTokens.of(
-              tester.element(ownerBadge),
-            ).accent.withValues(alpha: .5),
-          ),
-        );
+        expect(badge.height, LevelTokens.height);
+        expect(tester.widget(ownerBadge), isA<Text>());
+        final tokens = AppTokens.of(tester.element(ownerBadge));
         final ownerText = tester.widget<Text>(find.text('楼主'));
-        expect(ownerText.style!.fontSize, 11);
+        expect(ownerText.style!.fontSize, 13);
+        expect(ownerText.style!.color, tokens.accent);
         expect(ownerText.style!.fontWeight, FontWeight.w600);
-        double baseline(String text) {
-          final finder = find.text(text);
-          final paragraph = tester.renderObject<RenderParagraph>(finder);
-          return tester.getTopLeft(finder).dy +
-              paragraph.getDryBaseline(
-                paragraph.constraints,
-                TextBaseline.alphabetic,
-              )!;
-        }
-
-        expect(baseline('能天使'), closeTo(baseline(name), .01));
-        expect(baseline('楼主'), closeTo(baseline(name), .01));
+        expect(owner.center.dy, closeTo(badge.center.dy, .01));
         expect(tester.takeException(), isNull);
       },
     );

@@ -298,6 +298,8 @@ void main() {
     tester,
   ) async {
     // 回归:标题行定高曾把二级页换行长标题拦腰裁断(版块内页"装机赛")
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     const longTitle = 'iGame Mini 桌搭小钢炮装机赛延期至十一月十一日公告';
     await tester.pumpWidget(
       app(LargeTitleScaffold(title: longTitle, showBack: false, body: rows())),
@@ -312,7 +314,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('messages badge renders on the bottom navigation', (
+  testWidgets('inline messages count renders on the bottom navigation', (
     tester,
   ) async {
     Widget nav(int badge) => app(

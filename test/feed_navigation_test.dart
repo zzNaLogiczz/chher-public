@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:chh_app/data/editorial_cover_cache.dart';
 import 'package:chh_app/data/forum_repository.dart';
 import 'package:chh_app/data/portal_repository.dart';
 import 'package:chh_app/design/icons.dart';
@@ -92,11 +90,6 @@ class _NavigationLog extends NavigatorObserver {
       replacements++;
 }
 
-class _MemoryCovers extends EditorialCoverCache {
-  @override
-  Future<void> load() async {}
-}
-
 void main() {
   testWidgets('discussion sort aligns with section action on the page grid', (
     tester,
@@ -104,19 +97,21 @@ void main() {
     tester.view.physicalSize = const Size(390, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final covers = _MemoryCovers();
-    addTearDown(covers.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
-        home: FeedPage(
-          portalRepository: _Portal(),
-          forumRepository: _Forums(),
-          coverCache: covers,
-        ),
+        home: FeedPage(portalRepository: _Portal(), forumRepository: _Forums()),
       ),
     );
     await tester.pumpAndSettle();
+    final feature = find.byWidgetPredicate(
+      (widget) => widget is EditorialCover && widget.article == _feature,
+    );
+    expect(feature, findsOneWidget);
+    final panel = tester.widget<DecoratedBox>(
+      find.byKey(const ValueKey('editorial-feature-panel')),
+    );
+    expect((panel.decoration as BoxDecoration).boxShadow, isNotEmpty);
     Finder header(String title) => find.widgetWithText(SectionHeader, title);
     final chevron = find.descendant(
       of: header('更多评测'),
@@ -130,8 +125,8 @@ void main() {
       of: header('社区讨论'),
       matching: find.text('社区讨论'),
     );
-    expect(tester.getTopLeft(title).dx, AppSpace.screen);
-    expect(tester.getTopRight(sort).dx, 390 - AppSpace.screen);
+    expect(tester.getTopLeft(title).dx, AppSpace.groupLabelInset);
+    expect(tester.getTopRight(sort).dx, 390 - AppSpace.groupLabelInset);
     expect(tester.getTopRight(chevron).dx, tester.getTopRight(sort).dx);
   });
 
@@ -142,9 +137,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final covers = _MemoryCovers();
     await tester.runAsync(() => seedImage(_feature.coverUrl!, 800, 1000));
-    addTearDown(covers.dispose);
     final portal = _Portal();
     final observer = _NavigationLog();
     final navigator = GlobalKey<NavigatorState>();
@@ -153,11 +146,7 @@ void main() {
         navigatorKey: navigator,
         navigatorObservers: [observer],
         theme: buildAppTheme(Brightness.light),
-        home: FeedPage(
-          portalRepository: portal,
-          forumRepository: _Forums(),
-          coverCache: covers,
-        ),
+        home: FeedPage(portalRepository: portal, forumRepository: _Forums()),
       ),
     );
     await tester.pumpAndSettle();
@@ -170,6 +159,7 @@ void main() {
     unawaited(refresh.then((_) => refreshReturned = true));
     await tester.pump();
     await tester.ensureVisible(find.text(_community.title));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(_community.title));
     await tester.pumpAndSettle();
 
@@ -204,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(nextFeature.title), findsOneWidget);
     expect(find.text(_feature.title), findsNothing);
-    expect(portal.opened.where((aid) => aid == nextFeature.aid), hasLength(1));
+    expect(portal.opened, isNot(contains(nextFeature.aid)));
   });
 
   for (final article in [_feature, _community, _review]) {
@@ -215,20 +205,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      late Directory directory;
-      late EditorialCoverCache covers;
-      await tester.runAsync(() async {
-        await seedImage(_feature.coverUrl!, 800, 1000);
-        directory = await Directory.systemTemp.createTemp('feed-nav-covers-');
-        covers = EditorialCoverCache.forTesting(
-          File('${directory.path}/covers.json'),
-        );
-        await covers.load();
-      });
-      addTearDown(() async {
-        covers.dispose();
-        await directory.delete(recursive: true);
-      });
+      await tester.runAsync(() => seedImage(_feature.coverUrl!, 800, 1000));
       final portal = _Portal();
       final observer = _NavigationLog();
       final navigator = GlobalKey<NavigatorState>();
@@ -237,11 +214,7 @@ void main() {
           navigatorKey: navigator,
           navigatorObservers: [observer],
           theme: buildAppTheme(Brightness.light),
-          home: FeedPage(
-            portalRepository: portal,
-            forumRepository: _Forums(),
-            coverCache: covers,
-          ),
+          home: FeedPage(portalRepository: portal, forumRepository: _Forums()),
         ),
       );
       await tester.pumpAndSettle();

@@ -26,7 +26,7 @@ import 'package:chh_app/pages/messages_page.dart';
 import 'package:chh_app/ui/chrome_button.dart';
 import 'package:chh_app/ui/nav_bar.dart';
 import 'package:chh_app/widgets/app_shell.dart';
-import 'package:chh_app/widgets/lac_scaffold.dart';
+import 'package:chh_app/ui/segmented.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -156,12 +156,11 @@ Future<void> _pumpShell(
       HomePage(
         initialiseSession: () async {},
         screenBuilders: {
-          AppDestination.feed: (_) => const LacScaffold(
-            title: '精选',
-            body: CustomScrollView(
-              slivers: [SliverToBoxAdapter(child: Text('本地精选'))],
-            ),
+          AppDestination.feed: (_) => FeedPage(
+            portalRepository: _EmptyPortal(),
+            forumRepository: _EmptyGuide(),
           ),
+          AppDestination.me: (_) => MePage(repository: FixtureSpace()),
           AppDestination.forums: (_) => ForumIndexView(
             loadForums: (_) async => [
               ForumCategory(
@@ -182,29 +181,39 @@ Future<void> _pumpShell(
   await tester.pumpAndSettle();
 }
 
-Future<void> _expectLacTop(
+Future<void> _expectTabTop(
   WidgetTester tester,
   String phase, {
+  required bool lacquer,
   String? screenshot,
 }) async {
   final image = await _frame(tester);
   final bytes = (await tester.runAsync(
     () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
   ))!.buffer.asUint8List();
-  // Probe the first few rows, where translating the entire page exposed paper.
+  final canvas = AppTokens.of(tester.element(find.byType(TabHeader))).canvas;
+  // Probe the status band to catch blank/grey frames during tab switches.
   for (final y in [1, 4, 12, 24]) {
     for (final x in [20, image.width ~/ 2]) {
       final i = (y * image.width + x) * 4;
       final r = bytes[i], g = bytes[i + 1], b = bytes[i + 2];
-      expect(r - g, greaterThan(30), reason: '$phase ($x,$y): $r,$g,$b');
-      expect(r - b, greaterThan(30), reason: '$phase ($x,$y): $r,$g,$b');
+      if (lacquer) {
+        expect(r - g, greaterThan(30), reason: '$phase ($x,$y): $r,$g,$b');
+        expect(r - b, greaterThan(30), reason: '$phase ($x,$y): $r,$g,$b');
+      } else {
+        expect(
+          Color.fromARGB(bytes[i + 3], r, g, b),
+          canvas,
+          reason: '$phase ($x,$y)',
+        );
+      }
     }
   }
   if (screenshot != null) {
     final png = await tester.runAsync(
       () => image.toByteData(format: ui.ImageByteFormat.png),
     );
-    final file = File('build/qa/tab-switch-20261111/$screenshot');
+    final file = File('build/qa/texture-1216/$screenshot');
     await tester.runAsync(() async {
       await file.parent.create(recursive: true);
       await file.writeAsBytes(png!.buffer.asUint8List());
@@ -226,107 +235,138 @@ Future<void> _tapTab(WidgetTester tester, String label) async {
 void main() {
   for (final style in AppearanceStyle.values) {
     for (final brightness in Brightness.values) {
-      testWidgets('B1 tab titles share a baseline in $style $brightness', (
-        tester,
-      ) async {
-        tester.view.physicalSize = const Size(390, 844);
-        tester.view.devicePixelRatio = 1;
-        tester.view.padding = const FakeViewPadding(top: 24);
-        addTearDown(tester.view.reset);
-        final previousBadges = chhSession.badges;
-        final loggedIn = chhSession.loggedIn;
-        addTearDown(() {
-          chhSession.badges = previousBadges;
-          chhSession.loggedIn = loggedIn;
-        });
-        chhSession.loggedIn = false;
-        chhSession.badges = const HeaderBadges(notices: 3, messages: 2);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: buildAppTheme(brightness, style),
-            home: HomePage(
-              initialiseSession: () async {},
-              screenBuilders: {
-                AppDestination.feed: (_) => FeedPage(
-                  portalRepository: _EmptyPortal(),
-                  forumRepository: _EmptyGuide(),
-                ),
-                AppDestination.forums: (_) => ForumIndexView(
-                  loadForums: (_) async => const [
-                    ForumCategory(
-                      name: '本地分区',
-                      forums: [Forum(fid: 1, name: '本地版块')],
-                    ),
-                  ],
-                ),
-                AppDestination.messages: (_) =>
-                    MessagesTabPage(repository: _FakeMessages()),
-                AppDestination.me: (_) => MePage(repository: FixtureSpace()),
-              },
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final header = find.byType(TabHeader);
-
-        Offset titlePosition(String label) {
-          final title = find.descendant(of: header, matching: find.text(label));
-          final box = tester.renderObject<RenderBox>(title);
-          return box.localToGlobal(
-            Offset(
-              0,
-              box.getDryBaseline(box.constraints, TextBaseline.alphabetic)!,
+      testWidgets(
+        'tab title baselines follow the visible eyebrow in $style $brightness',
+        (tester) async {
+          tester.view.physicalSize = const Size(390, 844);
+          tester.view.devicePixelRatio = 1;
+          tester.view.padding = const FakeViewPadding(top: 24);
+          addTearDown(tester.view.reset);
+          final previousBadges = chhSession.badges;
+          final loggedIn = chhSession.loggedIn;
+          addTearDown(() {
+            chhSession.badges = previousBadges;
+            chhSession.loggedIn = loggedIn;
+          });
+          chhSession.loggedIn = false;
+          chhSession.badges = const HeaderBadges(notices: 3, messages: 2);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildAppTheme(brightness, style),
+              home: HomePage(
+                initialiseSession: () async {},
+                screenBuilders: {
+                  AppDestination.feed: (_) => FeedPage(
+                    portalRepository: _EmptyPortal(),
+                    forumRepository: _EmptyGuide(),
+                  ),
+                  AppDestination.forums: (_) => ForumIndexView(
+                    loadForums: (_) async => const [
+                      ForumCategory(
+                        name: '本地分区',
+                        forums: [Forum(fid: 1, name: '本地版块')],
+                      ),
+                    ],
+                  ),
+                  AppDestination.messages: (_) =>
+                      MessagesTabPage(repository: _FakeMessages()),
+                  AppDestination.me: (_) => MePage(repository: FixtureSpace()),
+                },
+              ),
             ),
           );
-        }
-
-        final initial = titlePosition('精选');
-        expect(initial.dx, 20);
-        expect(
-          find.descendant(of: header, matching: find.textContaining('日 星期')),
-          findsOneWidget,
-        );
-        final action = find.byKey(ChromeButton.surfaceKey).hitTestable();
-        expect(tester.getSize(action), const Size.square(44));
-        expect(tester.getTopRight(action).dx, 370);
-        for (final label in ['版块', '消息', '我的', '精选']) {
-          await tester.tap(
-            find.descendant(
-              of: find.byType(AppBottomNavigation),
-              matching: find.text(label),
-            ),
-          );
-          await tester.pump();
-          expect(titlePosition(label), initial, reason: '$label first frame');
           await tester.pumpAndSettle();
-          expect(titlePosition(label), initial);
-          final mast = find.byKey(const ValueKey('tab-mast-background'));
-          expect(
-            find.descendant(of: mast, matching: find.text('chh')),
-            style == AppearanceStyle.cinnabar ? findsOneWidget : findsNothing,
-            reason: label,
-          );
-          if (label == '版块') {
-            expect(find.text('1 个版块'), findsOneWidget);
-          } else if (label == '消息') {
-            expect(find.text('5 条未读'), findsOneWidget);
-            chhSession.badges = const HeaderBadges(notices: 0, messages: 0);
-            // ignore: invalid_use_of_protected_member
-            chhSession.notifyListeners();
-            await tester.pumpAndSettle();
-            expect(find.text('全部已读'), findsOneWidget);
-          } else if (label == '我的') {
-            expect(tester.widget<TabHeader>(header).eyebrow, isNull);
+          final header = find.byType(TabHeader);
+
+          Offset titlePosition(String label) {
+            final title = find.descendant(
+              of: header,
+              matching: find.text(label),
+            );
+            final box = tester.renderObject<RenderBox>(title);
+            return box.localToGlobal(
+              Offset(
+                0,
+                box.getDryBaseline(box.constraints, TextBaseline.alphabetic)!,
+              ),
+            );
           }
-        }
-        expect(tester.takeException(), isNull);
-      });
+
+          final initial = titlePosition('精选');
+          expect(initial.dx, 28);
+          expect(
+            find.descendant(of: header, matching: find.textContaining('日 星期')),
+            findsOneWidget,
+          );
+          final action = find.byKey(ChromeButton.surfaceKey).hitTestable();
+          expect(tester.getSize(action), const Size.square(44));
+          expect(tester.getTopRight(action).dx, 374);
+          for (final label in ['版块', '消息', '我的', '精选']) {
+            await tester.tap(
+              find.descendant(
+                of: find.byType(AppBottomNavigation),
+                matching: find.text(label),
+              ),
+            );
+            await tester.pump();
+            // The directory count appears when its fixture resolves.
+            final noEyebrow = initial.translate(0, -20);
+            expect(
+              titlePosition(label),
+              label == '精选' ? initial : noEyebrow,
+              reason: '$label first frame',
+            );
+            await tester.pumpAndSettle();
+            expect(
+              titlePosition(label),
+              label == '精选' || label == '版块' ? initial : noEyebrow,
+            );
+            final mast = find.byKey(const ValueKey('tab-mast-background'));
+            expect(
+              find.descendant(of: mast, matching: find.text('chh')),
+              style == AppearanceStyle.cinnabar && label == '精选'
+                  ? findsOneWidget
+                  : findsNothing,
+              reason: label,
+            );
+            if (label == '版块') {
+              expect(find.text('1 个版块'), findsOneWidget);
+            } else if (label == '消息') {
+              final segments = find.byWidgetPredicate(
+                (widget) => widget is AppSegmented<int> && !widget.compact,
+              );
+              Finder count(String value) =>
+                  find.descendant(of: segments, matching: find.text(value));
+              Finder total() => find.descendant(
+                of: find.byType(AppBottomNavigation),
+                matching: find.text('5'),
+              );
+              expect(total(), findsOneWidget);
+              expect(count('3'), findsOneWidget);
+              expect(count('2'), findsOneWidget);
+              expect(tester.widget<TabHeader>(header).eyebrow, isNull);
+              chhSession.badges = const HeaderBadges(notices: 0, messages: 0);
+              // ignore: invalid_use_of_protected_member
+              chhSession.notifyListeners();
+              await tester.pumpAndSettle();
+              expect(total(), findsNothing);
+              expect(count('3'), findsNothing);
+              expect(count('2'), findsNothing);
+              expect(count('0'), findsNothing);
+              expect(tester.widget<TabHeader>(header).eyebrow, isNull);
+            } else if (label == '我的') {
+              expect(tester.widget<TabHeader>(header).eyebrow, isNull);
+            }
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
   }
 
   for (final brightness in Brightness.values) {
     testWidgets(
-      'red $brightness tabs cover the top on first and intermediate frames',
+      'cinnabar $brightness tabs cover the top on first and intermediate frames',
       (tester) async {
         await _pumpShell(tester, _FakeMessages(), brightness: brightness);
         for (var round = 0; round < 2; round++) {
@@ -338,16 +378,22 @@ void main() {
               ),
             );
             await tester.pump();
-            await _expectLacTop(
+            await _expectTabTop(
               tester,
               '$brightness $label round=$round first',
+              lacquer: label == '精选',
             );
             await tester.pump(const Duration(milliseconds: 16));
-            await _expectLacTop(tester, '$brightness $label round=$round 16ms');
+            await _expectTabTop(
+              tester,
+              '$brightness $label round=$round 16ms',
+              lacquer: label == '精选',
+            );
             await tester.pump(const Duration(milliseconds: 64));
-            await _expectLacTop(
+            await _expectTabTop(
               tester,
               '$brightness $label round=$round 80ms',
+              lacquer: label == '精选',
               screenshot: round == 0 && label == '消息'
                   ? 'fixture-${brightness.name}-messages-80ms.png'
                   : null,
@@ -360,7 +406,7 @@ void main() {
     );
 
     testWidgets(
-      'red $brightness forum header stays through loading failure and retry',
+      'cinnabar $brightness directory inserts the count only after a successful retry',
       (tester) async {
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1;
@@ -386,10 +432,18 @@ void main() {
         );
         expect(title, findsOneWidget);
         final origin = tester.getTopLeft(title);
-        Future<void> check(String phase) async {
+        Future<void> check(String phase, {bool loaded = false}) async {
           expect(title, findsOneWidget, reason: phase);
-          expect(tester.getTopLeft(title), origin, reason: phase);
-          await _expectLacTop(tester, '$brightness forum $phase');
+          expect(
+            tester.getTopLeft(title),
+            loaded ? origin.translate(0, 20) : origin,
+            reason: phase,
+          );
+          await _expectTabTop(
+            tester,
+            '$brightness forum $phase',
+            lacquer: false,
+          );
         }
 
         await check('loading');
@@ -412,12 +466,13 @@ void main() {
           ),
         ]);
         await tester.pump();
+        // FutureBuilder still has its waiting snapshot on this frame.
         await check('success first frame');
         await tester.pump(const Duration(milliseconds: 80));
-        await check('success intermediate');
+        await check('success intermediate', loaded: true);
         await tester.pumpAndSettle();
         expect(find.text('本地版块'), findsOneWidget);
-        await check('success settled');
+        await check('success settled', loaded: true);
         expect(tester.takeException(), isNull);
       },
     );
@@ -429,7 +484,7 @@ void main() {
     final messages = _FakeMessages();
     await _pumpShell(tester, messages);
 
-    // 复现真机灰屏序列：打开版块并滚到漆面收起，再首次切到消息
+    // 复现真机灰屏序列：打开版块并滚到大标题收起，再首次切到消息
     await _tapTab(tester, '版块');
     await tester.drag(
       find.byType(CustomScrollView).last,
@@ -440,7 +495,7 @@ void main() {
 
     expect(find.text('消息'), findsWidgets);
     final rows = await _sampleRows(tester);
-    // 大标题区应为漆红渐变
+    // 消息页大标题区应为纸色
     _expectNotGrey('title band', rows[1]);
     expect(tester.takeException(), isNull);
   });
@@ -451,7 +506,7 @@ void main() {
     // 真机现场:一级页形态下交替点 提醒/私信 数轮后整页单色灰——
     // 根因是显式 controller swap 让普通 position attach 进 NestedScrollView
     // 内层控制器(框架断言,release 下 as 强转抛错炸帧)。
-    // 两段各自保留滚动控制器，共用漆面骨架，切换不交换 position。
+    // 两段各自保留滚动控制器，共用顶栏，切换不交换 position。
     final messages = _FakeMessages();
     await _pumpShell(tester, messages);
     await _tapTab(tester, '消息');
@@ -469,7 +524,7 @@ void main() {
     final rows = await _sampleRows(tester);
     _expectNotGrey('after alternating segments', rows[2]);
 
-    // 切换协调仍在:列表上滑,漆面头部跟随收起
+    // 切换协调仍在:列表上滑,大标题跟随收起
     final list = find.byType(CustomScrollView).hitTestable().first;
     await tester.drag(list, const Offset(0, -300));
     await tester.pumpAndSettle();

@@ -11,11 +11,11 @@ import '../ui/plain_rows.dart';
 import '../ui/feedback.dart';
 import '../models/models.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/motion.dart';
 import '../design/forum_tokens.dart';
 import '../design/list_end_tokens.dart';
 import '../design/shapes.dart';
-import '../design/thread_row_tokens.dart';
 import '../design/typography.dart';
 import 'browse_controls.dart';
 import 'paged_list.dart' show PageLoader;
@@ -155,7 +155,6 @@ class _BrowseThreadListState extends State<BrowseThreadList>
     source,
     options: (
       collapsePinned: widget.collapsePinned,
-      groupCards: widget.groupCards,
       hasHeader: widget.header != null,
       hasAction: widget.sectionAction != null,
     ),
@@ -392,7 +391,6 @@ class _BrowseThreadListState extends State<BrowseThreadList>
     final rowCount = rowLimit == null || splitPinned
         ? keys.rows.length
         : keys.rows.length.clamp(0, rowLimit + (widget.header == null ? 0 : 1));
-    final footerInCard = layout.footerInCard;
     final error = _error;
     final list = ExpressivePageReveal(
       active: true,
@@ -401,8 +399,7 @@ class _BrowseThreadListState extends State<BrowseThreadList>
       child: ChhersRefreshIndicator(
         onRefresh: () => _load(1, refresh: true),
         child: BrowsePaginationObserver(
-          enabled:
-              _hasNext && !_loading && rowLimit == null && _error == null,
+          enabled: _hasNext && !_loading && rowLimit == null && _error == null,
           onLoadMore: () => _load(_page + 1),
           child: ListView.builder(
             key: const PageStorageKey('browse-scroll'),
@@ -513,23 +510,11 @@ class _BrowseThreadListState extends State<BrowseThreadList>
                     );
                   }
                   if (slot == visibleCount) {
-                    final rowPadding = footerInCard
-                        ? ThreadRowTokens.verticalPadding
-                        : 0.0;
-                    final cardPadding = footerInCard
-                        ? ForumTokens.groupInset
-                        : 0.0;
-                    final footer = error == null
-                        ? ListFooter(
-                            loading: _loading,
-                            exhausted: !_hasNext,
-                            precedingBottomPadding: rowPadding,
-                            followingBottomPadding: cardPadding,
-                          )
+                    return error == null
+                        ? ListFooter(loading: _loading, exhausted: !_hasNext)
                         : Padding(
-                            padding: EdgeInsets.only(
-                              top: ListEndTokens.markerPadding(rowPadding),
-                              bottom: ListEndTokens.markerPadding(cardPadding),
+                            padding: const EdgeInsets.symmetric(
+                              vertical: ListEndTokens.markerGap,
                             ),
                             child: Center(
                               child: AppButton(
@@ -543,13 +528,6 @@ class _BrowseThreadListState extends State<BrowseThreadList>
                               ),
                             ),
                           );
-                    return footerInCard
-                        ? ForumThreadCardSlice(
-                            first: false,
-                            last: true,
-                            child: footer,
-                          )
-                        : footer;
                   }
                   final entry = slots[slot];
                   if (entry.section case final section?) {
@@ -568,11 +546,11 @@ class _BrowseThreadListState extends State<BrowseThreadList>
                             first:
                                 entry.index == pinned ||
                                 slots[slot - 1].section != null,
-                            last: slot == slots.length - 1
-                                ? !footerInCard
-                                : slots[slot + 1].section != null,
+                            last:
+                                slot == slots.length - 1 ||
+                                slots[slot + 1].section != null,
                             child: PlainRowScope(
-                              inset: 14,
+                              inset: 12,
                               separator: false,
                               child: itemBuilder(context, thread),
                             ),
@@ -639,9 +617,10 @@ class _BrowseThreadListState extends State<BrowseThreadList>
         last ? 6 : 0,
       ),
       child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: AppTokens.of(context).surface,
-          shape: appShape(ForumTokens.groupRadius, borderRadius: edge),
+        decoration: AppFaces.sheetSlice(
+          AppTokens.of(context),
+          first: false,
+          last: last,
         ),
         child: AppClip.borderRadius(
           borderRadius: edge,
@@ -676,9 +655,9 @@ class _BrowseThreadListState extends State<BrowseThreadList>
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpace.groupLabelInset,
-            12,
+            8,
             AppSpace.groupLabelInset,
-            6,
+            0,
           ),
           child: Row(
             children: [
@@ -711,7 +690,6 @@ class ForumThreadCardSlice extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) {
-    final surface = AppTokens.of(context).surface;
     final inset = Padding(
       padding: EdgeInsets.fromLTRB(
         ForumTokens.groupInset,
@@ -723,25 +701,14 @@ class ForumThreadCardSlice extends StatelessWidget {
     );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.groupInset),
-      child: !first && !last
-          ? ColoredBox(color: surface, child: inset)
-          : DecoratedBox(
-              decoration: ShapeDecoration(
-                color: surface,
-                shape: appShape(
-                  ForumTokens.groupRadius,
-                  borderRadius: BorderRadius.vertical(
-                    top: first
-                        ? const Radius.circular(ForumTokens.groupRadius)
-                        : Radius.zero,
-                    bottom: last
-                        ? const Radius.circular(ForumTokens.groupRadius)
-                        : Radius.zero,
-                  ),
-                ),
-              ),
-              child: inset,
-            ),
+      child: DecoratedBox(
+        decoration: AppFaces.sheetSlice(
+          AppTokens.of(context),
+          first: first,
+          last: last,
+        ),
+        child: inset,
+      ),
     );
   }
 }

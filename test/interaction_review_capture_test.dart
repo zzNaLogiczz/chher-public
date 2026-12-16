@@ -217,14 +217,15 @@ void main() {
               .position
               .jumpTo(0);
           await _settle(tester);
-          // 回复在评论正文之后(与帖子评论同版式),大字号下需先滚到可见
+          // 命中正文，避开已经展开的引用。
+          final commentBody = find.text('把散热器和进风路径一起考虑，这样的桌面布局看起来更完整。').first;
           await tester.scrollUntilVisible(
-            find.text('回复').first,
+            commentBody,
             120,
             scrollable: discussionScrollable,
           );
           await _settle(tester);
-          await tester.tap(find.text('回复').hitTestable().first);
+          await tester.tap(commentBody.hitTestable());
           await _settle(tester);
           await tester.enterText(
             find.byType(TextField).last,

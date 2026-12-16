@@ -108,6 +108,8 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, -900));
       await tester.pumpAndSettle();
       expect(requests, [1, 2]);
+      await tester.ensureVisible(find.text('加载失败，重试'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('加载失败，重试'));
       await tester.pumpAndSettle();
       await _reachLast(tester, 'retry-row-8');

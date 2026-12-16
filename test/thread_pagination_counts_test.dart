@@ -53,13 +53,13 @@ void main() {
         _page(3, views: 1300),
         _page(4, replies: 0, more: false),
       ]);
-      expect(find.text('1234 查看　56 回复'), findsOneWidget);
+      expect(find.text('1234 查看 · 56 回复'), findsOneWidget);
       expect(find.text('电脑讨论'), findsOneWidget);
       expect(find.text('电脑讨论(新)'), findsNothing);
       await _nextPage(tester);
-      expect(find.text('1234 查看　56 回复'), findsOneWidget);
+      expect(find.text('1234 查看 · 56 回复'), findsOneWidget);
       await _nextPage(tester);
-      expect(find.text('1300 查看　56 回复'), findsOneWidget);
+      expect(find.text('1300 查看 · 56 回复'), findsOneWidget);
       await _nextPage(tester);
       expect(find.text('1300 查看'), findsOneWidget);
       expect(find.textContaining('0 回复'), findsNothing);

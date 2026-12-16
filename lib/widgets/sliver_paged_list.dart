@@ -24,6 +24,7 @@ class SliverPagedList<T> extends StatefulWidget {
 
   /// 把一页的条目包成分组面
   final Widget Function(BuildContext context, List<Widget> rows)? groupBuilder;
+  final Widget Function(Widget rows)? sliverBuilder;
   final ScrollController controller;
   final String emptyMessage;
 
@@ -38,6 +39,7 @@ class SliverPagedList<T> extends StatefulWidget {
     required this.itemBuilder,
     required this.controller,
     this.groupBuilder,
+    this.sliverBuilder,
     this.itemKey,
     this.emptyMessage = '这里还没有内容',
     this.precedingBottomPadding = 0,
@@ -245,28 +247,29 @@ class SliverPagedListState<T> extends State<SliverPagedList<T>> {
             ),
           )
         : ListFooter(
+            endLabel: widget.sliverBuilder == null ? '没有更多了' : '已经到底啦',
             loading: _loading,
             exhausted: !_hasNext,
             precedingBottomPadding: widget.precedingBottomPadding,
             followingBottomPadding: widget.followingBottomPadding,
           );
     if (widget.groupBuilder == null) {
-      // 平铺行自带屏幕边距与分隔线,列表不再加边距和分隔
+      final rows = SliverList.builder(
+        itemCount: items.length,
+        findChildIndexCallback: widget.itemKey == null
+            ? null
+            : (key) {
+                if (key is! ValueKey) return null;
+                final index = items.indexWhere(
+                  (item) => widget.itemKey?.call(item) == key.value,
+                );
+                return index < 0 ? null : index;
+              },
+        itemBuilder: (context, index) => _item(context, items[index]),
+      );
       return SliverMainAxisGroup(
         slivers: [
-          SliverList.builder(
-            itemCount: items.length,
-            findChildIndexCallback: widget.itemKey == null
-                ? null
-                : (key) {
-                    if (key is! ValueKey) return null;
-                    final index = items.indexWhere(
-                      (item) => widget.itemKey?.call(item) == key.value,
-                    );
-                    return index < 0 ? null : index;
-                  },
-            itemBuilder: (context, index) => _item(context, items[index]),
-          ),
+          widget.sliverBuilder?.call(rows) ?? rows,
           SliverToBoxAdapter(child: footer),
         ],
       );

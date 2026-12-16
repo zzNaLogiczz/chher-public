@@ -17,11 +17,17 @@ class FeaturedCoverPrefetch {
     required this.imageSize,
   });
 
-  static bool isPortrait(Size size) =>
+  /// The feature frame is 4:3. A sharp photo of almost any shape crops well
+  /// into it; a thin banner or a long screenshot does not.
+  static bool fitsFeature(Size size) =>
       size.width.isFinite &&
       size.height.isFinite &&
-      size.width > 0 &&
-      size.height >= size.width * .9;
+      size.width >= minWidth &&
+      size.height >= size.width * .45 &&
+      size.height <= size.width * 1.8;
+
+  /// Decoded pixels; the portal banner itself is 585 wide.
+  static const minWidth = 480.0;
 
   Future<void> fetch(
     int aid, {
@@ -38,7 +44,7 @@ class FeaturedCoverPrefetch {
       if (first == null) return;
       if (waitUntilVisible != null && !await waitUntilVisible()) return;
       final size = await imageSize(first.url);
-      if (size == null || !isPortrait(size)) return;
+      if (size == null || !fitsFeature(size)) return;
       if (waitUntilVisible != null && !await waitUntilVisible()) return;
       // A foreground read can complete while the background request is pending.
       if (cache.lookup(aid) == null) await cache.remember(aid, first.url);

@@ -12,6 +12,7 @@ import '../ui/hit_slop.dart';
 
 import '../design/loading_tokens.dart';
 import '../design/feedback.dart';
+import '../design/surfaces.dart';
 import '../design/icons.dart';
 import '../design/motion.dart';
 import '../design/tokens.dart';
@@ -179,7 +180,11 @@ class _FeedbackCards extends StatelessWidget {
                 repository: repository,
               ),
             if (hasRating && comments.isNotEmpty)
-              const SizedBox(height: FeedbackMetrics.cardGap),
+              SizedBox(
+                height: opening
+                    ? FeedbackMetrics.cardGap
+                    : FeedbackMetrics.floorCardGap,
+              ),
             if (comments.isNotEmpty)
               _CommentsCard(
                 comments: comments,
@@ -277,26 +282,24 @@ class _RatingCardState extends State<_RatingCard> {
         ? FeedbackMetrics.inset
         : FeedbackMetrics.compactInset;
     return Container(
-      decoration: BoxDecoration(
+      decoration: AppFaces.well(
+        t,
         color: PostFeedbackHighlight.backgroundOf(
           context,
-          opening ? t.surface : t.greenSoft,
+          AppFaces.canvasWell(t),
           emphasis: opening ? t.accentFill : t.green.withValues(alpha: .10),
         ),
-        borderRadius: BorderRadius.circular(
-          opening ? FeedbackMetrics.cardRadius : FeedbackMetrics.floorRadius,
-        ),
-        boxShadow: opening ? t.shadowE1 : null,
       ),
+      padding: opening
+          ? const EdgeInsets.symmetric(vertical: FeedbackMetrics.smallGap)
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
             padding: EdgeInsets.symmetric(
               horizontal: inset,
-              vertical: opening
-                  ? FeedbackMetrics.headerVPad
-                  : FeedbackMetrics.floorHeaderVPad,
+              vertical: opening ? 0 : FeedbackMetrics.floorHeaderVPad,
             ),
             child: _RatingHeader(rating: widget.rating, opening: opening),
           ),
@@ -304,7 +307,7 @@ class _RatingCardState extends State<_RatingCard> {
             Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: inset,
-                vertical: FeedbackMetrics.tinyGap,
+                vertical: opening ? 0 : FeedbackMetrics.tinyGap,
               ),
               child: Column(
                 children: [
@@ -326,7 +329,9 @@ class _RatingCardState extends State<_RatingCard> {
           if (entries.length > fold)
             _ExpandButton(
               expanded: _expanded,
-              label: opening
+              label: _expanded
+                  ? '收起'
+                  : opening
                   ? '其余 ${entries.length - fold} 人'
                   : '展开全部 ${entries.length} 条评分',
               color: ThreadTokens.score(t),
@@ -347,50 +352,61 @@ class _RatingHeader extends StatelessWidget {
     final t = AppTokens.of(context);
     final items = _scores(rating);
     final participants = rating.participants;
-    return Wrap(
-      spacing: FeedbackMetrics.headerGap,
-      runSpacing: FeedbackMetrics.tinyGap,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (final item in items)
-          if (item.value != null)
-            _SummaryNumber(
-              value: item.value!,
-              label: item.label,
-              opening: opening,
-            )
-          else
-            Text(
-              item.label,
-              style: TextStyle(
-                fontSize: opening
-                    ? FeedbackMetrics.summaryLabelSize
-                    : FeedbackMetrics.floorSummaryLabelSize,
-                color: ThreadTokens.score(t),
-              ),
-            ),
-        if (participants != null)
+    final summaries = [
+      for (final item in items)
+        if (item.value != null)
           _SummaryNumber(
-            value: '$participants',
-            label: '人评分',
+            value: item.value!,
+            label: item.label,
             opening: opening,
+          )
+        else
+          Text(
+            item.label,
+            style: TextStyle(
+              fontSize: opening
+                  ? FeedbackMetrics.summaryLabelSize
+                  : FeedbackMetrics.floorSummaryLabelSize,
+              color: opening ? t.text3 : ThreadTokens.score(t),
+            ),
           ),
-        _AvatarStack(
-          rating: rating,
-          limit: FeedbackMetrics.headerAvatars,
-          size: opening
-              ? FeedbackMetrics.summaryAvatar
-              : FeedbackMetrics.floorSummaryAvatar,
-          overlap: opening
-              ? FeedbackMetrics.avatarOverlap
-              : FeedbackMetrics.compactOverlap,
-          border: opening
-              ? FeedbackMetrics.avatarBorder
-              : FeedbackMetrics.compactAvatarBorder,
-          background: opening ? t.surface : t.greenSoft,
-          showRemaining: true,
+      if (participants != null)
+        _SummaryNumber(
+          value: '$participants',
+          label: '人评分',
+          opening: opening,
+          separated: opening && items.isNotEmpty,
         ),
-      ],
+    ];
+    final avatars = _AvatarStack(rating: rating, opening: opening);
+    if (!opening) {
+      return Wrap(
+        spacing: FeedbackMetrics.headerGap,
+        runSpacing: FeedbackMetrics.tinyGap,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [...summaries, avatars],
+      );
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minHeight: FeedbackMetrics.headerHeight,
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runAlignment: WrapAlignment.center,
+        spacing: FeedbackMetrics.gap,
+        runSpacing: FeedbackMetrics.tinyGap,
+        children: [
+          Wrap(
+            spacing: FeedbackMetrics.gap,
+            runSpacing: FeedbackMetrics.tinyGap,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: summaries,
+          ),
+          avatars,
+        ],
+      ),
     );
   }
 }
@@ -399,7 +415,9 @@ class _SummaryNumber extends StatelessWidget {
   final String value;
   final String label;
   final bool opening;
+  final bool separated;
   const _SummaryNumber({
+    this.separated = false,
     required this.value,
     required this.label,
     required this.opening,
@@ -407,31 +425,42 @@ class _SummaryNumber extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
+    final participants = label == '人评分';
+    final labelColor = opening
+        ? t.text3
+        : participants
+        ? ThreadTokens.participants(t)
+        : t.text2;
+    final scoreColor = opening ? t.green : ThreadTokens.score(t);
     return Text.rich(
       TextSpan(
         children: [
           TextSpan(
-            text: value,
+            text: separated ? '· $value' : value,
             style: TextStyle(
+              letterSpacing: opening ? 0 : null,
               fontSize: opening
                   ? FeedbackMetrics.summarySize
                   : FeedbackMetrics.floorSummarySize,
-              fontWeight: FontWeight.w600,
-              color: label == '人评分'
-                  ? ThreadTokens.participants(t)
+              fontWeight: opening && participants
+                  ? FontWeight.w400
+                  : FontWeight.w600,
+              color: participants
+                  ? labelColor
                   : _negative(value)
                   ? t.red
-                  : ThreadTokens.score(t),
+                  : scoreColor,
               fontFeatures: FeedbackMetrics.tabular,
             ),
           ),
           TextSpan(
             text: ' $label',
             style: TextStyle(
+              letterSpacing: opening ? 0 : null,
               fontSize: opening
                   ? FeedbackMetrics.summaryLabelSize
                   : FeedbackMetrics.floorSummaryLabelSize,
-              color: label == '人评分' ? ThreadTokens.participants(t) : t.text2,
+              color: labelColor,
             ),
           ),
         ],
@@ -663,10 +692,15 @@ class _RatingRowState extends State<_RatingRow> {
     final avatarSize = opening
         ? FeedbackMetrics.rowAvatar
         : FeedbackMetrics.smallAvatar;
+    final gap = opening ? FeedbackMetrics.rowGap : FeedbackMetrics.gap;
     final scoreWidth = opening
         ? FeedbackMetrics.scoreWidth
         : FeedbackMetrics.compactScoreWidth;
-    final reasonStyle = TextStyle(fontSize: size, color: t.text2);
+    final reasonStyle = TextStyle(
+      fontSize: size,
+      height: opening ? FeedbackMetrics.metaHeight : null,
+      color: t.text2,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final userWidth = (constraints.maxWidth * FeedbackMetrics.userFraction)
@@ -681,7 +715,7 @@ class _RatingRowState extends State<_RatingRow> {
                     avatarSize -
                     userWidth -
                     scoreWidth -
-                    FeedbackMetrics.gap * 3)
+                    gap * 3)
                 .clamp(0.0, double.infinity);
         final truncated =
             isRatingReasonTruncated(reason) ||
@@ -705,7 +739,7 @@ class _RatingRowState extends State<_RatingRow> {
                       name: entry.user,
                       size: avatarSize,
                     ),
-                    const SizedBox(width: FeedbackMetrics.gap),
+                    SizedBox(width: gap),
                     SizedBox(
                       width: userWidth,
                       child: Text(
@@ -714,12 +748,13 @@ class _RatingRowState extends State<_RatingRow> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: size,
+                          height: opening ? FeedbackMetrics.metaHeight : null,
                           fontWeight: FontWeight.w600,
                           color: t.text,
                         ),
                       ),
                     ),
-                    const SizedBox(width: FeedbackMetrics.gap),
+                    SizedBox(width: gap),
                     SizedBox(
                       width: scoreWidth,
                       child: Text(
@@ -728,15 +763,20 @@ class _RatingRowState extends State<_RatingRow> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: size,
-                          fontWeight: FontWeight.w700,
+                          height: opening ? FeedbackMetrics.metaHeight : null,
+                          fontWeight: opening
+                              ? FontWeight.w600
+                              : FontWeight.w700,
                           fontFeatures: FeedbackMetrics.tabular,
                           color: _negative(score)
                               ? t.red
+                              : opening
+                              ? t.green
                               : ThreadTokens.score(t),
                         ),
                       ),
                     ),
-                    const SizedBox(width: FeedbackMetrics.gap),
+                    SizedBox(width: gap),
                     Expanded(
                       child: TweenAnimationBuilder<double>(
                         tween: Tween(begin: open ? 0 : 1, end: open ? 0 : 1),
@@ -762,7 +802,7 @@ class _RatingRowState extends State<_RatingRow> {
                   width: double.infinity,
                   child: Padding(
                     padding: EdgeInsets.only(
-                      left: avatarSize + FeedbackMetrics.gap,
+                      left: avatarSize + gap,
                       top: FeedbackMetrics.reasonTop,
                     ),
                     child: _reasonBody(t, reason),
@@ -773,25 +813,36 @@ class _RatingRowState extends State<_RatingRow> {
           ),
         );
         if (!truncated) return body;
-        return Semantics(
-          container: true,
-          button: true,
-          expanded: open,
-          label: '${entry.user} $score ${_fullReason ?? reason}',
-          hint: open ? '收起附言' : '展开附言',
-          value: _loading ? '正在读取完整附言' : null,
-          liveRegion: _loading,
-          onTap: _toggle,
-          explicitChildNodes: _failed,
-          child: PressHighlight(
+        return HitSlopTarget(
+          enabled: true,
+          slop: EdgeInsets.symmetric(
+            vertical:
+                (FeedbackMetrics.touchTarget -
+                    (opening
+                        ? FeedbackMetrics.stripHeight
+                        : FeedbackMetrics.compactRowHeight)) /
+                2,
+          ),
+          child: Semantics(
+            container: true,
+            button: true,
+            expanded: open,
+            label: '${entry.user} $score ${_fullReason ?? reason}',
+            hint: open ? '收起附言' : '展开附言',
+            value: _loading ? '正在读取完整附言' : null,
+            liveRegion: _loading,
             onTap: _toggle,
-            color: t.pressed,
-            borderRadius: BorderRadius.circular(
-              opening
-                  ? FeedbackMetrics.ratingRowRadius
-                  : FeedbackMetrics.compactRatingRowRadius,
+            explicitChildNodes: _failed,
+            child: PressHighlight(
+              onTap: _toggle,
+              color: t.pressed,
+              borderRadius: BorderRadius.circular(
+                opening
+                    ? FeedbackMetrics.ratingRowRadius
+                    : FeedbackMetrics.compactRatingRowRadius,
+              ),
+              child: ExcludeSemantics(excluding: !_failed, child: body),
             ),
-            child: ExcludeSemantics(excluding: !_failed, child: body),
           ),
         );
       },
@@ -823,7 +874,7 @@ class _SingleRatingCapsule extends StatelessWidget {
     final score = '${_displayScore(entry.score)} $label';
     final scoreStyle = TextStyle(
       fontSize: FeedbackMetrics.rowSize,
-      fontWeight: FontWeight.w700,
+      fontWeight: FontWeight.w600,
       color: _negative(score) ? t.red : ThreadTokens.score(t),
       fontFeatures: FeedbackMetrics.tabular,
     );
@@ -848,13 +899,13 @@ class _SingleRatingCapsule extends StatelessWidget {
       key: const ValueKey('single-rating-capsule'),
       constraints: const BoxConstraints(minHeight: FeedbackMetrics.stripHeight),
       padding: const EdgeInsets.symmetric(horizontal: FeedbackMetrics.gap),
-      decoration: BoxDecoration(
+      decoration: AppFaces.well(
+        t,
         color: PostFeedbackHighlight.backgroundOf(
           context,
-          t.greenSoft,
+          AppFaces.canvasWell(t),
           emphasis: t.green.withValues(alpha: .10),
         ),
-        borderRadius: BorderRadius.circular(AppRadii.full),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -864,19 +915,6 @@ class _SingleRatingCapsule extends StatelessWidget {
               FeedbackMetrics.gap +
               _textWidth(context, score, scoreStyle);
           final availableWidth = width - requiredWidth;
-          final namedAvatar = Semantics(label: entry.user, child: avatar);
-          if (availableWidth < 0) {
-            // Keep the avatar and full score visible even below their natural width.
-            return FittedBox(
-              alignment: AlignmentDirectional.centerStart,
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [namedAvatar, gap, scoreText],
-              ),
-            );
-          }
-
           final nameWidth = _textWidth(context, entry.user, nameStyle).clamp(
             0.0,
             (availableWidth - FeedbackMetrics.gap).clamp(
@@ -886,36 +924,60 @@ class _SingleRatingCapsule extends StatelessWidget {
           );
           final nameSpace = nameWidth > 0 ? nameWidth + FeedbackMetrics.gap : 0;
           final reasonWidth = availableWidth - nameSpace - FeedbackMetrics.gap;
+          final hasReason = reason != null && reason.isNotEmpty;
+          final reasonStyle = TextStyle(
+            fontSize: FeedbackMetrics.rowSize,
+            color: t.text2,
+          );
+          // Large type and narrow nested columns must not drop a scorer or reason.
+          if (nameWidth == 0 ||
+              (hasReason &&
+                  reasonWidth < FeedbackMetrics.stripMinReasonWidth)) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: FeedbackMetrics.smallGap,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: FeedbackMetrics.gap,
+                    runSpacing: FeedbackMetrics.tinyGap,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      avatar,
+                      Text(entry.user, style: nameStyle),
+                      FittedBox(fit: BoxFit.scaleDown, child: scoreText),
+                    ],
+                  ),
+                  if (hasReason) Text(reason, style: reasonStyle),
+                ],
+              ),
+            );
+          }
           return Row(
             children: [
-              nameWidth > 0 ? avatar : namedAvatar,
+              avatar,
               gap,
-              if (nameWidth > 0) ...[
-                SizedBox(
-                  width: nameWidth,
-                  child: Text(
-                    entry.user,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: nameStyle,
-                  ),
+              SizedBox(
+                width: nameWidth,
+                child: Text(
+                  entry.user,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: nameStyle,
                 ),
-                gap,
-              ],
+              ),
+              gap,
               scoreText,
-              if (reason != null &&
-                  reason.isNotEmpty &&
-                  reasonWidth >= FeedbackMetrics.stripMinReasonWidth) ...[
+              if (hasReason) ...[
                 gap,
                 Expanded(
                   child: Text(
                     reason,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: FeedbackMetrics.rowSize,
-                      color: t.text2,
-                    ),
+                    style: reasonStyle,
                   ),
                 ),
               ],
@@ -1049,12 +1111,11 @@ class _CommentsCardState extends State<_CommentsCard> {
         widget.opening ? FeedbackMetrics.inset : FeedbackMetrics.compactInset,
         FeedbackMetrics.tinyGap,
       ),
-      decoration: BoxDecoration(
-        color: PostFeedbackHighlight.backgroundOf(context, Colors.transparent),
-        borderRadius: BorderRadius.circular(
-          widget.opening
-              ? FeedbackMetrics.cardRadius
-              : FeedbackMetrics.floorRadius,
+      decoration: AppFaces.well(
+        t,
+        color: PostFeedbackHighlight.backgroundOf(
+          context,
+          AppFaces.canvasWell(t),
         ),
       ),
       child: Column(
@@ -1063,11 +1124,15 @@ class _CommentsCardState extends State<_CommentsCard> {
           Text(
             '点评 ${widget.comments.length}',
             style: TextStyle(
-              fontSize: FeedbackMetrics.labelSize,
+              height: widget.opening ? FeedbackMetrics.metaHeight : null,
+              fontSize: widget.opening
+                  ? FeedbackMetrics.rowSize
+                  : FeedbackMetrics.labelSize,
               fontWeight: FontWeight.w600,
               color: t.text3,
             ),
           ),
+          if (widget.opening) const SizedBox(height: FeedbackMetrics.smallGap),
           for (final comment in widget.comments.take(
             FeedbackMetrics.compactFold,
           ))
@@ -1083,13 +1148,16 @@ class _CommentsCardState extends State<_CommentsCard> {
               ],
             ),
           ),
-          if (widget.comments.length > FeedbackMetrics.compactFold)
+          if (widget.comments.length > FeedbackMetrics.compactFold) ...[
+            if (widget.opening) const SizedBox(height: FeedbackMetrics.tinyGap),
             _ExpandButton(
+              quiet: widget.opening,
               expanded: _expanded,
-              label: '展开全部 ${widget.comments.length} 条点评',
-              color: t.accent,
+              label: _expanded ? '收起' : '展开全部 ${widget.comments.length} 条点评',
+              color: widget.opening ? t.text2 : t.accent,
               onTap: () => setState(() => _expanded = !_expanded),
             ),
+          ],
         ],
       ),
     );
@@ -1127,7 +1195,7 @@ class _CommentRow extends StatelessWidget {
         _Avatar(
           name: comment.author,
           url: comment.avatarUrl,
-          size: FeedbackMetrics.smallAvatar,
+          size: FeedbackMetrics.rowAvatar,
         ),
         const SizedBox(width: FeedbackMetrics.gap),
         Expanded(
@@ -1142,7 +1210,8 @@ class _CommentRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: FeedbackMetrics.commentSize,
+                        fontSize: FeedbackMetrics.rowSize,
+                        height: FeedbackMetrics.metaHeight,
                         fontWeight: FontWeight.w600,
                         color: t.text2,
                       ),
@@ -1157,6 +1226,7 @@ class _CommentRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: FeedbackMetrics.labelSize,
+                          height: FeedbackMetrics.metaHeight,
                           color: t.text3,
                         ),
                       ),
@@ -1164,13 +1234,10 @@ class _CommentRow extends StatelessWidget {
                   ],
                 ],
               ),
+              const SizedBox(height: FeedbackMetrics.bottom),
               Text.rich(
                 TextSpan(
-                  style: TextStyle(
-                    fontSize: FeedbackMetrics.commentSize,
-                    height: FeedbackMetrics.lineHeight,
-                    color: t.text,
-                  ),
+                  style: textStyle,
                   children: [
                     if (comment.replyToAuthor?.isNotEmpty == true)
                       target == null
@@ -1180,13 +1247,16 @@ class _CommentRow extends StatelessWidget {
                             )
                           : WidgetSpan(
                               alignment: PlaceholderAlignment.middle,
-                              child: GestureDetector(
-                                onTap: onTarget,
-                                child: Text(
-                                  '回复 ${comment.replyToAuthor}：',
-                                  style: TextStyle(
-                                    fontSize: FeedbackMetrics.commentSize,
-                                    color: t.text3,
+                              child: HitSlopTarget(
+                                enabled: onTarget != null,
+                                slop: const EdgeInsets.symmetric(
+                                  vertical: FeedbackMetrics.compactInset,
+                                ),
+                                child: GestureDetector(
+                                  onTap: onTarget,
+                                  child: Text(
+                                    '回复 ${comment.replyToAuthor}：',
+                                    style: textStyle.copyWith(color: t.text3),
                                   ),
                                 ),
                               ),
@@ -1208,12 +1278,12 @@ class _CommentRow extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(width: FeedbackMetrics.gap),
-        if (canReply && onReply != null)
+        if (canReply && onReply != null) ...[
+          const SizedBox(width: FeedbackMetrics.gap),
           HitSlopTarget(
             enabled: true,
             slop: const EdgeInsets.symmetric(
-              horizontal: FeedbackMetrics.gap,
+              horizontal: FeedbackMetrics.compactInset,
               vertical: FeedbackMetrics.touchTarget / 2,
             ),
             child: GestureDetector(
@@ -1221,17 +1291,18 @@ class _CommentRow extends StatelessWidget {
               child: Text(
                 '回复',
                 style: TextStyle(
-                  fontSize: FeedbackMetrics.capsuleSize,
-                  fontWeight: FontWeight.w600,
+                  fontSize: FeedbackMetrics.rowSize,
+                  fontWeight: FontWeight.w400,
                   color: t.text2,
                 ),
               ),
             ),
           ),
+        ],
       ],
     );
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: FeedbackMetrics.tinyGap),
+      padding: const EdgeInsets.symmetric(vertical: FeedbackMetrics.smallGap),
       child: _HighlightBackground(
         active: highlighted,
         color: t.fill,
@@ -1375,25 +1446,22 @@ class _CommentFeedbackState extends State<CommentFeedback> {
             if (hasRating) const SizedBox(height: FeedbackMetrics.smallGap),
             Align(
               alignment: Alignment.centerLeft,
-              child: _Capsule(
+              child: _ExpandButton(
+                quiet: true,
+                expanded: _commentsOpen,
                 label: '点评 ${widget.comments.length}',
+                preview: _commentsOpen
+                    ? null
+                    : '${widget.comments.first.author}：${widget.comments.first.text}',
                 semanticLabel:
                     '点评 ${widget.comments.length} 条，${_commentsOpen ? '收起' : '展开'}',
                 color: t.text2,
-                background: _commentsOpen ? t.fill : t.fill3,
-                open: _commentsOpen,
                 onTap: () => setState(() => _commentsOpen = !_commentsOpen),
-                leading: Icon(
-                  AppIcons.comments,
-                  size: FeedbackMetrics.arrowSize,
-                  color: t.text2,
-                ),
               ),
             ),
             _Reveal(
               open: _commentsOpen,
               child: _Panel(
-                color: t.fill3,
                 child: Column(
                   children: [
                     for (final comment in widget.comments) _row(comment),
@@ -1408,91 +1476,20 @@ class _CommentFeedbackState extends State<CommentFeedback> {
   }
 }
 
-class _Capsule extends StatelessWidget {
-  final String label;
-  final String semanticLabel;
-  final Color color;
-  final Color background;
-  final bool open;
-  final VoidCallback? onTap;
-  final Widget leading;
-  const _Capsule({
-    required this.label,
-    required this.semanticLabel,
-    required this.color,
-    required this.background,
-    required this.open,
-    required this.onTap,
-    required this.leading,
-  });
-  @override
-  Widget build(BuildContext context) => HitSlopTarget(
-    enabled: onTap != null,
-    child: Semantics(
-      expanded: onTap == null ? null : open,
-      child: PressScale(
-        onTap: onTap,
-        semanticLabel: semanticLabel,
-        child: Container(
-          height: FeedbackMetrics.capsuleHeight,
-          constraints: const BoxConstraints(
-            minWidth: FeedbackMetrics.touchTarget,
-          ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: FeedbackMetrics.smallGap,
-          ),
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(FeedbackMetrics.floorRadius),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              leading,
-              const SizedBox(width: FeedbackMetrics.smallGap),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: FeedbackMetrics.capsuleSize,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: FeedbackMetrics.tabular,
-                    color: color,
-                  ),
-                ),
-              ),
-              if (onTap != null) ...[
-                const SizedBox(width: FeedbackMetrics.tinyGap),
-                _Arrow(open: open, color: color),
-              ],
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 class _Panel extends StatelessWidget {
-  final Color color;
   final Widget child;
-  const _Panel({required this.color, required this.child});
+  const _Panel({required this.child});
   @override
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(
-      top: FeedbackMetrics.smallGap,
+      top: FeedbackMetrics.tinyGap,
       bottom: FeedbackMetrics.tinyGap,
     ),
     padding: const EdgeInsets.symmetric(
       horizontal: FeedbackMetrics.compactInset,
-      vertical: FeedbackMetrics.smallGap,
+      vertical: FeedbackMetrics.gap,
     ),
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(FeedbackMetrics.panelRadius),
-    ),
+    decoration: AppFaces.well(AppTokens.of(context), solid: true),
     child: child,
   );
 }
@@ -1510,23 +1507,20 @@ class _Avatar extends StatelessWidget {
 
 class _AvatarStack extends StatelessWidget {
   final PostRating rating;
-  final int limit;
-  final double size;
-  final double overlap;
-  final double border;
-  final Color background;
-  final bool showRemaining;
-  const _AvatarStack({
-    required this.rating,
-    required this.limit,
-    required this.size,
-    required this.overlap,
-    required this.border,
-    required this.background,
-    this.showRemaining = false,
-  });
+  final bool opening;
+  const _AvatarStack({required this.rating, required this.opening});
   @override
   Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final limit = opening
+        ? FeedbackMetrics.headerAvatars
+        : FeedbackMetrics.floorHeaderAvatars;
+    final size = opening
+        ? FeedbackMetrics.summaryAvatar
+        : FeedbackMetrics.floorSummaryAvatar;
+    const overlap = FeedbackMetrics.compactOverlap;
+    const border = FeedbackMetrics.compactAvatarBorder;
+    final background = AppFaces.canvasWell(t);
     final entries = rating.entries.take(limit).toList();
     final remaining = (rating.participants ?? 0) - limit;
     return Row(
@@ -1544,7 +1538,7 @@ class _AvatarStack extends StatelessWidget {
                     child: Container(
                       width: size,
                       height: size,
-                      padding: EdgeInsets.all(border),
+                      padding: const EdgeInsets.all(border),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: background,
@@ -1559,15 +1553,16 @@ class _AvatarStack extends StatelessWidget {
               ],
             ),
           ),
-        if (showRemaining && remaining > 0)
+        if (remaining > 0)
           Padding(
             padding: const EdgeInsets.only(left: FeedbackMetrics.tinyGap),
             child: Text(
               '+$remaining',
               style: TextStyle(
                 fontSize: FeedbackMetrics.labelSize,
-                fontWeight: FontWeight.w600,
-                color: AppTokens.of(context).green,
+                letterSpacing: opening ? 0 : null,
+                fontWeight: opening ? FontWeight.w400 : FontWeight.w600,
+                color: opening ? t.text3 : t.green,
               ),
             ),
           ),
@@ -1579,48 +1574,83 @@ class _AvatarStack extends StatelessWidget {
 class _ExpandButton extends StatelessWidget {
   final bool expanded;
   final String label;
+  final String? semanticLabel;
+  final String? preview;
   final Color color;
   final VoidCallback onTap;
+  final bool quiet;
   const _ExpandButton({
     required this.expanded,
     required this.label,
     required this.color,
     required this.onTap,
+    this.semanticLabel,
+    this.preview,
+    this.quiet = false,
   });
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Semantics(
-        expanded: expanded,
-        child: PressScale(
-          onTap: onTap,
-          semanticLabel: expanded ? '收起' : label,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minHeight: FeedbackMetrics.touchTarget,
-              minWidth: FeedbackMetrics.touchTarget,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
+  Widget build(BuildContext context) => HitSlopTarget(
+    enabled: quiet,
+    slop: const EdgeInsets.symmetric(vertical: FeedbackMetrics.disclosureSlop),
+    child: Semantics(
+      expanded: expanded,
+      child: PressScale(
+        onTap: onTap,
+        semanticLabel: semanticLabel ?? label,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: quiet
+                ? FeedbackMetrics.disclosureHeight
+                : FeedbackMetrics.touchTarget,
+            minWidth: FeedbackMetrics.touchTarget,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: quiet
+                ? MainAxisAlignment.start
+                : MainAxisAlignment.center,
+            children: [
+              if (preview == null)
                 Flexible(
                   child: Text(
-                    expanded ? '收起' : label,
+                    label,
                     style: TextStyle(
                       fontSize: FeedbackMetrics.rowSize,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: quiet ? FontWeight.w400 : FontWeight.w600,
+                      fontFeatures: FeedbackMetrics.tabular,
                       color: color,
                     ),
                   ),
+                )
+              else ...[
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: FeedbackMetrics.rowSize,
+                    color: color,
+                    fontWeight: FontWeight.w400,
+                    fontFeatures: FeedbackMetrics.tabular,
+                  ),
                 ),
-                const SizedBox(width: FeedbackMetrics.tinyGap),
-                _Arrow(open: expanded, color: color),
+                Expanded(
+                  child: Text(
+                    ' · $preview',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: FeedbackMetrics.rowSize,
+                      color: AppTokens.of(context).text3,
+                    ),
+                  ),
+                ),
               ],
-            ),
+              const SizedBox(width: FeedbackMetrics.tinyGap),
+              _Arrow(open: expanded, color: color),
+            ],
           ),
         ),
       ),
-    ],
+    ),
   );
 }
 

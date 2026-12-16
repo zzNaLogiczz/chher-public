@@ -224,12 +224,14 @@ Future<void> _scrollNearEnd(WidgetTester tester) async {
     nested.outerController.position.maxScrollExtent,
   );
   nested.innerController.jumpTo(
-    nested.innerController.position.maxScrollExtent - 70,
+    nested.innerController.position.maxScrollExtent - 30,
   );
   await tester.pumpAndSettle();
-  await tester.drag(_list, const Offset(0, 56));
+  // Finish the reverse gesture past the 100 dp compose travel.
+  await tester.drag(_list, const Offset(0, 124));
   await tester.pumpAndSettle();
   expect(nested.innerController.position.extentAfter, lessThan(200));
+  expect(find.bySemanticsLabel('发帖').hitTestable(), findsOneWidget);
 }
 
 Future<void> _openEditor(

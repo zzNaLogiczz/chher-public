@@ -1,3 +1,5 @@
+import 'package:chh_app/widgets/account_widgets.dart';
+import 'support/space_fixtures.dart';
 import 'package:chh_app/widgets/chhers_loader.dart';
 import 'package:chh_app/core/app_log.dart';
 import 'package:chh_app/design/theme.dart';
@@ -26,10 +28,12 @@ void main() {
           '/settings': (_) => const Scaffold(body: Text('SETTINGS SCREEN')),
           '/logs': (_) => const Scaffold(body: Text('LOG SCREEN')),
         },
-        home: const Scaffold(body: MeBody(withIdentity: true)),
+        home: Scaffold(
+          body: MeBody(withIdentity: true, repository: FixtureSpace()),
+        ),
       ),
     );
-    expect(find.text('登录 CHH'), findsOneWidget);
+    expect(find.text('登录'), findsOneWidget);
     // 运行日志只保留设置里的入口(规格 §7)
     expect(find.text('运行日志'), findsNothing);
     await tester.tap(find.text('设置'));
@@ -38,7 +42,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('me shows identity row, four entry tiles and settings only', (
+  testWidgets('me shows identity row, five shortcuts and settings only', (
     tester,
   ) async {
     final wasLoggedIn = chhSession.loggedIn;
@@ -57,17 +61,19 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
-        home: const Scaffold(body: MeBody(withIdentity: true)),
+        home: Scaffold(
+          body: MeBody(withIdentity: true, repository: FixtureSpace()),
+        ),
       ),
     );
     expect(find.text('测试账号'), findsOneWidget);
     expect(find.text('UID 100001'), findsOneWidget);
-    expect(find.byType(EntryTile), findsNWidgets(4));
+    expect(find.byType(LacEntryCell), findsNWidgets(5));
     for (final label in ['我的帖子', '我的收藏', '积分记录', '勋章', '设置']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     expect(find.text('运行日志'), findsNothing);
-    expect(find.text('退出登录'), findsNothing);
+    expect(find.text('退出当前账号'), findsNothing);
     expect(find.text('个人主页'), findsNothing);
   });
 
@@ -108,14 +114,14 @@ void main() {
           find.descendant(of: about, matching: find.text('运行日志')),
           findsNothing,
         );
-        final labels = ['外观', '通用', '关于 Chhers', if (loggedIn) '退出登录'];
+        final labels = ['外观', '通用', '关于 Chhers', if (loggedIn) '退出当前账号'];
         for (var i = 1; i < labels.length; i++) {
           expect(
             tester.getTopLeft(find.text(labels[i - 1])).dy,
             lessThan(tester.getTopLeft(find.text(labels[i])).dy),
           );
         }
-        expect(find.text('退出登录'), loggedIn ? findsOneWidget : findsNothing);
+        expect(find.text('退出当前账号'), loggedIn ? findsOneWidget : findsNothing);
         expect(find.text('账号资料'), findsNothing);
         expect(find.text('诊断'), findsNothing);
         expect(find.text('加载失败'), findsNothing);
@@ -145,7 +151,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('退出登录'), findsOneWidget);
+    expect(find.text('退出当前账号'), findsOneWidget);
     final list = tester.widget<ListView>(find.byType(ListView));
     final about = tester.widget(find.byKey(const ValueKey('settings-about')));
 
@@ -158,7 +164,7 @@ void main() {
 
     changeSession(false);
     await tester.pumpAndSettle();
-    expect(find.text('退出登录'), findsNothing);
+    expect(find.text('退出当前账号'), findsNothing);
     expect(find.byKey(const ValueKey('settings-logout')), findsNothing);
     for (final key in [
       'settings-appearance',
@@ -175,7 +181,7 @@ void main() {
 
     changeSession(true);
     await tester.pumpAndSettle();
-    expect(find.text('退出登录'), findsOneWidget);
+    expect(find.text('退出当前账号'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-logout')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -218,21 +224,21 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('退出登录'),
+      find.text('退出当前账号'),
       200,
       scrollable: find.byType(Scrollable).last,
     );
     expect(
-      tester.getTopLeft(find.text('退出登录')).dy,
+      tester.getTopLeft(find.text('退出当前账号')).dy,
       greaterThan(tester.getTopLeft(find.text('运行日志')).dy),
     );
     final logout = find.byKey(const ValueKey('settings-logout'));
     expect(logout, findsOneWidget);
-    expect(tester.getSize(logout).height, 44);
+    expect(tester.getSize(logout).height, 64);
     // 只露出一角时点不中,先整行滚进视野
-    await tester.ensureVisible(find.text('退出登录'));
+    await tester.ensureVisible(find.text('退出当前账号'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('退出登录'));
+    await tester.tap(find.text('退出当前账号'));
     await tester.pumpAndSettle();
     expect(find.text('退出当前账号？'), findsOneWidget);
     await tester.tap(find.text('取消'));

@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:chh_app/core/display_time.dart';
 import 'package:chh_app/design/icons.dart';
 import 'package:chh_app/design/list_end_tokens.dart';
 import 'package:chh_app/design/motion.dart';
@@ -104,7 +106,14 @@ Widget _app(
 );
 
 void main() {
-  testWidgets('message footers clear the system inset inside the final card', (
+  test('message clocks retain source precision without repeating dates', () {
+    expect(messageClock('2026-10-26 9:05:13'), '09:05');
+    expect(messageClock('昨天 08:03'), '08:03');
+    expect(messageClock('2026-10-26'), isEmpty);
+    expect(messageClock('未知时间'), '未知时间');
+  });
+
+  testWidgets('message footers clear the system inset after the final card', (
     tester,
   ) async {
     const size = Size(390, 680);
@@ -139,16 +148,15 @@ void main() {
       expect(marker, findsOneWidget);
       expect(
         find.ancestor(of: footer, matching: find.byType(DecoratedSliver)),
-        findsOneWidget,
+        findsNothing,
       );
-      final cardBottom =
-          tester.getBottomLeft(footer).dy + MessageListTokens.cardPadding;
+      final footerBottom = tester.getBottomLeft(footer).dy;
       expect(
-        cardBottom - tester.getBottomLeft(marker).dy,
+        footerBottom - tester.getBottomLeft(marker).dy,
         ListEndTokens.markerGap,
       );
       expect(
-        size.height - safeBottom - cardBottom,
+        size.height - safeBottom - footerBottom,
         ListEndTokens.navigationGap,
       );
     }
@@ -156,8 +164,8 @@ void main() {
     await checkTail();
     expect(
       tester.getTopLeft(find.text('已显示全部消息')).dy -
-          tester.getBottomLeft(find.text('末条提醒正文')).dy,
-      ListEndTokens.markerGap,
+          tester.getBottomLeft(find.text('测试主题 19')).dy,
+      ListEndTokens.markerGap + 12 + MessageListTokens.cardPadding,
     );
     await tester.tap(find.text('私信').hitTestable().first);
     await tester.pumpAndSettle();
@@ -188,10 +196,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NoticeRow), findsNWidgets(3));
-    final titles = find.text('《同一个帖子》');
+    final titles = find.text('同一个帖子');
     expect(titles, findsNWidgets(3));
     expect(find.byIcon(AppIcons.reply), findsNothing);
-    expect(find.byIcon(AppIcons.comments), findsNWidgets(3));
+    expect(find.byIcon(AppIcons.comments), findsNothing);
+    expect(find.text('10:00'), findsNWidgets(3));
     final quote = find.byKey(const ValueKey('notice-quote'));
     expect(quote, findsOneWidget);
     expect(find.descendant(of: quote, matching: titles), findsNothing);
@@ -202,7 +211,7 @@ void main() {
     final tokens = AppTokens.of(tester.element(titles.first));
     for (final title in tester.widgetList<Text>(titles)) {
       expect(title.maxLines, 1);
-      expect(title.style?.color, tokens.text2);
+      expect(title.style?.color, tokens.text3);
     }
     final sentences = tester.widgetList<Text>(
       find.byKey(const ValueKey('notice-sentence')),
@@ -211,7 +220,7 @@ void main() {
       final name = (sentence.textSpan! as TextSpan).children!.first as TextSpan;
       expect(name.style?.color, tokens.text);
       expect(name.style?.fontWeight, FontWeight.w600);
-      expect(sentence.style?.color, tokens.text2);
+      expect(sentence.style?.color, tokens.text3);
     }
   });
 
@@ -467,7 +476,7 @@ void main() {
     },
   );
   testWidgets(
-    'standalone messages route uses shared lacquer and compact selector',
+    'standalone messages route uses shared mast and compact selector',
     (tester) async {
       await tester.pumpWidget(
         _app(MessagesPage(repository: _ListRepository())),

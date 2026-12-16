@@ -9,6 +9,7 @@ import '../design/scroll_progress.dart';
 import '../design/forum_tokens.dart';
 import '../design/theme.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/typography.dart';
 import '../ui/press.dart';
 import '../design/icons.dart';
@@ -198,7 +199,7 @@ class _ForumThreadsPageState extends State<ForumThreadsPage>
                           tooltip: '分类筛选',
                           icon: AppIcons.filter,
                           selected: typeid != 0,
-                          dot: typeid != 0,
+
                           onPressed: options.length > 1
                               ? () => _pickType(options)
                               : null,
@@ -232,7 +233,9 @@ class _ForumThreadsPageState extends State<ForumThreadsPage>
           motion: AppMotion.of(context, AppMotion.reveal),
           active: !MediaQuery.disableAnimationsOf(context),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.screen),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.groupLabelInset,
+            ),
             child: Align(
               alignment: Alignment.centerLeft,
               child: PressScale(
@@ -413,19 +416,28 @@ class _ForumThreadsPageState extends State<ForumThreadsPage>
       excludeFromSemantics: true,
       child: PressScale(
         onTap: _openNewThread,
-        semanticLabel: '发帖',
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: tokens.accent,
-            shape: BoxShape.circle,
-            boxShadow: tokens.btnShadow,
-          ),
-          child: SizedBox.square(
-            dimension: ForumTokens.fabSize,
-            child: Icon(
-              AppIcons.compose,
-              color: tokens.onAccent,
-              size: ForumTokens.fabIconSize,
+          decoration: AppFaces.satin(tokens),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: ForumTokens.fabSize),
+            padding: const EdgeInsets.fromLTRB(16, 0, 20, 0),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  AppIcons.compose,
+                  color: tokens.primaryInk,
+                  size: ForumTokens.fabIconSize,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '发帖',
+                  style: AppType.subhead.copyWith(
+                    color: tokens.primaryInk,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

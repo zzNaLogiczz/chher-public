@@ -101,16 +101,14 @@ void main() {
           );
           final finder = find.byKey(const ValueKey('notice-sentence'));
           final sentence = tester.widget<Text>(finder).textSpan! as TextSpan;
-          expect(sentence.toPlainText(), '合成坛友 评分了您的帖子 就是NB');
+          expect(sentence.toPlainText(), '合成坛友 评分了您的帖子');
+          expect(find.text('就是NB'), findsOneWidget);
           final score = tester.widget<Text>(
             find.byKey(const ValueKey('notice-score')),
           );
           expect(score.data, '邪恶指数 +5');
-          expect(
-            score.style!.color,
-            AppTokens.of(tester.element(finder)).accent,
-          );
-          expect(find.text('《$_title》'), findsOneWidget);
+          expect(score.style!.color, AppTokens.of(tester.element(finder)).text);
+          expect(find.text(_title), findsOneWidget);
           expect(find.text('查看'), findsNothing);
           expect(tester.takeException(), isNull);
         });

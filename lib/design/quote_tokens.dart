@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 
 /// 正文引用定稿；正文尺寸可由 ReadingMetrics 覆盖。
 abstract final class QuoteTokens {
-  static const radius = 18.0;
+  static const radius = 14.0;
   static const padding = EdgeInsets.fromLTRB(14, 10, 14, 12);
   static const collapsedLines = 3;
   static const gap = 5.0;

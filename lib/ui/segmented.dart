@@ -11,6 +11,7 @@ import 'package:motor/motor.dart';
 import '../design/motion.dart';
 import '../design/message_tokens.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/typography.dart';
 import 'chrome_button.dart';
 import 'picker.dart';
@@ -119,6 +120,9 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>>
     widget.onChanged(option.value);
   }
 
+  int _count(int index) =>
+      widget.messageStyle ? widget.badgeCounts?.elementAtOrNull(index) ?? 0 : 0;
+
   List<double> _measure(TextStyle style, TextScaler scaler) {
     final key = (
       [for (final o in widget.options) o.label].join('\u0000'),
@@ -129,18 +133,18 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>>
     if (key != _measuredFor) {
       _measuredFor = key;
       _labelWidths = [
-        for (final o in widget.options)
+        for (final (i, option) in widget.options.indexed)
           (TextPainter(
-                text: TextSpan(text: o.label, style: style),
+                text: TextSpan(
+                  text: option.label,
+                  style: style,
+                  children: [if (_count(i) > 0) TextSpan(text: '${_count(i)}')],
+                ),
                 textDirection: TextDirection.ltr,
                 textScaler: scaler,
                 maxLines: 1,
               )..layout()).width +
-              (widget.messageStyle && widget.badgeCounts != null
-                  ? widget.compact
-                        ? MessageTokens.unreadDot + MessageTokens.badgeGap
-                        : 30 + MessageTokens.badgeGap
-                  : 0),
+              (_count(i) > 0 ? MessageTokens.badgeGap : 0),
       ];
     }
     return _labelWidths;
@@ -174,6 +178,8 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>>
           : 36.0,
       double.infinity,
     );
+    final hitHeight = height.clamp(44.0, double.infinity);
+    final gap = (hitHeight - height) / 2;
     final count = widget.options.length;
 
     return LayoutBuilder(
@@ -197,89 +203,54 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>>
             onChanged: widget.onChanged,
           );
         }
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: widget.messageStyle
-                ? MessageTokens.track(t, widget.onLac)
-                : MessageTokens.standardTrack(t, widget.onLac),
-            borderRadius: BorderRadius.circular(_radius),
-          ),
-          child: SizedBox(
-            width: total,
-            height: height,
-            child: AnimatedBuilder(
-              animation: widget.position ?? _position,
-              builder: (context, _) {
-                final position = widget.position?.value ?? _position.value;
-                return Stack(
-                  children: [
-                    Positioned(
-                      left: _inset,
-                      top: _inset,
-                      bottom: _inset,
-                      width: segment,
-                      child: Transform.translate(
-                        offset: Offset(position * segment, 0),
-                        child: DecoratedBox(
-                          key: AppSegmented.thumbKey,
-                          decoration: BoxDecoration(
-                            color: widget.messageStyle
-                                ? MessageTokens.thumb(t, widget.onLac)
-                                : MessageTokens.standardThumb(t, widget.onLac),
-                            borderRadius: BorderRadius.circular(_thumbRadius),
-                            boxShadow: widget.messageStyle
-                                ? MessageTokens.thumbShadow(t)
-                                : MessageTokens.standardShadow(t, widget.onLac),
+        return SizedBox(
+          width: total,
+          height: hitHeight,
+          child: AnimatedBuilder(
+            animation: widget.position ?? _position,
+            builder: (context, _) {
+              final position = widget.position?.value ?? _position.value;
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    top: gap,
+                    bottom: gap,
+                    child: DecoratedBox(
+                      decoration: AppFaces.well(t, radius: _radius),
+                    ),
+                  ),
+                  Positioned(
+                    left: _inset,
+                    top: _inset + gap,
+                    bottom: _inset + gap,
+                    width: segment,
+                    child: Transform.translate(
+                      offset: Offset(position * segment, 0),
+                      child: DecoratedBox(
+                        key: AppSegmented.thumbKey,
+                        decoration: AppFaces.thumb(t, radius: _thumbRadius),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: _inset),
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < count; i++)
+                          SizedBox(
+                            width: segment,
+                            height: hitHeight,
+                            child: _segment(t, i, position, style),
                           ),
-                        ),
-                      ),
+                      ],
                     ),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: _inset),
-                      child: Row(
-                        children: [
-                          for (var i = 0; i < count; i++)
-                            SizedBox(
-                              width: segment,
-                              height: height,
-                              child: _segment(t, i, position, style),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
+                  ),
+                ],
+              );
+            },
           ),
         );
       },
-    );
-  }
-
-  Widget _badge(AppTokens t, int i, double emphasis) {
-    final count = i < widget.badgeCounts!.length ? widget.badgeCounts![i] : 0;
-    final tinted = widget.onLac && !t.isDark;
-    final foreground = tinted ? MessageTokens.thumb(t, true) : t.onAccent;
-    final background = tinted ? MessageTokens.selected(t, true) : t.accent;
-    final color = tinted
-        ? Color.lerp(foreground, background, emphasis)!
-        : background;
-    if (widget.compact) {
-      return BadgeAppearance(
-        visible: count > 0,
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          child: const SizedBox.square(dimension: MessageTokens.unreadDot),
-        ),
-      );
-    }
-    return CountBadge(
-      count: count,
-      color: color,
-      textColor: tinted
-          ? Color.lerp(background, foreground, emphasis)
-          : foreground,
     );
   }
 
@@ -297,7 +268,9 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>>
         selected: i == _indexOf(widget.value),
         child: PressScale(
           onTap: () => _select(i),
-          semanticLabel: widget.options[i].label,
+          semanticLabel: _count(i) > 0
+              ? '${widget.options[i].label}，${_count(i)} 条未读'
+              : widget.options[i].label,
           child: Center(
             child: widget.messageStyle
                 ? Row(
@@ -307,6 +280,9 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>>
                         widget.options[i].label,
                         maxLines: 1,
                         style: style.copyWith(
+                          fontWeight: i == _indexOf(widget.value)
+                              ? FontWeight.w600
+                              : FontWeight.w400,
                           color: Color.lerp(
                             restingColor,
                             selectedColor,
@@ -314,9 +290,18 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>>
                           ),
                         ),
                       ),
-                      if (widget.badgeCounts != null) ...[
+                      if (_count(i) > 0) ...[
                         const SizedBox(width: MessageTokens.badgeGap),
-                        _badge(t, i, emphasis),
+                        Text(
+                          '${_count(i)}',
+                          style: style.copyWith(
+                            color: Color.lerp(
+                              restingColor,
+                              selectedColor,
+                              emphasis,
+                            ),
+                          ),
+                        ),
                       ],
                     ],
                   )
@@ -327,6 +312,9 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>>
                         widget.options[i].label,
                         maxLines: 1,
                         style: style.copyWith(
+                          fontWeight: i == _indexOf(widget.value)
+                              ? FontWeight.w600
+                              : FontWeight.w400,
                           color: Color.lerp(
                             restingColor,
                             selectedColor,

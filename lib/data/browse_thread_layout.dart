@@ -7,7 +7,6 @@ typedef BrowseThreadSlot = ({int index, String? section});
 typedef BrowseThreadKeys = ({List<Key> rows, Map<Key, int> indexes});
 typedef BrowseThreadLayoutOptions = ({
   bool collapsePinned,
-  bool groupCards,
   bool hasHeader,
   bool hasAction,
 });
@@ -59,9 +58,13 @@ class BrowseThreadLayout {
     }
     if (pinned > 0) slots.add((index: -1, section: null));
     String? previousSection;
+    // A thread outside every date group (a moderator's future timestamp)
+    // still opens its own card below the pinned card, never against it.
+    var opened = sectionLabel == null;
     for (var i = pinned; i < items.length; i++) {
       final section = sectionLabel?.call(items[i]);
-      if (section != previousSection) {
+      if (section != previousSection || !opened) {
+        opened = true;
         if (firstSection < 0) firstSection = slots.length;
         slots.add((index: i, section: section ?? ''));
       }
@@ -72,13 +75,6 @@ class BrowseThreadLayout {
       firstSection = pinned > 0 ? 1 : 0;
       slots.insert(firstSection, (index: -2, section: ''));
     }
-    final last = slots.lastOrNull;
-    footerInCard =
-        options.groupCards &&
-        last != null &&
-        last.index >= 0 &&
-        last.section == null;
-
     const sortKey = ValueKey('browse-sort-section');
     final keys = <Key>[
       if (options.hasHeader) const ValueKey('browse-header'),
@@ -123,7 +119,6 @@ class BrowseThreadLayout {
   final List<BrowseThreadSlot> slots = [];
   int pinned = 0;
   int firstSection = -1;
-  late final bool footerInCard;
   late final BrowseThreadKeys collapsed;
   late final BrowseThreadKeys expanded;
 }

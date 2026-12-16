@@ -96,7 +96,7 @@ void main() {
           style: style,
           brightness: brightness,
         );
-        expect(find.text('8047 查看　47 回复'), findsOneWidget);
+        expect(find.text('8047 查看 · 47 回复'), findsOneWidget);
         final bar = tester.widget<ReadingBar>(find.byType(ReadingBar));
         expect(bar.count, 47, reason: 'The loaded page has only one reply.');
         final heading = tester
@@ -255,6 +255,14 @@ void main() {
       position.jumpTo(threshold + 2);
       await tester.pumpAndSettle();
       expect(opacity(), 1);
+      final collapsed = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(NavOverlay.inlineTitleKey),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(collapsed.style!.fontSize, 15);
+      expect(collapsed.style!.fontWeight, FontWeight.w600);
       expect(
         find.byKey(const ValueKey('thread-reading-progress')),
         findsNothing,

@@ -213,7 +213,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('回复').first);
+      await tester.tap(find.text('配置讨论'));
       await tester.pumpAndSettle();
       expect(find.text('回复 测试读者甲'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '新的回复草稿');
@@ -224,7 +224,7 @@ void main() {
       expect(find.text('站点暂不可用'), findsOneWidget);
       tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('回复').first);
+      await tester.tap(find.text('配置讨论'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
@@ -302,7 +302,7 @@ void main() {
     final last = tester.getRect(
       find.descendant(
         of: find.byKey(const ValueKey('comment-30')),
-        matching: find.text('回复'),
+        matching: find.text('第 29 条离线布局评论。'),
       ),
     );
     final marker = tester.getRect(find.byType(ReadingListEnd));
@@ -360,18 +360,22 @@ void main() {
             (d) => d.borderRadius == BorderRadius.circular(AppRadii.full),
           );
       expect(capsule.color, AppTokens.light.fill);
-      // 评论与帖子评论同样式:圆形头像、浅色"回复"文字
+      // 评论与帖子同样式，点击正文回复。
       final tile = find.byType(ArticleCommentTile).first;
       expect(
         find.descendant(of: tile, matching: find.byType(ClipOval)),
         findsOneWidget,
       );
       expect(
-        tester
-            .widget<Text>(find.descendant(of: tile, matching: find.text('回复')))
-            .style!
-            .color,
-        AppTokens.light.text2,
+        find.descendant(of: tile, matching: find.text('回复')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: tile,
+          matching: find.byType(DiscussionCommentContent),
+        ),
+        findsOneWidget,
       );
     },
   );
@@ -441,7 +445,7 @@ void main() {
             page: PageInfo(current: page, hasNext: page == 1),
             items: page == 1
                 ? [
-                    for (var i = 1; i <= 12; i++)
+                    for (var i = 1; i <= 20; i++)
                       ArticleComment(
                         cid: i,
                         author: '读者 $i',
@@ -450,8 +454,8 @@ void main() {
                   ]
                 : const [
                     ArticleComment(
-                      cid: 13,
-                      author: '读者 13',
+                      cid: 21,
+                      author: '读者 21',
                       text: '自动加载的下一页评论',
                     ),
                   ],

@@ -9,12 +9,13 @@ import '../design/thread_row_tokens.dart';
 import '../ui/editor_touch.dart';
 import '../ui/app_button.dart';
 import '../ui/plain_rows.dart';
-import '../ui/chrome_button.dart';
+import '../ui/press.dart';
 import '../design/typography.dart';
 import 'package:solar_icons/solar_icons.dart';
 
 import '../di.dart';
 import '../design/tokens.dart';
+
 import '../models/models.dart';
 import '../widgets/browse_controls.dart' show BrowsePaginationObserver;
 import '../widgets/search_workspace.dart';
@@ -244,29 +245,16 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    final canPop = Navigator.canPop(context);
+
     return Scaffold(
+      backgroundColor: t.canvas,
       body: SafeArea(
         child: Column(
           children: [
-            // 头部只有返回圆钮与搜索胶囊,由键盘搜索键提交
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpace.screen,
-                8,
-                AppSpace.screen,
-                12,
-              ),
+              padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
               child: Row(
                 children: [
-                  if (canPop) ...[
-                    ChromeButton(
-                      tooltip: '返回',
-                      onPressed: () => Navigator.maybePop(context),
-                      icon: AppIcons.back,
-                    ),
-                    const SizedBox(width: 8),
-                  ],
                   Expanded(
                     child: SearchEntryHero(
                       tag: widget.entryHeroTag,
@@ -277,6 +265,29 @@ class _SearchPageState extends State<SearchPage> {
                         submitted: _submitted,
                         onSubmit: _search,
                         onClear: _clear,
+                      ),
+                    ),
+                  ),
+                  PressHighlight(
+                    semanticLabel: '取消',
+                    onTap: () {
+                      if (Navigator.canPop(context)) {
+                        Navigator.maybePop(context);
+                      } else {
+                        _clear();
+                        _focus.unfocus();
+                      }
+                    },
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: 44,
+                        minWidth: 44,
+                      ),
+                      child: Center(
+                        child: Text(
+                          '取消',
+                          style: AppType.subhead.copyWith(color: t.text),
+                        ),
                       ),
                     ),
                   ),
@@ -337,14 +348,11 @@ class _SearchPageState extends State<SearchPage> {
     return BrowsePaginationObserver(
       enabled: !_loading && _last?.nextUrl != null && _moreError == null,
       onLoadMore: _loadMore,
-      child: ListView.builder(
+      child: SearchResultsList(
         key: ValueKey('search-results-$_request'),
-        primary: true,
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.zero,
-        itemCount: rows.length + 1,
-        itemBuilder: (context, index) {
-          if (index == rows.length) return _footer();
+        count: rows.length,
+        footer: _footer(),
+        builder: (context, index) {
           final thread = rows[index];
           return SearchResultCard(
             thread: thread,

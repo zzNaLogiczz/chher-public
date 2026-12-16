@@ -6,11 +6,42 @@ import 'package:flutter/material.dart';
 import '../design/icons.dart';
 import '../design/shapes.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/typography.dart';
 import 'chrome_button.dart';
 import 'press.dart';
 
-/// 分组面：左右外边距 16，行间只用留白。
+/// One row of a lazy group. Only the two ends paint a shadow.
+class GroupedSlice extends StatelessWidget {
+  const GroupedSlice({
+    super.key,
+    required this.first,
+    required this.last,
+    required this.child,
+  });
+  final bool first, last;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = AppFaces.sheetSlice(
+      AppTokens.of(context),
+      first: first,
+      last: last,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.groupInset),
+      child: DecoratedBox(
+        decoration: shape,
+        child: first || last
+            ? ClipRRect(borderRadius: shape.borderRadius!, child: child)
+            : child,
+      ),
+    );
+  }
+}
+
+/// 分组面：左右外边距 12，行间只用留白。
 class GroupedSection extends StatelessWidget {
   final String? header;
   final String? headerTrailing;
@@ -67,12 +98,9 @@ class GroupedSection extends StatelessWidget {
                       children.single,
                       constraints.maxWidth,
                     );
-                final radius = single ? AppRadii.full : AppRadii.md;
+                const radius = 22.0;
                 return DecoratedBox(
-                  decoration: ShapeDecoration(
-                    color: t.surface,
-                    shape: appShape(radius),
-                  ),
+                  decoration: AppFaces.sheet(t),
                   child: AppClip(
                     radius: radius,
                     child: _GroupedSingleRow(
@@ -138,7 +166,7 @@ bool _fitsSingleRow(BuildContext context, Widget child, double width) {
   if (child is! GroupedRow || child.subtitle != null || child.leading != null) {
     return false;
   }
-  final contentWidth = width - AppSpace.groupedRowInset - 12;
+  final contentWidth = width - AppSpace.groupedRowInset - 16;
   final leadingWidth = child.icon == null ? 0 : EntryIconTokens.size + 12;
   final trailingWidth =
       (child.dot ? 8 + DotBadge.size : 0) +
@@ -227,10 +255,12 @@ class GroupedRow extends StatelessWidget {
           style: subtitle != null
               ? AppType.callout.copyWith(
                   color: t.text,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   height: 1.35,
                 )
-              : AppType.callout.copyWith(color: t.text),
+              : onTap == null && value != null
+              ? AppType.subhead.copyWith(color: t.text2)
+              : AppType.body.copyWith(color: t.text),
         ),
         if (subtitle != null) ...[
           const SizedBox(height: 2),
@@ -261,7 +291,7 @@ class GroupedRow extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(
           AppSpace.groupedRowInset,
           single ? 0 : 10,
-          12,
+          16,
           single ? 0 : 10,
         ),
         child: value == null
@@ -293,7 +323,8 @@ class GroupedRow extends StatelessWidget {
                             : TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
                         style: AppType.subhead.copyWith(
-                          color: valueColor ?? t.text3,
+                          color:
+                              valueColor ?? (onTap == null ? t.text : t.text3),
                         ),
                       ),
                     ),
@@ -336,7 +367,7 @@ class GroupedDestructiveRow extends StatelessWidget {
             label,
             style: AppType.callout.copyWith(
               color: t.red,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ),
@@ -345,7 +376,7 @@ class GroupedDestructiveRow extends StatelessWidget {
   }
 }
 
-/// 功能入口共用主题色图标方块。
+/// 功能入口用次级色线条图标。
 class IconTile extends StatelessWidget {
   final IconData icon;
   const IconTile({super.key, required this.icon});
@@ -353,15 +384,9 @@ class IconTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.accentFill,
-        borderRadius: BorderRadius.circular(EntryIconTokens.radius),
-      ),
-      child: SizedBox.square(
-        dimension: EntryIconTokens.size,
-        child: Icon(icon, size: EntryIconTokens.glyphSize, color: t.accent),
-      ),
+    return SizedBox.square(
+      dimension: EntryIconTokens.size,
+      child: Icon(icon, size: 24, color: t.text2),
     );
   }
 }

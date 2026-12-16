@@ -75,7 +75,7 @@ void main() {
     expect(cache.lookup(42), url);
   });
 
-  test('decoded portrait waits to update the visible cover', () async {
+  test('decoded photo waits to update the visible cover', () async {
     final repo = FakePortalRepository(() async => article);
     final decoding = Completer<void>();
     final image = Completer<Size>();
@@ -108,7 +108,7 @@ void main() {
   });
 
   test(
-    'requests only page one once and adopts the first portrait image',
+    'requests only page one once and adopts the first usable image',
     () async {
       final repo = FakePortalRepository(() async => article);
       var images = 0;
@@ -130,7 +130,7 @@ void main() {
   );
 
   test(
-    'landscape first image is rejected without looking for later images',
+    'a banner-shaped first image is rejected without looking for later images',
     () async {
       final repo = FakePortalRepository(
         () async => const ArticleContent(
@@ -150,14 +150,21 @@ void main() {
         cache: cache,
         imageSize: (requested) async {
           expect(requested, url);
-          return const Size(1000, 899);
+          // 585×246, the portal banner's own shape.
+          return const Size(1000, 420);
         },
       );
       await prefetch.fetch(42);
       await prefetch.fetch(42);
       expect(cache.lookup(42), isNull);
       expect(repo.calls, [(42, 1)]);
-      expect(FeaturedCoverPrefetch.isPortrait(const Size(0, 500)), isFalse);
+      expect(FeaturedCoverPrefetch.fitsFeature(const Size(0, 500)), isFalse);
+      // Landscape and portrait photos crop into the 4:3 frame.
+      expect(FeaturedCoverPrefetch.fitsFeature(const Size(1600, 900)), isTrue);
+      expect(FeaturedCoverPrefetch.fitsFeature(const Size(900, 1200)), isTrue);
+      // Too small to be sharper than the banner, or a long screenshot.
+      expect(FeaturedCoverPrefetch.fitsFeature(const Size(400, 300)), isFalse);
+      expect(FeaturedCoverPrefetch.fitsFeature(const Size(800, 2400)), isFalse);
     },
   );
 

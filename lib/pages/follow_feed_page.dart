@@ -10,6 +10,7 @@ import '../design/tokens.dart';
 import '../design/typography.dart';
 import '../di.dart' show followPoller;
 import '../ui/plain_rows.dart';
+import '../ui/grouped.dart';
 import '../ui/press.dart';
 import '../widgets/account_widgets.dart';
 import '../widgets/chhers_refresh_indicator.dart';
@@ -93,7 +94,6 @@ class _FollowFeedPageState extends State<FollowFeedPage> {
         builder: (context, _) {
           final t = AppTokens.of(context);
           final users = _index.all;
-          final byUid = {for (final user in users) user.uid: user};
           final activities = _index.activities;
 
           return ListView(
@@ -137,8 +137,15 @@ class _FollowFeedPageState extends State<FollowFeedPage> {
               if (activities.isEmpty)
                 StateView.empty(message: '还没有新动态')
               else
-                for (final item in activities)
-                  _threadRow(item, byUid[item.thread.authorUid]?.avatar),
+                for (final (i, item) in activities.indexed)
+                  GroupedSlice(
+                    first: i == 0,
+                    last: i == activities.length - 1,
+                    child: PlainRowScope(
+                      inset: AppSpace.groupedRowInset,
+                      child: _threadRow(item),
+                    ),
+                  ),
             ],
           );
         },
@@ -146,7 +153,7 @@ class _FollowFeedPageState extends State<FollowFeedPage> {
     ),
   );
 
-  Widget _threadRow(FollowActivity item, String? avatar) {
+  Widget _threadRow(FollowActivity item) {
     final thread = item.thread;
     return ReadStateBuilder(
       key: ValueKey(thread.tid),
@@ -155,7 +162,6 @@ class _FollowFeedPageState extends State<FollowFeedPage> {
       builder: (context, readState) => ThreadRow(
         thread: thread,
         readState: readState,
-        avatarUrl: avatar,
         authorFirst: true,
         timeLabel: thread.createdAt == null
             ? null

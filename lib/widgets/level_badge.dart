@@ -23,6 +23,35 @@ class LevelBadge extends StatelessWidget {
   final VoidCallback? onTap;
   final bool onLacquer;
 
+  /// The plate's laid-out width, so a row can wrap before it overflows.
+  static double widthOf(BuildContext context, LevelDefinition level) {
+    final scale =
+        MediaQuery.textScalerOf(context).scale(LevelTokens.fontSize) /
+        LevelTokens.fontSize;
+    final spaced = level.tier == 'gold' || level.tier == 'champ';
+    final painter = TextPainter(
+      text: TextSpan(
+        text: level.displayName,
+        style: DefaultTextStyle.of(context).style.copyWith(
+          fontSize: LevelTokens.fontSize * scale,
+          height: 1,
+          fontWeight: LevelTokens.fontWeight,
+          letterSpacing: spaced ? LevelTokens.letterSpacing * scale : 0,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.noScaling,
+    )..layout();
+    final text = painter.width;
+    painter.dispose();
+    return (LevelTokens.inset +
+                LevelTokens.tileSize +
+                LevelTokens.gap +
+                LevelTokens.rightInset) *
+            scale +
+        text;
+  }
+
   @override
   Widget build(BuildContext context) {
     final level = LevelDefinition.lookup(gid);
@@ -42,9 +71,15 @@ class LevelBadge extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           onLongPress: () => AppToast.show(context, level.longPress),
-          child: level.animated
-              ? _AnimatedBadge(key: ValueKey(level.gid), level: level)
-              : _Badge(level: level, whiteBacking: whiteBacking),
+          // A six-character staff plate can exceed a narrow column at large
+          // text scales. Fit the whole plate instead of overflowing.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: level.animated
+                ? _AnimatedBadge(key: ValueKey(level.gid), level: level)
+                : _Badge(level: level, whiteBacking: whiteBacking),
+          ),
         ),
       ),
     );

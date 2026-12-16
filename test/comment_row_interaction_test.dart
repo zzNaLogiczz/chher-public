@@ -44,12 +44,10 @@ void main() {
     expect(opens, 1);
     semantics.dispose();
   });
-  testWidgets('more has a 34 by 28 hit area and three 3px dots', (
-    tester,
-  ) async {
+  testWidgets('more has an 18 by 22 visual and three 3px dots', (tester) async {
     var opens = 0;
     await tester.pumpWidget(_app(CommentMoreButton(onPressed: () => opens++)));
-    expect(tester.getSize(find.byType(CommentMoreButton)), const Size(34, 28));
+    expect(tester.getSize(find.byType(CommentMoreButton)), const Size(18, 22));
     final dots = tester
         .widgetList<DecoratedBox>(find.byType(DecoratedBox))
         .where(

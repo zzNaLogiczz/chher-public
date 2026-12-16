@@ -55,6 +55,7 @@ class NetImage extends StatelessWidget {
   final int? decodeWidth;
   final bool dimInDark;
   final ImageErrorWidgetBuilder? errorBuilder;
+  final Alignment alignment;
 
   const NetImage({
     super.key,
@@ -65,6 +66,7 @@ class NetImage extends StatelessWidget {
     this.decodeWidth,
     this.dimInDark = false,
     this.errorBuilder,
+    this.alignment = Alignment.center,
   });
 
   @override
@@ -91,6 +93,7 @@ class NetImage extends StatelessWidget {
               color: dimInDark && t.isDark ? ImageTokens.darkTint : null,
               colorBlendMode: BlendMode.modulate,
               fit: fit,
+              alignment: alignment,
               width: width,
               height: height,
               gaplessPlayback: true,

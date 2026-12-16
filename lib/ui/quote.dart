@@ -12,6 +12,7 @@ import '../design/motion.dart';
 import '../design/quote_tokens.dart';
 import '../design/shapes.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../widgets/avatar_image.dart';
 import 'press.dart';
 
@@ -227,10 +228,7 @@ class _QuoteViewState extends State<QuoteView>
         final action = widget.onOpenReference ?? (canExpand ? _toggle : null);
         if (action == null) {
           return DecoratedBox(
-            decoration: BoxDecoration(
-              color: t.fill,
-              borderRadius: BorderRadius.circular(QuoteTokens.radius),
-            ),
+            decoration: AppFaces.well(t, radius: QuoteTokens.radius),
             child: card,
           );
         }
@@ -249,10 +247,7 @@ class _QuoteViewState extends State<QuoteView>
             child: scaled,
           ),
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: t.fill,
-              borderRadius: BorderRadius.circular(QuoteTokens.radius),
-            ),
+            decoration: AppFaces.well(t, radius: QuoteTokens.radius),
             child: card,
           ),
         );

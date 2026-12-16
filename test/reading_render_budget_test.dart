@@ -203,7 +203,7 @@ void main() {
       await tester.pumpAndSettle();
       final collapsedHero = tester.widget<Hero>(find.byType(Hero));
       expect(collapsedHero.child, isA<AppClip>());
-      expect((collapsedHero.child as AppClip).radius, AppRadii.lg);
+      expect((collapsedHero.child as AppClip).radius, 16);
       await tester.tap(find.byKey(const ValueKey('open-editorial')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
@@ -215,20 +215,19 @@ void main() {
           .toSet();
       expect(decodedWidths, hasLength(1));
       expect(decodedWidths.single, lessThanOrEqualTo(2048));
-      final titleSize = tester
-          .widget<Text>(find.text(article.title))
-          .style!
-          .fontSize;
-      await tester.pump(const Duration(milliseconds: 40));
       expect(
-        tester.widget<Text>(find.text(article.title)).style!.fontSize,
-        titleSize,
+        find.descendant(
+          of: find.byType(Hero),
+          matching: find.text(article.title),
+        ),
+        findsNothing,
       );
+      await tester.pump(const Duration(milliseconds: 40));
       expect(
         tester
             .widgetList<AppClip>(find.byType(AppClip))
             .map((clip) => clip.radius),
-        everyElement(inExclusiveRange(0, AppRadii.lg)),
+        everyElement(anyOf(16, AppRadii.lg)),
       );
       await tester.pumpAndSettle();
       final expandedHero = tester.widget<Hero>(
@@ -239,8 +238,8 @@ void main() {
           matching: find.byType(Hero),
         ),
       );
-      expect(expandedHero.child, isA<ClipRRect>());
-      expect((expandedHero.child as ClipRRect).borderRadius, BorderRadius.zero);
+      expect(expandedHero.child, isA<AppClip>());
+      expect((expandedHero.child as AppClip).radius, 16);
       expect(route.beginDismiss(), isTrue);
       route.updateDismiss(.1);
       route.endDismiss(0);

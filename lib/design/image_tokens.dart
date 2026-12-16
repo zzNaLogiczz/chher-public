@@ -6,7 +6,7 @@ abstract final class ImageTokens {
   static const darkFilter = ColorFilter.mode(darkTint, BlendMode.modulate);
   static const viewerStatusThreshold = .5;
 
-  static const radius = 16.0;
+  static const radius = 12.0;
   static const dismissFraction = .4;
   static const dismissVelocity = 800.0;
   static const dismissScale = .25;

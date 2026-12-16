@@ -149,15 +149,15 @@ void main() {
         tester,
         find.byKey(const ValueKey('feed-discussion-card')),
       );
-      final marker = tester.getRect(find.text('没有更多了'));
+      final marker = tester.getRect(find.text('已经到底啦'));
       final navigation = tester.getRect(find.byType(AppBottomNavigation));
       expect(
-        marker.top - tester.getBottomLeft(lastMetadata).dy,
-        closeTo(24, .01),
+        cardBottom - tester.getBottomLeft(lastMetadata).dy,
+        closeTo(16, .01),
       );
-      expect(cardBottom - marker.bottom, closeTo(24, .01));
-      expect(navigation.top - cardBottom, closeTo(16, .01));
-      expect(navigation.height, closeTo(68 + bottom, .01));
+      expect(marker.top - cardBottom, closeTo(24, .01));
+      expect(navigation.top - marker.bottom, closeTo(40, .01));
+      expect(navigation.height, closeTo(58 + bottom, .01));
     });
 
     testWidgets('forum directory ends one gap above navigation ($bottom)', (
@@ -175,7 +175,7 @@ void main() {
       final cardBottom = _cardBottom(tester, find.byType(DecoratedSliver));
       expect(navigation.top - cardBottom, closeTo(16, .01));
       expect(tester.getBottomLeft(lastRow).dy, lessThanOrEqualTo(cardBottom));
-      expect(navigation.height, closeTo(68 + bottom, .01));
+      expect(navigation.height, closeTo(58 + bottom, .01));
     });
   }
 }

@@ -17,7 +17,6 @@ import 'package:flutter/gestures.dart' show DragStartBehavior;
 import '../di.dart';
 import '../controllers/article_reader_controller.dart';
 import 'article_discussion_page.dart';
-import '../data/editorial_cover_cache.dart';
 import '../data/history_index.dart';
 import '../design/tokens.dart';
 import '../design/motion.dart';
@@ -57,6 +56,9 @@ class ArticlePage extends StatefulWidget {
   final String? eyebrow;
   final BoxFit coverFit;
   final ArticlePageLoader? loadPage;
+
+  /// The photo the feature card showed, so the flight lands on the same one.
+  final String? coverUrl;
   const ArticlePage({
     super.key,
     required this.aid,
@@ -66,6 +68,7 @@ class ArticlePage extends StatefulWidget {
     this.eyebrow,
     this.coverFit = BoxFit.cover,
     this.loadPage,
+    this.coverUrl,
   });
   @override
   State<ArticlePage> createState() => _ArticlePageState();
@@ -73,31 +76,20 @@ class ArticlePage extends StatefulWidget {
 
 class _ArticlePageState extends State<ArticlePage> {
   late final ArticleReaderController _reader;
-  bool _coverRemembered = false;
-  Animation<double>? _coverAnimation;
-  AnimationStatusListener? _coverListener;
   final _scroll = ScrollController();
   final _blocks = <ContentBlock>[];
   final _allImages = <String>[];
   final _imageIndex = <int, int>{};
   int _indexedPages = 0;
   final _landingChrome = ThreadLandingChrome();
-  late final _coverChrome = ValueNotifier<bool>(_hasCover);
-  late final _paperChrome = ValueNotifier<bool>(!_hasCover);
   Timer? _landingSkeletonDelay;
   bool _landingSkeletonVisible = false;
   bool _handedOff = false;
   bool _handoffScheduled = false;
   ModalRoute<dynamic>? _readerRoute;
   NavigatorState? _handoffNavigator;
-  bool _overCover = true;
   bool _scrollCheckScheduled = false;
-  double get _coverHeight =>
-      (MediaQuery.sizeOf(context).width * 1.22).clamp(420.0, 560.0);
   bool get _hasCover => widget.preview?.coverUrl != null;
-
-  Color _readerBackground(AppTokens tokens) =>
-      _paperChrome.value ? tokens.bg : tokens.grouped;
 
   @override
   void initState() {
@@ -160,23 +152,16 @@ class _ArticlePageState extends State<ArticlePage> {
       _retryThreadHandoff,
     );
     _landingSkeletonDelay?.cancel();
-    _coverChrome.dispose();
-    _paperChrome.dispose();
     _landingChrome.dispose();
     _scroll.dispose();
     _reader.removeListener(_readerChanged);
     _reader.dispose();
-    if (_coverListener != null) {
-      _coverAnimation?.removeStatusListener(_coverListener!);
-    }
     super.dispose();
   }
 
   void _readerChanged() {
     if (!mounted) return;
     final pages = _reader.pages;
-    _paperChrome.value =
-        _reader.thread != null || (!_hasCover && pages.isEmpty);
     if (_indexedPages == 0 && pages.isNotEmpty) {
       final article = pages.first;
       historyIndex.record(
@@ -208,37 +193,9 @@ class _ArticlePageState extends State<ArticlePage> {
       }
     }
     if (_reader.thread != null) _handOffToThread();
-    if (!_coverRemembered && _reader.pages.isNotEmpty) {
-      _rememberCover(_reader.pages.first);
-    }
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _loadNearEnd();
-    });
-  }
-
-  void _rememberCover(ArticleDetail article) {
-    final firstImage = article.content.whereType<ImageBlock>().firstOrNull;
-    if (firstImage == null) return;
-    _coverRemembered = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final animation = _readerRoute?.animation;
-      if (animation == null || animation.isCompleted) {
-        editorialCoverCache.remember(widget.aid, firstImage.url);
-      } else {
-        if (_coverListener != null) {
-          _coverAnimation?.removeStatusListener(_coverListener!);
-        }
-        _coverAnimation = animation;
-        _coverListener = (status) {
-          if (status != AnimationStatus.completed) return;
-          animation.removeStatusListener(_coverListener!);
-          _coverListener = null;
-          if (mounted) editorialCoverCache.remember(widget.aid, firstImage.url);
-        };
-        animation.addStatusListener(_coverListener!);
-      }
     });
   }
 
@@ -256,12 +213,7 @@ class _ArticlePageState extends State<ArticlePage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollCheckScheduled = false;
       if (!mounted || !_scroll.hasClients) return;
-      final over = _hasCover && _scroll.offset < _coverHeight - 80;
-      if (over != _overCover) setState(() => _overCover = over);
-      if (!_handedOff) {
-        _coverChrome.value = over;
-        _landingChrome.offset.value = over ? 0 : _scroll.offset;
-      }
+      if (!_handedOff) _landingChrome.offset.value = _scroll.offset;
       _loadNearEnd();
     });
   }
@@ -291,7 +243,6 @@ class _ArticlePageState extends State<ArticlePage> {
           navigator.userGestureInProgress) {
         return;
       }
-      _coverChrome.value = false;
       _landingChrome.offset.value = 0;
       setState(() => _handedOff = true);
     });
@@ -303,17 +254,16 @@ class _ArticlePageState extends State<ArticlePage> {
     final first = _reader.pages.firstOrNull;
     final error = _reader.error;
     final thread = _handedOff ? _reader.thread : null;
-    final onCover = _overCover && _hasCover && thread == null;
-    final overlayStyle = onCover
-        ? AppSystemUi.lightIcons
-        : AppSystemUi.forBrightness(Theme.of(context).brightness);
+    final overlayStyle = AppSystemUi.forBrightness(
+      Theme.of(context).brightness,
+    );
     return ImageViewerChromeScope(
       overlayStyle: overlayStyle,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: overlayStyle,
         child: Scaffold(
           key: const ValueKey('article-reader-surface'),
-          backgroundColor: _readerBackground(t),
+          backgroundColor: t.canvas,
           resizeToAvoidBottomInset: thread == null ? null : false,
           body: Stack(
             children: [
@@ -363,86 +313,96 @@ class _ArticlePageState extends State<ArticlePage> {
     );
   }
 
-  Widget _articleBody(ArticleDetail? first, Object? error, AppTokens t) =>
-      NotificationListener<ScrollMetricsNotification>(
-        onNotification: (_) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _loadNearEnd();
-          });
-          return false;
-        },
-        child: CustomScrollView(
-          controller: _scroll,
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
+  Widget _articleBody(
+    ArticleDetail? first,
+    Object? error,
+    AppTokens t,
+  ) => NotificationListener<ScrollMetricsNotification>(
+    onNotification: (_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadNearEnd();
+      });
+      return false;
+    },
+    child: CustomScrollView(
+      controller: _scroll,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      slivers: [
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: MediaQuery.paddingOf(context).top + NavOverlay.barHeight,
           ),
-          slivers: [
-            if (_hasCover)
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: _coverHeight,
-                  child: HeroMode(
-                    enabled: widget.heroTag != null,
-                    child: EditorialCover(
-                      article: widget.preview!,
-                      heroTag: widget.heroTag ?? 'article-cover-${widget.aid}',
-                      expanded: true,
-                      fit: widget.coverFit,
-                      eyebrow: widget.eyebrow,
-                    ),
-                  ),
-                ),
-              )
-            else
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height:
-                      MediaQuery.paddingOf(context).top + NavOverlay.barHeight,
-                ),
-              ),
-            if (first != null)
-              ExpressivePageReveal(
-                active: true,
-                sliver: true,
-                animateOnMount: _readerRoute?.animation?.isCompleted ?? true,
-                child: SliverMainAxisGroup(
-                  slivers: [
-                    _articleHeader(first, t),
-                    ..._contentSlivers(),
-                    SliverPadding(
-                      padding: EdgeInsets.only(
-                        bottom: ReadingBar.heightFor(
-                          bottomPadding: MediaQuery.paddingOf(context).bottom,
+        ),
+        if (first != null || _hasCover) ...[
+          _articleHeader(first, t),
+          // 正文直接铺在页面上，与帖子主楼一致。
+          SliverPadding(
+            padding: const EdgeInsets.only(top: 20, bottom: 18),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                if (_hasCover)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: HeroMode(
+                        enabled: widget.heroTag != null,
+                        child: EditorialCover(
+                          article: widget.preview!,
+                          imageUrl: widget.coverUrl,
+                          heroTag:
+                              widget.heroTag ?? 'article-cover-${widget.aid}',
+                          expanded: true,
+                          fit: widget.coverFit,
+                          eyebrow: widget.eyebrow,
                         ),
                       ),
-                      sliver: SliverToBoxAdapter(child: _continuationFooter(t)),
                     ),
-                  ],
-                ),
-              )
-            else if (error != null)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: error is PageMessage
-                    ? StateView.forMessage(
-                        error,
-                        onLogin: () =>
-                            Navigator.of(context).pushNamed('/login'),
-                      )
-                    : StateView.error(error, onRetry: _reader.retry),
-              )
-            else
-              SliverToBoxAdapter(
-                child: _hasCover
-                    ? LoadingPlaceholder(child: _readingPlaceholder())
-                    : ThreadLandingSkeleton(
-                        title: widget.title,
-                        bars: _landingSkeletonVisible,
-                      ),
+                  ),
+                if (first != null)
+                  ExpressivePageReveal(
+                    active: true,
+                    sliver: true,
+                    animateOnMount:
+                        _readerRoute?.animation?.isCompleted ?? true,
+                    child: SliverMainAxisGroup(slivers: _contentSlivers()),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        if (first != null)
+          SliverPadding(
+            padding: EdgeInsets.only(
+              bottom: ReadingBar.heightFor(
+                bottomPadding: MediaQuery.paddingOf(context).bottom,
               ),
-          ],
-        ),
-      );
+            ),
+            sliver: SliverToBoxAdapter(child: _continuationFooter(t)),
+          )
+        else if (error != null)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: error is PageMessage
+                ? StateView.forMessage(
+                    error,
+                    onLogin: () => Navigator.of(context).pushNamed('/login'),
+                  )
+                : StateView.error(error, onRetry: _reader.retry),
+          )
+        else
+          SliverToBoxAdapter(
+            child: _hasCover
+                ? LoadingPlaceholder(child: _readingPlaceholder())
+                : ThreadLandingSkeleton(
+                    title: widget.title,
+                    bars: _landingSkeletonVisible,
+                  ),
+          ),
+      ],
+    ),
+  );
 
   late final _readerNav = Positioned(
     top: 0,
@@ -450,26 +410,19 @@ class _ArticlePageState extends State<ArticlePage> {
     right: 0,
     child: ImageViewerReaderChrome(
       child: ListenableBuilder(
-        listenable: Listenable.merge([
-          _paperChrome,
-          _coverChrome,
-          _landingChrome.collapsed,
-        ]),
+        listenable: _landingChrome.collapsed,
         builder: (context, _) {
           final modal = ModalRoute.of(context) is EditorialArticleRoute;
-          final onCover = _coverChrome.value;
           return NavOverlay(
             key: const ValueKey('article-reader-nav'),
             leading: ChromeButton(
               icon: modal ? AppIcons.dismiss : AppIcons.back,
               tooltip: modal ? '关闭文章' : '返回',
-              onImage: onCover,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
             actions: [
               ChromeGroup(
                 key: const ValueKey('thread-reading-settings'),
-                onImage: onCover,
                 items: [
                   ChromeGroupItem(
                     icon: AppIcons.webPage,
@@ -492,7 +445,7 @@ class _ArticlePageState extends State<ArticlePage> {
             titleVisible: _landingChrome.collapsed,
             readingProgress: _landingChrome.progress,
             readingProgressVisible: _landingChrome.progressVisible,
-            background: _readerBackground(AppTokens.of(context)),
+            background: AppTokens.of(context).canvas,
           );
         },
       ),
@@ -532,9 +485,7 @@ class _ArticlePageState extends State<ArticlePage> {
               width: 34,
               height: 4,
               decoration: BoxDecoration(
-                color: _overCover
-                    ? ImageColors.foreground.withValues(alpha: .6)
-                    : t.separator,
+                color: t.separator,
                 borderRadius: BorderRadius.circular(AppRadii.bar),
               ),
             ),
@@ -569,54 +520,51 @@ class _ArticlePageState extends State<ArticlePage> {
     );
   }
 
-  Widget _articleHeader(ArticleDetail article, AppTokens t) {
+  Widget _articleHeader(ArticleDetail? article, AppTokens t) {
+    final metadata = articleMetadata(article);
     return SliverToBoxAdapter(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(26, 28, 26, _blocks.isEmpty ? 0 : 22),
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 眉题:文章所在栏目;从首页卡片进来时卡片已带出分类
-            if ((article.categoryName ?? widget.preview?.categoryName)
+            if ((article?.categoryName ?? widget.preview?.categoryName)
                 case final category?) ...[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      normalizeDisplayText(category),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.footnote.copyWith(
+                        color: t.accent,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(AppIcons.forward, size: 12, color: t.accent),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
+            BalancedTitle(
+              article?.title ?? widget.title,
+              style: ReadingMetrics.of(context).font.applySized(
+                AppType.title1.copyWith(color: t.text, height: 1.4),
+              ),
+            ),
+            if (metadata.isNotEmpty) ...[
+              const SizedBox(height: 8),
               Text(
-                normalizeDisplayText(category),
+                metadata,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: t.accent,
-                  fontSize: AppType.sizeFootnote,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: AppType.footnote.copyWith(color: t.text3),
               ),
-              if (!_hasCover || article.metaRaw != null || _blocks.isNotEmpty)
-                const SizedBox(height: 10),
             ],
-            if (!_hasCover) ...[
-              BalancedTitle(
-                article.title,
-                style: TextStyle(
-                  fontSize: AppType.sizeTitle2,
-                  fontWeight: FontWeight.w700,
-                  height: 1.4,
-                  color: t.text,
-                ),
-              ),
-              if (article.metaRaw != null || _blocks.isNotEmpty)
-                const SizedBox(height: 12),
-            ],
-            if (article.metaRaw != null)
-              Text(
-                formatDisplayTime(raw: article.metaRaw, embedded: true),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: AppType.sizeFootnote,
-                  height: 1.7,
-                  color: t.text2,
-                ),
-              ),
-            if (_blocks.isNotEmpty) const SizedBox(height: 18),
           ],
         ),
       ),
@@ -625,7 +573,16 @@ class _ArticlePageState extends State<ArticlePage> {
 
   List<Widget> _contentSlivers() {
     final t = AppTokens.of(context);
-    final segments = groupPostImages(_blocks, groupImages: false);
+    final cover = _hasCover ? widget.coverUrl : null;
+    // The header already shows this photo; the first image is not repeated.
+    final segments = [
+      for (final segment in groupPostImages(_blocks, groupImages: false))
+        if (cover == null ||
+            segment.block is! ImageBlock ||
+            (segment.block as ImageBlock).url != cover ||
+            _imageIndex[segment.blockIndex] != 0)
+          segment,
+    ];
     return [
       SliverList.builder(
         addRepaintBoundaries: false,
@@ -639,11 +596,13 @@ class _ArticlePageState extends State<ArticlePage> {
               ? quoteForDisplay(rawBlock)
               : rawBlock;
           final metrics = ReadingMetrics.of(context);
-          final bodyStyle = TextStyle(
-            fontSize: metrics.bodySize,
-            height: metrics.bodyHeight,
-            letterSpacing: 0,
-            color: t.text,
+          final bodyStyle = metrics.font.apply(
+            TextStyle(
+              fontSize: metrics.bodySize,
+              height: metrics.bodyHeight,
+              letterSpacing: 0,
+              color: t.text,
+            ),
           );
           return RepaintBoundary(
             key: ValueKey('article-block-$i'),
@@ -696,9 +655,9 @@ class _ArticlePageState extends State<ArticlePage> {
                 ),
                 QuoteBlock() => Padding(
                   padding: EdgeInsets.fromLTRB(
-                    26,
+                    20,
                     8,
-                    26,
+                    20,
                     isReadingEnd
                         ? 0
                         : ReadingMetrics.articleBlockVerticalSpacing,
@@ -734,9 +693,9 @@ class _ArticlePageState extends State<ArticlePage> {
                 DividerBlock() => const ContentDivider(),
                 SiteLinkBlock() || BilibiliBlock() => Padding(
                   padding: EdgeInsets.fromLTRB(
-                    26,
+                    20,
                     segment.linkGroupStart ? 4 : 0,
-                    26,
+                    20,
                     segment.linkGroupEnd && !isReadingEnd
                         ? ReadingMetrics.articleBlockVerticalSpacing
                         : 0,
@@ -801,6 +760,13 @@ class _ArticlePageState extends State<ArticlePage> {
     ),
     builder: (context, favorited, busy, toggle) => ReadingBar(
       placeholder: '写评论…',
+      count: int.tryParse(
+        _articleField(
+              _reader.pages.firstOrNull?.metaRaw,
+              '评论',
+            )?.replaceAll(',', '') ??
+            '',
+      ),
       onCompose: _openDiscussion,
       inComments: false,
       onShowComments: _openDiscussion,
@@ -810,4 +776,22 @@ class _ArticlePageState extends State<ArticlePage> {
       onToggleFavorite: toggle,
     ),
   );
+}
+
+String? _articleField(String? raw, String key) => RegExp(
+  '(?:^|[|｜])\\s*$key\\s*[:：]\\s*([^|｜]+)',
+).firstMatch(raw ?? '')?.group(1)?.trim();
+
+@visibleForTesting
+String articleMetadata(ArticleDetail? article) {
+  final raw = article?.metaRaw;
+  final date = raw?.split(RegExp('[|｜]')).first.trim();
+  final author = article?.author ?? _articleField(raw, '发布者');
+  final views = _articleField(raw, '查看');
+  return [
+    if (author != null && author.isNotEmpty) author,
+    if (date != null && date.isNotEmpty && !date.contains(RegExp('发布者|查看|评论')))
+      formatDisplayTime(raw: date, embedded: true),
+    if (views != null && views.isNotEmpty) '$views 查看',
+  ].join(' · ');
 }

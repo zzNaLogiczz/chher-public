@@ -11,6 +11,7 @@ import '../data/post_interaction_drafts.dart';
 import '../design/loading_tokens.dart';
 import '../design/motion.dart';
 import '../design/rating_tokens.dart';
+import '../design/surfaces.dart';
 import '../ui/sheet_scaffold.dart';
 import '../design/tokens.dart';
 import '../design/typography.dart';
@@ -600,10 +601,7 @@ class _PostInteractionSheetState extends State<PostInteractionSheet> {
             child: Container(
               width: 36,
               height: 5,
-              decoration: BoxDecoration(
-                color: t.fill2,
-                borderRadius: BorderRadius.circular(AppRadii.bar),
-              ),
+              decoration: AppFaces.well(t, radius: AppRadii.bar),
             ),
           ),
         ),

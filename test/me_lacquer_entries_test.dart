@@ -1,3 +1,4 @@
+import 'package:solar_icons/solar_icons.dart';
 import 'package:chh_app/design/icons.dart';
 import 'package:chh_app/core/chh_urls.dart';
 import 'package:chh_app/design/theme.dart';
@@ -95,41 +96,29 @@ void main() {
   });
 
   for (final brightness in Brightness.values) {
-    testWidgets(
-      'cinnabar mast paints its watermark below paper and cards $brightness',
-      (tester) async {
-        await tester.pumpWidget(_app(brightness: brightness));
-        await tester.pumpAndSettle();
-        final mast = find.byKey(const ValueKey('tab-mast-background'));
-        final scrollContent = find.byKey(const ValueKey('tab-scroll-content'));
-        final watermark = find.text('chh');
-        final entries = find.byType(LacEntryStrip);
-        final painter = find.ancestor(
-          of: watermark,
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is CustomPaint && widget.foregroundPainter != null,
-          ),
-        );
-
-        expect(find.descendant(of: mast, matching: watermark), findsOneWidget);
-        expect(find.descendant(of: mast, matching: painter), findsOneWidget);
-        expect(
-          find.descendant(of: scrollContent, matching: entries),
-          findsOneWidget,
-        );
-        final layers = tester
-            .widgetList<Stack>(find.byType(Stack))
-            .singleWhere(
-              (stack) => stack.children.contains(tester.widget(mast)),
-            )
-            .children;
-        expect(
-          layers.indexOf(tester.widget(mast)),
-          lessThan(layers.indexOf(tester.widget(scrollContent))),
-        );
-      },
-    );
+    testWidgets('cinnabar uses plain paper behind the cards $brightness', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(brightness: brightness));
+      await tester.pumpAndSettle();
+      final mast = find.byKey(const ValueKey('tab-mast-background'));
+      final scrollContent = find.byKey(const ValueKey('tab-scroll-content'));
+      final watermark = find.text('chh');
+      final entries = find.byType(LacEntryStrip);
+      expect(watermark, findsNothing);
+      expect(
+        find.descendant(of: scrollContent, matching: entries),
+        findsOneWidget,
+      );
+      final layers = tester
+          .widgetList<Stack>(find.byType(Stack))
+          .singleWhere((stack) => stack.children.contains(tester.widget(mast)))
+          .children;
+      expect(
+        layers.indexOf(tester.widget(mast)),
+        lessThan(layers.indexOf(tester.widget(scrollContent))),
+      );
+    });
   }
 
   for (final style in AppearanceStyle.values) {
@@ -153,7 +142,7 @@ void main() {
             expect(compactAvatar.size, MeTokens.compactAvatar);
             expect(compactAvatar.name, '测试账号');
             expect(compactAvatar.url, chhSession.badges.avatarUrl);
-            expect(scaffold.seamOverlap, MeTokens.overlap);
+            expect(scaffold.mistyCompact, isTrue);
             expect(scaffold.onRefresh, isNotNull);
             expect(find.byType(EntryGrid), findsNothing);
             expect(find.text('UID 100001'), findsOneWidget);
@@ -182,7 +171,12 @@ void main() {
                 tester.getRect(find.byWidget(cell.widget)),
             ];
             final first = rects.first;
-            expect(rects.map((r) => r.width), everyElement(first.width));
+            expect(
+              cells.evaluate().map(
+                (e) => tester.getSize(find.byWidget(e.widget)).width,
+              ),
+              everyElement(first.width),
+            );
             expect(
               rects.map((r) => r.height),
               everyElement(greaterThanOrEqualTo(44)),
@@ -209,13 +203,10 @@ void main() {
             final icons = tester.widgetList<Icon>(
               find.descendant(of: strip, matching: find.byType(Icon)),
             );
-            expect(
-              icons.map((icon) => icon.size),
-              everyElement(EntryIconTokens.glyphSize),
-            );
+            expect(icons.map((icon) => icon.size), everyElement(26));
             expect(
               icons.map((icon) => icon.color),
-              everyElement(AppTokens.of(tester.element(strip)).accent),
+              everyElement(AppTokens.of(tester.element(strip)).text),
             );
             expect(fetcher.requests, isEmpty);
             expect(tester.takeException(), isNull);
@@ -260,7 +251,10 @@ void main() {
 
     final cell = find.widgetWithText(LacEntryCell, '浏览历史');
     expect(
-      find.descendant(of: cell, matching: find.byIcon(AppIcons.historyBold)),
+      find.descendant(
+        of: cell,
+        matching: find.byIcon(SolarIconsOutline.history),
+      ),
       findsOneWidget,
     );
     final node = tester.getSemantics(cell);
@@ -348,7 +342,7 @@ void main() {
     expect(find.byType(LacEntryStrip), findsOneWidget);
     final avatar = tester
         .widgetList<AccountAvatar>(find.byType(AccountAvatar))
-        .singleWhere((avatar) => avatar.size == MeTokens.avatar);
+        .singleWhere((avatar) => avatar.size == MeTokens.identityAvatar);
     expect(avatar.name, '首次登录账号');
     expect(avatar.url, chhSession.badges.avatarUrl);
     expect(avatar.url, ChhUrls.avatar('100002'));
@@ -368,7 +362,7 @@ void main() {
     // ignore: invalid_use_of_protected_member
     chhSession.notifyListeners();
     await tester.pumpAndSettle();
-    expect(find.text('登录 CHH'), findsWidgets);
+    expect(find.text('未登录'), findsWidgets);
     expect(find.text('登录'), findsOneWidget);
     expect(find.text('更新后的名字'), findsNothing);
     expect(find.text('主页'), findsNothing);
@@ -384,36 +378,22 @@ void main() {
 
   for (final brightness in Brightness.values) {
     for (final scale in [1.0, 2.0]) {
-      testWidgets('watermark is cropped behind entries $brightness ${scale}x', (
-        tester,
-      ) async {
-        await tester.pumpWidget(_app(brightness: brightness, textScale: scale));
-        await tester.pumpAndSettle();
-        final text = find.text('chh');
-        final mark = tester.getRect(text);
-        final visible = tester.getRect(
-          find.ancestor(of: text, matching: find.byType(ClipRect)).first,
-        );
-        final entries = tester.getRect(find.byType(LacEntryStrip));
-        final identity = tester.getRect(
-          find.byKey(const ValueKey('me-identity-row')),
-        );
-        expect(mark.height, closeTo(TabChromeTokens.watermarkSize, .01));
-        expect(visible.bottom - entries.top, closeTo(MeTokens.overlap, .01));
-        expect(mark.bottom, greaterThan(visible.bottom));
-        expect(
-          entries.top - mark.top,
-          closeTo(
-            TabChromeTokens.watermarkVisibleHeight - MeTokens.overlap,
-            .01,
-          ),
-        );
-        expect(
-          entries.top - identity.bottom,
-          MeTokens.headerTail + TabChromeTokens.headerBottom,
-        );
-        expect(tester.takeException(), isNull);
-      });
+      testWidgets(
+        'identity and shortcuts separated by paper $brightness ${scale}x',
+        (tester) async {
+          await tester.pumpWidget(
+            _app(brightness: brightness, textScale: scale),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('chh'), findsNothing);
+          final entries = tester.getRect(find.byType(LacEntryStrip));
+          final identity = tester.getRect(
+            find.byKey(const ValueKey('me-identity-card')),
+          );
+          expect(entries.top - identity.bottom, closeTo(12, .01));
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
   }
 
@@ -440,7 +420,7 @@ void main() {
     for (final label in _labels) {
       expect(find.text(label), findsNothing);
     }
-    expect(find.text('登录 CHH').first, findsOneWidget);
+    expect(find.text('未登录').first, findsOneWidget);
     expect(find.byKey(const ValueKey('me-account-switch')), findsNothing);
     expect(find.byKey(const ValueKey('me-account-caret')), findsNothing);
     expect(find.text('设置'), findsOneWidget);
@@ -460,15 +440,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(LacquerTabScaffold), findsNothing);
-      if (style == AppearanceStyle.misty) {
-        expect(find.byType(LacEntryStrip), findsOneWidget);
-        expect(find.byType(LacEntryCell), findsNWidgets(5));
-        expect(find.byKey(const ValueKey('me-stats')), findsOneWidget);
-      } else {
-        expect(find.byType(LacEntryStrip), findsNothing);
-        expect(find.byType(EntryGrid), findsOneWidget);
-        expect(find.byType(EntryTile), findsNWidgets(4));
-      }
+      expect(find.byType(LacEntryStrip), findsOneWidget);
+      expect(find.byType(LacEntryCell), findsNWidgets(5));
+      expect(find.byKey(const ValueKey('me-stats')), findsOneWidget);
+      expect(find.byType(EntryGrid), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
@@ -506,9 +481,7 @@ void main() {
         Navigator.of(tester.element(find.text('添加账号'))).pop();
         await tester.pumpAndSettle();
 
-        final identity = fallback
-            ? find.byType(AccountIdentityRow)
-            : find.byKey(const ValueKey('me-identity-row'));
+        final identity = find.byKey(const ValueKey('me-identity-row'));
         await tester.tap(
           find.descendant(of: identity, matching: find.byType(AccountAvatar)),
         );
@@ -695,6 +668,7 @@ void main() {
         matching: find.byIcon(AppIcons.forward),
       );
       expect(tester.getCenter(dot).dx, lessThan(tester.getCenter(arrow).dx));
+      await tester.scrollUntilVisible(find.text('Chhers'), 100);
       expect(find.text('Chhers'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -713,7 +687,7 @@ void main() {
         tester.getTopLeft(support).dy,
         closeTo(tester.getBottomLeft(settings).dy, .01),
       );
-      expect((row.leading! as IconTile).icon, AppIcons.supportBold);
+      expect((row.leading! as IconTile).icon, SolarIconsOutline.handHeart);
       expect(row.dot, isFalse);
       await tester.tap(support);
       await tester.pumpAndSettle();

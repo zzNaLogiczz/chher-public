@@ -18,6 +18,8 @@ import '../widgets/composer/composer_tool_strip.dart';
 import '../widgets/composer/smiley_editing_controller.dart';
 import '../ui/app_button.dart';
 import '../design/chat_tokens.dart';
+import '../design/surfaces.dart';
+import '../widgets/chhers_loader.dart';
 import '../widgets/avatar_image.dart';
 import '../design/motion.dart';
 import '../design/typography.dart';
@@ -478,7 +480,7 @@ class _PmThreadPageState extends State<PmThreadPage> {
     final t = AppTokens.of(context);
     final scaffold = CompactScaffold(
       title: widget.conversation.peer,
-      background: t.grouped,
+      background: t.canvas,
       centerTitle: true,
       titleWidget: Row(
         key: const ValueKey('compact-scaffold-title'),
@@ -489,7 +491,7 @@ class _PmThreadPageState extends State<PmThreadPage> {
             name: widget.conversation.peer,
             size: ChatTokens.headerAvatar,
           ),
-          const SizedBox(width: 9),
+          const SizedBox(width: 8),
           Flexible(
             child: Text(
               widget.conversation.peer,
@@ -693,10 +695,13 @@ class _PmThreadPageState extends State<PmThreadPage> {
     final mine = _isMine(message);
     final stamp = chatShowsTimestamp(message, i > 0 ? _messages[i - 1] : null);
     final previous = i > 0 && !stamp && _isMine(_messages[i - 1]) == mine;
-    final next =
-        i + 1 < _messages.length &&
-        !chatShowsTimestamp(_messages[i + 1], message) &&
-        _isMine(_messages[i + 1]) == mine;
+    final sameDay =
+        stamp &&
+        i > 0 &&
+        DateUtils.isSameDay(
+          parseSiteTime(message.timeRaw),
+          parseSiteTime(_messages[i - 1].timeRaw),
+        );
     final local = _receiptFor(message);
     final row = _ConversationMessage(
       key: ValueKey(
@@ -705,9 +710,12 @@ class _PmThreadPageState extends State<PmThreadPage> {
       message: message,
       copyText: local?.message.text,
       isMine: mine,
-      showTime: stamp,
+      time: !stamp
+          ? null
+          : sameDay
+          ? messageClock(message.timeRaw)
+          : formatDisplayTime(raw: message.timeRaw),
       joinsPrevious: previous,
-      joinsNext: next,
       avatarUrl: widget.conversation.avatarUrl,
       peer: widget.conversation.peer,
       pending:
@@ -738,54 +746,99 @@ class _PmThreadPageState extends State<PmThreadPage> {
 
   Widget _composer() {
     final dictation = _dictation!;
-    return KeyedSubtree(
-      key: _composerKey,
-      child: dictation.scope(
-        enabled: !_sending,
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            dictation.status(chat: true, enabled: !_sending),
-            ComposerPanel.docked(
-              key: const ValueKey('pm-composer'),
-              dictation: dictation.controller,
-              inputDocked: _emoji?.reservesSpace ?? false,
-              editor: ComposerEditor(
-                fieldKey: const ValueKey('pm-input'),
-                controller: _input,
-                dictation: dictation.controller,
-                focusNode: _focus,
-                hintText: '回复 ${widget.conversation.peer}',
-                enabled: !_sending,
-                onTap: dictation.active ? null : _emoji?.showKeyboard,
-                chat: true,
-              ),
-              toolbar: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _input,
-                builder: (context, value, _) => ComposerToolStrip(
-                  leading: _emoji?.tool(
-                    enabled: !_sending && !dictation.active,
+    final t = AppTokens.of(context);
+    final voice = dictation.bar(enabled: !_sending);
+    return SafeArea(
+      top: false,
+      bottom: _emoji?.reservesSpace != true,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+        child: dictation.scope(
+          enabled: !_sending,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              dictation.status(chat: true, enabled: !_sending),
+              KeyedSubtree(
+                key: _composerKey,
+                child: DecoratedBox(
+                  key: const ValueKey('pm-composer'),
+                  decoration: AppFaces.floating(
+                    t,
+                    radius: ChatTokens.composerRadius,
                   ),
-                  voice: dictation.bar(enabled: !_sending),
-                  voiceActive: dictation.barExpanded,
-                  send: AppButton(
-                    key: const ValueKey('pm-send'),
-                    label: _sending ? '发送中' : '发送',
-                    variant: AppButtonVariant.composerSend,
-                    state: _sending ? AppButtonState.busy : AppButtonState.idle,
-                    onPressed:
-                        _sending ||
-                            dictation.active ||
-                            value.text.trim().isEmpty ||
-                            _hasUnconfirmedReply
-                        ? null
-                        : _send,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          children: [
+                            ?_emoji?.tool(
+                              enabled: !_sending && !dictation.active,
+                            ),
+                            Expanded(
+                              child: ComposerEditor(
+                                fieldKey: const ValueKey('pm-input'),
+                                controller: _input,
+                                dictation: dictation.controller,
+                                focusNode: _focus,
+                                hintText: '发私信…',
+                                enabled: !_sending,
+                                onTap: dictation.active
+                                    ? null
+                                    : _emoji?.showKeyboard,
+                                chat: true,
+                              ),
+                            ),
+                            ValueListenableBuilder<TextEditingValue>(
+                              valueListenable: _input,
+                              builder: (context, value, _) => IconButton(
+                                key: const ValueKey('pm-send'),
+                                tooltip: _sending ? '发送中' : '发送',
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 44,
+                                  height: 44,
+                                ),
+                                style: IconButton.styleFrom(
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                iconSize: 22,
+                                color: t.text,
+                                disabledColor: t.text3,
+                                icon: _sending
+                                    ? ChhersSpinner(
+                                        active: true,
+                                        color: t.text2,
+                                      )
+                                    : const Icon(AppIcons.send),
+                                onPressed:
+                                    _sending ||
+                                        dictation.active ||
+                                        value.text.trim().isEmpty ||
+                                        _hasUnconfirmedReply
+                                    ? null
+                                    : _send,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (voice != null)
+                        ComposerToolStrip(
+                          voice: voice,
+                          voiceActive: dictation.barExpanded,
+                        ),
+                    ],
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -794,7 +847,7 @@ class _PmThreadPageState extends State<PmThreadPage> {
   Widget _announcementBar(AppTokens t) => ComposerPanel.docked(
     key: const ValueKey('pm-announcement'),
     editor: Padding(
-      padding: ComposerTokens.chatEditorInsets,
+      padding: const EdgeInsets.fromLTRB(20, 0, 14, 0),
       child: ConstrainedBox(
         constraints: const BoxConstraints(
           minHeight: ComposerTokens.chatInputMinHeight,
@@ -855,7 +908,8 @@ class _LocalReply {
 class _ConversationMessage extends StatelessWidget {
   final PmMessage message;
   final String? copyText;
-  final bool isMine, showTime, joinsPrevious, joinsNext, pending;
+  final bool isMine, joinsPrevious, pending;
+  final String? time;
   final String? avatarUrl;
   final String peer;
   final PostResult? failure;
@@ -866,9 +920,8 @@ class _ConversationMessage extends StatelessWidget {
     required this.message,
     this.copyText,
     required this.isMine,
-    required this.showTime,
+    required this.time,
     required this.joinsPrevious,
-    required this.joinsNext,
     required this.avatarUrl,
     required this.peer,
     required this.pending,
@@ -891,28 +944,31 @@ class _ConversationMessage extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showTime)
+        if (time case final stamp?)
           Padding(
-            padding: const EdgeInsets.only(top: 18, bottom: 12),
+            padding: const EdgeInsets.only(top: 16, bottom: 8),
             child: Text(
-              formatDisplayTime(raw: message.timeRaw),
+              stamp,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               key: ValueKey('pm-time-${message.timeRaw}'),
-              style: AppType.footnote.copyWith(color: t.text3),
+              style: AppType.caption.copyWith(
+                color: t.text3,
+                fontWeight: FontWeight.w400,
+              ),
             ),
           ),
         Padding(
-          padding: EdgeInsets.only(top: joinsPrevious ? 3 : 12),
+          padding: EdgeInsets.only(top: time == null ? 6 : 0),
           child: Row(
             mainAxisAlignment: isMine
                 ? MainAxisAlignment.end
                 : MainAxisAlignment.start,
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (!isMine) ...[
-                if (!joinsNext)
+                if (!joinsPrevious)
                   AvatarImage(
                     url: avatarUrl,
                     name: peer,
@@ -924,9 +980,7 @@ class _ConversationMessage extends StatelessWidget {
               ],
               Flexible(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.sizeOf(context).width * .74,
-                  ),
+                  constraints: BoxConstraints(maxWidth: isMine ? 260 : 232),
                   child: ChatBubble(
                     text:
                         copyText ??
@@ -943,8 +997,6 @@ class _ConversationMessage extends StatelessWidget {
                                   .join()),
                     nodes: message.nodes,
                     mine: isMine,
-                    joinsPrevious: joinsPrevious,
-                    joinsNext: joinsNext,
                     pending: pending,
                   ),
                 ),

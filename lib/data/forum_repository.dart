@@ -260,7 +260,8 @@ class ForumRepository {
     }
     final key = (url, tid, fallbackPage);
     final entry = cache.pages[key];
-    if (entry == null || entry.$3 != client.cachedHtmlSequence(url, touch: touch)) {
+    if (entry == null ||
+        entry.$3 != client.cachedHtmlSequence(url, touch: touch)) {
       return null;
     }
     if (touch) cache.pages[key] = cache.pages.remove(key)!;

@@ -1,3 +1,4 @@
+import 'package:solar_icons/solar_icons.dart';
 import 'package:chh_app/core/appearance.dart';
 import 'package:chh_app/design/icons.dart';
 import 'package:chh_app/design/theme.dart';
@@ -206,13 +207,13 @@ void main() {
 
     final current = row('1001');
     final avatar = inside(current, find.byType(AccountAvatar));
-    expect(tester.getSize(avatar), const Size.square(52));
-    expect(inside(current, find.text('UID 1001')), findsOneWidget);
+    expect(tester.getSize(avatar), const Size.square(32));
+    expect(inside(current, find.text('当前账号')), findsOneWidget);
     expect(
       tester.widget<LevelBadge>(inside(current, find.byType(LevelBadge))).gid,
       40,
     );
-    expect(inside(current, find.byIcon(AppIcons.forward)), findsOneWidget);
+    expect(inside(current, find.byIcon(AppIcons.forward)), findsNothing);
 
     final unread = row('1002');
     expect(
@@ -221,7 +222,7 @@ void main() {
     );
     expect(
       tester.getSize(inside(unread, find.byType(AccountAvatar))),
-      const Size.square(EntryIconTokens.size),
+      const Size.square(32),
     );
     expect(tester.getSize(unread).height, SettingsTokens.rowHeight);
     expect(find.text('UID 1002'), findsNothing);
@@ -236,7 +237,7 @@ void main() {
         find.byKey(const ValueKey('settings-accounts')),
         find.byType(CountBadge),
       ),
-      findsOneWidget,
+      findsNothing,
     );
 
     accountStore.setSwitchingUid('1004');
@@ -248,11 +249,10 @@ void main() {
     await tester.pumpAndSettle();
 
     final add = find.byKey(const ValueKey('settings-add-account'));
-    final addMark = inside(add, find.byType(AddAccountMark));
-    expect(tester.getSize(addMark), const Size.square(EntryIconTokens.size));
-    expect(inside(addMark, find.byType(CustomPaint)), findsOneWidget);
-    expect(inside(addMark, find.byType(Icon)), findsNothing);
-    expect(inside(add, find.byIcon(AppIcons.forward)), findsOneWidget);
+    final addMark = inside(add, find.byIcon(SolarIconsOutline.addCircle));
+    expect(tester.getSize(addMark), const Size.square(24));
+    expect(inside(add, find.byType(AddAccountMark)), findsNothing);
+    expect(inside(add, find.byIcon(AppIcons.forward)), findsNothing);
 
     accounts[0]['state'] = 'expired';
     await accountStore.reload();
@@ -510,13 +510,13 @@ void main() {
       ]);
       await openSettings(tester);
       await tester.scrollUntilVisible(
-        find.text('退出登录'),
+        find.text('退出当前账号'),
         150,
         scrollable: find.byType(Scrollable).last,
       );
-      await tester.ensureVisible(find.text('退出登录'));
+      await tester.ensureVisible(find.text('退出当前账号'));
       await tester.pumpAndSettle();
-      await tap(tester, '退出登录');
+      await tap(tester, '退出当前账号');
       expect(find.text('退出当前账号？'), findsOneWidget);
       expect(find.text('将切换到 丙'), findsOneWidget);
       await tap(tester, '取消');

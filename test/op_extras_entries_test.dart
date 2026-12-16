@@ -206,10 +206,10 @@ void main() {
       expect(find.text('已存在点评'), findsOneWidget);
       expect(find.byType(ThreadCommentHeading), findsOneWidget);
       expect(
-        tester.getTopLeft(find.byType(ThreadCommentHeading)).dy -
+        tester.getTopLeft(find.byKey(const ValueKey('comment-mode-track'))).dy -
             tester.getBottomLeft(find.byType(OpeningFeedback)).dy +
             FeedbackMetrics.bottom,
-        closeTo(34, .01),
+        closeTo(46, .01),
       );
       await _openMenu(tester);
       expect(repository.ratingReads.last, 1);
@@ -247,15 +247,15 @@ void main() {
     }
   });
 
-  testWidgets('compact reading retains the 34dp opening-to-comments gap', (
+  testWidgets('compact reading retains the 46dp opening-to-comments gap', (
     tester,
   ) async {
     await _mount(tester, _Interactions(), layout: ReadingLayout.compact);
     expect(
-      tester.getTopLeft(find.byType(ThreadCommentHeading)).dy -
+      tester.getTopLeft(find.byKey(const ValueKey('comment-mode-track'))).dy -
           tester.getBottomLeft(find.byType(OpeningFeedback)).dy +
           FeedbackMetrics.bottom,
-      closeTo(34, .01),
+      closeTo(46, .01),
     );
     expect(tester.takeException(), isNull);
   });
@@ -271,7 +271,7 @@ void main() {
     for (final label in ['点评', '评分']) {
       await tester.tap(_menuText(label));
       await tester.pumpAndSettle();
-      expect(find.text('更多操作'), findsOneWidget);
+      expect(find.text('本地楼主 · 主帖'), findsOneWidget);
       expect(find.byType(PostInteractionSheet), findsNothing);
     }
     expect(repository.ratingReads, [1]);

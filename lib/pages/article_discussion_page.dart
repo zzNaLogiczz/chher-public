@@ -36,7 +36,6 @@ import '../models/models.dart';
 import '../widgets/article_reply_sheet.dart';
 import '../widgets/article_discussion_widgets.dart';
 import '../widgets/comment_mode_bar.dart';
-import '../widgets/post_card.dart' show CommentMetaRow;
 import '../widgets/composer_sheet.dart' show showPostResult;
 import '../widgets/state_view.dart';
 import 'thread_detail_page.dart';
@@ -676,19 +675,24 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
     final grouped = _mode == CommentViewMode.threaded;
     final avatar = entry.nested ? metrics.avatarNested : metrics.avatar;
     final tile = entry.part == _CommentPart.body
-        ? Padding(
-            padding: EdgeInsets.only(left: avatar + 10),
-            child: DiscussionCommentBlock(
-              key: ValueKey(
-                'article-comment-block-${comment.cid}-${entry.blockIndex}',
+        ? GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _openComposer(comment),
+            child: Padding(
+              padding: EdgeInsets.only(left: avatar + 10),
+              child: DiscussionCommentBlock(
+                onTap: () => _openComposer(comment),
+                key: ValueKey(
+                  'article-comment-block-${comment.cid}-${entry.blockIndex}',
+                ),
+                block: entry.block!,
+                siteLinks: entry.siteLinks,
+                linksGrouped: entry.linksGrouped,
+                linkGroupStart: entry.linkGroupStart,
+                linkGroupEnd: entry.linkGroupEnd,
+                last: entry.lastBlock,
+                prefix: entry.prefix,
               ),
-              block: entry.block!,
-              siteLinks: entry.siteLinks,
-              linksGrouped: entry.linksGrouped,
-              linkGroupStart: entry.linkGroupStart,
-              linkGroupEnd: entry.linkGroupEnd,
-              last: entry.lastBlock,
-              prefix: entry.prefix,
             ),
           )
         : ArticleCommentTile(
@@ -892,7 +896,7 @@ class _ArticleDiscussionPageState extends State<ArticleDiscussionPage>
     final lastRowPadding = switch (last?.expander) {
       null => 0.0,
       > 0 => metrics.postVPad + _expanderTextInset(context, last!),
-      _ => metrics.commentVPad + CommentMetaRow.textBottomInsetOf(context),
+      _ => metrics.commentVPad,
     };
     return Padding(
       padding: EdgeInsets.only(

@@ -15,13 +15,13 @@ abstract final class AppType {
     letterSpacing: -0.6,
   );
   static const title1 = TextStyle(
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: FontWeight.w700,
     height: 1.3,
     letterSpacing: -0.4,
   );
   static const title2 = TextStyle(
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: FontWeight.w700,
     height: 1.3,
   );
@@ -50,7 +50,7 @@ abstract final class AppType {
     height: 1.8,
   );
   static const callout = TextStyle(
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: FontWeight.w400,
     height: 1.6,
   );
@@ -62,11 +62,11 @@ abstract final class AppType {
 
   /// Compact list filters and pinned previews, matching the approved prototype.
   static const filter = TextStyle(
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: FontWeight.w600,
     height: 1.4,
   );
-  static const double sizeFilter = 14;
+  static const double sizeFilter = 13;
 
   static const footnote = TextStyle(
     fontSize: 13,
@@ -81,10 +81,10 @@ abstract final class AppType {
 
   // 字号数值:给只接受 double 的 const 场景用,与上面的角色一一对应
   static const double sizeLargeTitle = 32;
-  static const double sizeTitle1 = 26;
-  static const double sizeTitle2 = 22;
+  static const double sizeTitle1 = 24;
+  static const double sizeTitle2 = 20;
   static const double sizeBody = 17;
-  static const double sizeCallout = 16;
+  static const double sizeCallout = 15;
   static const double sizeSubhead = 15;
   static const double sizeFootnote = 13;
   static const double sizeCaption = 12;

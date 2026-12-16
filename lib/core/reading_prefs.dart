@@ -16,6 +16,19 @@ enum ReadingLayout { comfy, compact }
 
 enum CommentViewMode { threaded, floors, author }
 
+/// 阅读字体，顺序即选择卡片的顺序。
+enum ReadingFont {
+  system,
+  neoXiHei,
+  notoSerif,
+  zhuque,
+  wenkai,
+  xiaolai,
+  yozai,
+  smiley,
+  marker,
+}
+
 @immutable
 class ReadingPrefs {
   final ReadingFontSize fontSize;
@@ -24,6 +37,7 @@ class ReadingPrefs {
   final bool imagesExpanded;
   final bool imagesStackHintSeen;
   final CommentViewMode commentMode;
+  final ReadingFont font;
 
   const ReadingPrefs({
     this.fontSize = ReadingFontSize.m,
@@ -32,6 +46,7 @@ class ReadingPrefs {
     this.imagesExpanded = false,
     this.imagesStackHintSeen = false,
     this.commentMode = CommentViewMode.threaded,
+    this.font = ReadingFont.system,
   });
 
   ReadingPrefs copyWith({
@@ -41,6 +56,7 @@ class ReadingPrefs {
     bool? imagesExpanded,
     bool? imagesStackHintSeen,
     CommentViewMode? commentMode,
+    ReadingFont? font,
   }) => ReadingPrefs(
     fontSize: fontSize ?? this.fontSize,
     lineHeight: lineHeight ?? this.lineHeight,
@@ -48,6 +64,7 @@ class ReadingPrefs {
     imagesExpanded: imagesExpanded ?? this.imagesExpanded,
     imagesStackHintSeen: imagesStackHintSeen ?? this.imagesStackHintSeen,
     commentMode: commentMode ?? this.commentMode,
+    font: font ?? this.font,
   );
 
   bool get isDefault =>
@@ -61,7 +78,8 @@ class ReadingPrefs {
       other.layout == layout &&
       other.imagesExpanded == imagesExpanded &&
       other.imagesStackHintSeen == imagesStackHintSeen &&
-      other.commentMode == commentMode;
+      other.commentMode == commentMode &&
+      other.font == font;
 
   @override
   int get hashCode => Object.hash(
@@ -71,6 +89,7 @@ class ReadingPrefs {
     imagesExpanded,
     imagesStackHintSeen,
     commentMode,
+    font,
   );
 }
 
@@ -116,6 +135,10 @@ class ReadingPrefsController extends ChangeNotifier {
             commentMode: CommentViewMode.values.byName(
               decoded['commentMode'] as String? ?? 'threaded',
             ),
+            // 字体是后加的，旧文件或不认识的名字回到系统字体。
+            font:
+                ReadingFont.values.asNameMap()[decoded['font']] ??
+                ReadingFont.system,
           );
         }
       }
@@ -171,6 +194,7 @@ class ReadingPrefsController extends ChangeNotifier {
           'imagesExpanded': prefs.imagesExpanded,
           'imagesStackHintSeen': prefs.imagesStackHintSeen,
           'commentMode': prefs.commentMode.name,
+          'font': prefs.font.name,
         }),
         flush: true,
       );

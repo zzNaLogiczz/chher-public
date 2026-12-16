@@ -47,6 +47,7 @@ Future<({T value})?> showPickerSheet<T>(
   required T value,
   int columns = 2,
   bool immediateSelection = false,
+  bool showClose = true,
 }) => showAppSheet<({T value})>(
   context,
   builder: (_) => _PickerSheet<T>(
@@ -55,6 +56,7 @@ Future<({T value})?> showPickerSheet<T>(
     value: value,
     columns: columns,
     immediateSelection: immediateSelection,
+    showClose: showClose,
   ),
 );
 
@@ -64,12 +66,14 @@ class _PickerSheet<T> extends StatefulWidget {
   final T value;
   final int columns;
   final bool immediateSelection;
+  final bool showClose;
   const _PickerSheet({
     required this.title,
     required this.options,
     required this.value,
     required this.columns,
     required this.immediateSelection,
+    required this.showClose,
   });
 
   @override
@@ -122,52 +126,118 @@ class _PickerSheetState<T> extends State<_PickerSheet<T>>
     final t = AppTokens.of(context);
     return SheetScaffold(
       title: widget.title,
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-        child: LayoutBuilder(
-          builder: (context, constraints) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (n, row) in _rows().indexed) ...[
-                if (n > 0) const SizedBox(height: _gap),
-                // 同一行的方块等高:一侧多一行说明时另一侧不会缩短
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final (k, i) in row.indexed) ...[
-                        if (k > 0) const SizedBox(width: _gap),
-                        Expanded(
-                          child: _tile(
-                            t,
-                            i,
-                            widget.options[i],
-                            singleLine: _singleLine(
-                              context,
-                              row,
-                              constraints.maxWidth,
+      showClose: widget.showClose,
+      body: widget.columns == 1
+          ? SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final (index, option) in widget.options.indexed)
+                      Semantics(
+                        key: ValueKey('picker-option-$index'),
+                        selected: option.value == _selected,
+                        child: PressHighlight(
+                          onTap: () => _choose(option),
+                          semanticLabel: option.label,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 52),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          option.label,
+                                          style: AppType.body.copyWith(
+                                            color: option.value == _selected
+                                                ? t.accent
+                                                : t.text,
+                                            fontWeight:
+                                                option.value == _selected
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                          ),
+                                        ),
+                                        if (option.detail != null)
+                                          Text(
+                                            option.detail!,
+                                            style: AppType.footnote.copyWith(
+                                              color: t.text3,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (option.value == _selected)
+                                    Icon(
+                                      Icons.check_rounded,
+                                      size: 20,
+                                      color: t.accent,
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ],
-                      // 末行只剩一个时留出另一半,保持两列宽度一致
-                      for (
-                        var empty = row.length;
-                        empty < widget.columns &&
-                            !widget.options[row.first].wide;
-                        empty++
-                      ) ...[
-                        const SizedBox(width: _gap),
-                        const Expanded(child: SizedBox.shrink()),
-                      ],
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
-              ],
-            ],
-          ),
-        ),
-      ),
+              ),
+            )
+          : SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (n, row) in _rows().indexed) ...[
+                      if (n > 0) const SizedBox(height: _gap),
+                      // 同一行的方块等高:一侧多一行说明时另一侧不会缩短
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final (k, i) in row.indexed) ...[
+                              if (k > 0) const SizedBox(width: _gap),
+                              Expanded(
+                                child: _tile(
+                                  t,
+                                  i,
+                                  widget.options[i],
+                                  singleLine: _singleLine(
+                                    context,
+                                    row,
+                                    constraints.maxWidth,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            // 末行只剩一个时留出另一半,保持两列宽度一致
+                            for (
+                              var empty = row.length;
+                              empty < widget.columns &&
+                                  !widget.options[row.first].wide;
+                              empty++
+                            ) ...[
+                              const SizedBox(width: _gap),
+                              const Expanded(child: SizedBox.shrink()),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
     );
   }
 
@@ -366,6 +436,7 @@ class _PickerButtonState<T> extends State<PickerButton<T>>
       value: widget.value,
       columns: widget.sheetColumns,
       immediateSelection: widget.sheetColumns == 1,
+      showClose: widget.sheetColumns != 1,
     );
     _open = false;
     if (!mounted) return;

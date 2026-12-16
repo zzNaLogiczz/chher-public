@@ -62,6 +62,7 @@ class EditorBbcode {
     EditorFont.serif: '宋体,Songti SC,serif',
     EditorFont.monospace: 'monospace',
     EditorFont.kai: '楷体,KaiTi,STKaiti,Kaiti SC',
+    EditorFont.fangsong: '仿宋,FangSong,STFangsong',
   };
 
   static EditorFont? _parseFont(String? value) {

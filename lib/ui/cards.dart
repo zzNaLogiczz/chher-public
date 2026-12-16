@@ -1,4 +1,4 @@
-/// 社区精选瓷片：3:2 图片与单行标题。
+/// 社区精选瓷片：184×104 图片与双行标题。
 library;
 
 import 'package:flutter/material.dart';
@@ -6,12 +6,13 @@ import 'package:flutter/material.dart';
 import '../design/display_text.dart';
 import '../design/shapes.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/typography.dart';
 import 'press.dart';
 
 class ShelfCard extends StatelessWidget {
   static const double width = HomeTokens.shelfWidth;
-  static const _textPadding = EdgeInsets.fromLTRB(10, 11, 10, 9);
+  static const _textPadding = EdgeInsets.fromLTRB(8, 10, 8, 8);
 
   final Widget image;
   final String title;
@@ -29,9 +30,9 @@ class ShelfCard extends StatelessWidget {
   static double _lineHeight(TextStyle style, TextScaler scaler) =>
       scaler.scale(style.fontSize!) * style.height!;
 
-  /// 固定一行，完整标题保留在语义标签中。
+  /// 固定两行，完整标题保留在语义标签中。
   static double _titleHeight(TextScaler scaler) =>
-      scaler.scale(HomeTokens.shelfTitleSize) * 1.4;
+      scaler.scale(HomeTokens.shelfTitleSize) * 1.5 * 2;
 
   /// 卡片高度跟随系统字号，长标题不挤压图片。
   static double heightFor(TextScaler scaler, {bool withSource = false}) =>
@@ -49,17 +50,13 @@ class ShelfCard extends StatelessWidget {
     return RepaintBoundary(
       child: PressScale(
         onTap: onTap,
-        scale: .97,
+        scale: .98,
         semanticLabel: displayTitle,
         child: SizedBox(
           width: width,
           height: heightFor(scaler, withSource: source != null),
           child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: t.surface,
-              shape: appShape(HomeTokens.shelfRadius),
-              shadows: HomeTokens.cardShadow(t),
-            ),
+            decoration: AppFaces.sheet(t),
             child: AppClip(
               radius: HomeTokens.shelfRadius,
               child: Padding(
@@ -67,11 +64,14 @@ class ShelfCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    AppClip(
-                      radius: HomeTokens.shelfImageRadius,
-                      child: AspectRatio(
-                        aspectRatio: HomeTokens.shelfImageRatio,
-                        child: image,
+                    DecoratedBox(
+                      decoration: AppFaces.ring(t),
+                      child: AppClip(
+                        radius: HomeTokens.shelfImageRadius,
+                        child: AspectRatio(
+                          aspectRatio: HomeTokens.shelfImageRatio,
+                          child: image,
+                        ),
                       ),
                     ),
                     Padding(
@@ -83,11 +83,11 @@ class ShelfCard extends StatelessWidget {
                             height: _titleHeight(scaler),
                             child: Text(
                               displayTitle,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: AppType.callout.copyWith(
                                 fontSize: HomeTokens.shelfTitleSize,
-                                height: 1.4,
+                                height: 1.5,
                                 color: t.text,
                                 fontWeight: FontWeight.w600,
                               ),

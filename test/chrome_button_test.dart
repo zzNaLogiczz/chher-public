@@ -23,7 +23,7 @@ void main() {
     expect(AppIcons.tabMessages, SolarIconsBold.chatRoundDots);
   });
 
-  testWidgets('chrome button is a 38dp glass circle with a 44dp hit area', (
+  testWidgets('chrome button is a bare icon with a 44dp hit area', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -35,15 +35,13 @@ void main() {
       const Size(38, 38),
     );
     final circle = decorationOf(tester, ChromeButton.surfaceKey);
-    expect(circle.color, AppTokens.light.glass);
-    expect(circle.shape, BoxShape.circle);
-    expect(circle.boxShadow, AppTokens.light.shadowE1);
+    expect(circle.color, isNull);
+    expect(circle.border, isNull);
+    expect(circle.boxShadow, isNull);
     expect(find.byTooltip('搜索'), findsOneWidget);
   });
 
-  testWidgets('on-image variant uses image glass and white icon', (
-    tester,
-  ) async {
+  testWidgets('on-image variant uses a bare white icon', (tester) async {
     await tester.pumpWidget(
       app(
         ChromeButton(
@@ -54,10 +52,7 @@ void main() {
         ),
       ),
     );
-    expect(
-      decorationOf(tester, ChromeButton.surfaceKey).color,
-      AppTokens.light.glassOnImage,
-    );
+    expect(decorationOf(tester, ChromeButton.surfaceKey).color, isNull);
     expect(
       tester.widget<Icon>(find.byIcon(AppIcons.close)).color,
       Colors.white,
@@ -83,7 +78,7 @@ void main() {
     );
   });
 
-  testWidgets('group places actions in one 38dp capsule', (tester) async {
+  testWidgets('group keeps 44dp actions without a background', (tester) async {
     var searched = 0;
     await tester.pumpWidget(
       app(
@@ -108,10 +103,7 @@ void main() {
       tester.getSize(find.byKey(ChromeGroup.surfaceKey)),
       const Size(2 * 44 + 8, 38),
     );
-    expect(
-      decorationOf(tester, ChromeGroup.surfaceKey).color,
-      AppTokens.light.glass,
-    );
+    expect(decorationOf(tester, ChromeGroup.surfaceKey).color, isNull);
     expect(tester.getSize(find.byTooltip('搜索帖子')), const Size(44, 44));
     expect(tester.getSize(find.byTooltip('发主题')), const Size(44, 44));
     await tester.tapAt(

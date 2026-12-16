@@ -1,6 +1,6 @@
 import 'package:chh_app/core/app_info.dart';
 import 'package:chh_app/design/theme.dart';
-import 'package:chh_app/design/shapes.dart';
+import 'package:chh_app/design/surfaces.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/pages/about_page.dart';
 import 'package:chh_app/pages/settings_page.dart';
@@ -30,12 +30,14 @@ void main() {
         final box = tester.widget<DecoratedBox>(
           find.ancestor(of: row, matching: find.byType(DecoratedBox)).first,
         );
-        final shape = (box.decoration as ShapeDecoration).shape;
-        expect(shape, appShape(AppRadii.full));
+        final shape = box.decoration as BoxDecoration;
+        expect(shape, AppFaces.sheet(tokensFor(brightness, style)));
         final rect = Offset.zero & tester.getSize(row);
-        final radius = BorderRadius.circular(
-          AppRadii.full,
-        ).toRRect(rect).scaleRadii().tlRadiusX;
+        final radius = shape.borderRadius!
+            .resolve(TextDirection.ltr)
+            .toRRect(rect)
+            .scaleRadii()
+            .tlRadiusX;
         expect(radius, rect.height / 2);
         expect(tester.takeException(), isNull);
       });

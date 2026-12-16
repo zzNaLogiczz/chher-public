@@ -80,7 +80,7 @@ Finder _bottomLabel(String label) => find.descendant(
 );
 
 void main() {
-  testWidgets('消息强调色圆点由数字角标优先覆盖', (tester) async {
+  testWidgets('消息数字随文字显示，优先于提示点', (tester) async {
     Future<void> show({bool dot = false, int count = 0, int epoch = 0}) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -115,7 +115,8 @@ void main() {
     await show(dot: true, count: 2, epoch: 1);
     await tester.pumpAndSettle();
     expect(dot, findsNothing);
-    expect(badge, findsOneWidget);
+    expect(badge, findsNothing);
+    expect(find.text('2'), findsOneWidget);
     await show(epoch: 1);
     await tester.pumpAndSettle();
     expect(dot, findsNothing);
@@ -215,7 +216,7 @@ void main() {
     await tester.tap(_bottomLabel('消息'));
     await tester.pumpAndSettle();
 
-    expect(find.text('《提醒主题 1001》'), findsOneWidget);
+    expect(find.text('提醒主题 1001'), findsOneWidget);
     final before = chhSession.authenticationRevision;
     final hold = await tester.startGesture(
       tester.getCenter(_bottomLabel('我的')),
@@ -236,8 +237,8 @@ void main() {
     expect(find.text('切换账号'), findsNothing);
     expect(chhSession.authenticationRevision, greaterThan(before));
     expect(fetcher.noticeAccounts, ['1001', '1002']);
-    expect(find.text('《提醒主题 1001》'), findsNothing);
-    expect(find.text('《提醒主题 1002》'), findsOneWidget);
+    expect(find.text('提醒主题 1001'), findsNothing);
+    expect(find.text('提醒主题 1002'), findsOneWidget);
     expect(find.text('本地个人页'), findsNothing);
     expect(
       tester

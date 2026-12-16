@@ -6,15 +6,16 @@ import '../core/accounts.dart';
 import '../core/chh_urls.dart';
 import '../design/brand.dart';
 import '../design/motion.dart';
-import '../ui/chrome_button.dart';
-import '../ui/grouped.dart';
+import 'package:solar_icons/solar_icons.dart';
+
 import '../ui/press.dart';
 import '../ui/sheet_scaffold.dart';
 import '../design/icons.dart';
-import '../design/shapes.dart';
+
 import '../design/theme.dart';
 import '../widgets/settings_appearance.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/typography.dart';
 import '../di.dart';
 import '../data/image_disk_cache.dart';
@@ -115,7 +116,7 @@ class _SettingsBodyState extends State<SettingsBody> {
         AppSpace.groupInset,
         0,
         AppSpace.groupInset,
-        64,
+        40,
       ),
       children: [
         ListenableBuilder(
@@ -137,7 +138,12 @@ class _SettingsBodyState extends State<SettingsBody> {
                   _SettingsRow(
                     key: const ValueKey('settings-add-account'),
                     title: '添加账号',
-                    leading: const AddAccountMark.settings(),
+                    chevron: false,
+                    leading: Icon(
+                      SolarIconsOutline.addCircle,
+                      color: t.text2,
+                      size: 24,
+                    ),
                     semanticLabel: isFull ? '添加账号，$capacity' : '添加账号',
                     dimmed: isFull,
                     value: isFull
@@ -166,7 +172,7 @@ class _SettingsBodyState extends State<SettingsBody> {
         _SettingsSection(
           key: const ValueKey('settings-appearance'),
           title: '外观',
-          card: false,
+          appearance: true,
           child: ListenableBuilder(
             listenable: widget.appearanceController ?? appearance,
             builder: (context, _) => SettingsAppearance(
@@ -185,12 +191,12 @@ class _SettingsBodyState extends State<SettingsBody> {
                   _cacheLabel,
                   style: SettingsTokens.valueLabel.copyWith(color: t.text3),
                 ),
-                leading: const IconTile(icon: AppIcons.imageBold),
+                leading: Icon(AppIcons.image, color: t.text2, size: 24),
                 onTap: () => _clearCache(context),
               ),
               _SettingsRow(
                 title: '运行日志',
-                leading: const IconTile(icon: AppIcons.logBold),
+                leading: Icon(AppIcons.log, color: t.text2, size: 24),
                 onTap: () => Navigator.of(
                   context,
                 ).push(MaterialPageRoute(builder: (_) => const LogPage())),
@@ -226,7 +232,7 @@ class _SettingsBodyState extends State<SettingsBody> {
                             color: t.text3,
                           ),
                         ),
-                  leading: const IconTile(icon: AppIcons.infoBold),
+                  leading: Icon(AppIcons.info, color: t.text2, size: 24),
                   onTap: () => Navigator.of(
                     context,
                   ).push(MaterialPageRoute(builder: (_) => const AboutPage())),
@@ -239,33 +245,33 @@ class _SettingsBodyState extends State<SettingsBody> {
           listenable: _accountChanges,
           builder: (context, _) => chhSession.loggedIn
               ? Padding(
-                  padding: const EdgeInsets.only(top: 28),
+                  padding: const EdgeInsets.only(top: 20),
                   child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: t.surface,
-                      shape: appShape(AppRadii.full),
-                      shadows: SettingsTokens.cardShadow(t),
-                    ),
-                    child: AppClip(
-                      radius: AppRadii.full,
-                      child: PressHighlight(
-                        key: const ValueKey('settings-logout'),
-                        semanticLabel: '退出登录',
-                        onTap: _canChangeAccount
-                            ? () => _logout(context)
-                            : null,
+                    decoration: AppFaces.sheet(t),
+                    child: PressHighlight(
+                      key: const ValueKey('settings-logout'),
+                      semanticLabel: '退出当前账号',
+                      borderRadius: BorderRadius.circular(
+                        SettingsTokens.cardRadius,
+                      ),
+                      onTap: _canChangeAccount ? () => _logout(context) : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minHeight: SettingsTokens.logoutHeight,
-                          ),
-                          child: Center(
-                            child: Text(
-                              '退出登录',
-                              style: SettingsTokens.rowLabel.copyWith(
-                                color: t.red,
-                                fontWeight: FontWeight.w600,
+                          constraints: const BoxConstraints(minHeight: 64),
+                          child: Row(
+                            children: [
+                              Icon(AppIcons.logout, size: 24, color: t.red),
+                              const SizedBox(width: 20),
+                              Flexible(
+                                child: Text(
+                                  '退出当前账号',
+                                  style: SettingsTokens.rowLabel.copyWith(
+                                    color: t.red,
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
                         ),
                       ),
@@ -291,64 +297,27 @@ class _SettingsBodyState extends State<SettingsBody> {
         ? () => _manageAccount(context, account)
         : null;
     if (current) {
-      return Padding(
+      return _SettingsRow(
         key: key,
-        padding: const EdgeInsets.only(bottom: 2),
-        child: PressHighlight(
-          semanticLabel: '$label，当前账号${expired ? '，登录已失效' : ''}',
-          borderRadius: BorderRadius.circular(SettingsTokens.rowRadius),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
-            child: Row(
-              children: [
-                AccountAvatar(
-                  name: account.name,
-                  url: ChhUrls.avatar(account.uid),
-                  size: 52,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ExcludeSemantics(
-                        child: Text(
-                          account.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppType.headline.copyWith(color: t.text),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 7,
-                        runSpacing: 2,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          ExcludeSemantics(
-                            child: Text(
-                              expired ? '登录已失效' : 'UID ${account.uid}',
-                              style: AppType.footnote.copyWith(
-                                color: expired ? t.red : t.text2,
-                              ),
-                            ),
-                          ),
-                          if (!expired) AccountLevel(uid: account.uid),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Icon(AppIcons.forward, size: 13, color: t.text3),
-              ],
-            ),
+        title: account.name,
+        singleLine: true,
+        semanticLabel: '$label，当前账号${expired ? '，登录已失效' : ''}',
+        onTap: onTap,
+        leading: AccountAvatar(
+          name: account.name,
+          url: ChhUrls.avatar(account.uid),
+          size: 32,
+        ),
+        titleTrailing: expired ? null : AccountLevel(uid: account.uid),
+        chevron: false,
+        value: Text(
+          expired ? '登录已失效' : '当前账号',
+          style: SettingsTokens.valueLabel.copyWith(
+            color: expired ? t.red : t.text3,
           ),
         ),
       );
     }
-
     final unread = account.notices + account.messages;
     final waiting = accountStore.switchingUid == account.uid;
     final status = switch ((waiting, expired, account.failures, unread)) {
@@ -367,7 +336,7 @@ class _SettingsBodyState extends State<SettingsBody> {
       leading: AccountAvatar(
         name: account.name,
         url: ChhUrls.avatar(account.uid),
-        size: EntryIconTokens.size,
+        size: 32,
       ),
       value: status == null
           ? null
@@ -387,7 +356,10 @@ class _SettingsBodyState extends State<SettingsBody> {
                         color: expired ? t.red : t.text3,
                       ),
                     )
-                  : CountBadge(count: unread),
+                  : Text(
+                      '$unread',
+                      style: AppType.footnote.copyWith(color: t.text3),
+                    ),
             ),
       onTap: onTap,
     );
@@ -799,19 +771,19 @@ class _SettingsSheetButton extends StatelessWidget {
 class _SettingsSection extends StatelessWidget {
   final String title;
   final Widget child;
-  final bool card;
+  final bool appearance;
   const _SettingsSection({
     super.key,
     required this.title,
     required this.child,
-    this.card = true,
+    this.appearance = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 22),
+      padding: const EdgeInsets.only(top: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -820,7 +792,7 @@ class _SettingsSection extends StatelessWidget {
               AppSpace.groupedRowInset,
               0,
               AppSpace.groupedRowInset,
-              10,
+              8,
             ),
             child: Text(
               title,
@@ -830,20 +802,13 @@ class _SettingsSection extends StatelessWidget {
               ),
             ),
           ),
-          if (!card)
-            child
-          else
-            DecoratedBox(
-              decoration: ShapeDecoration(
-                color: t.surface,
-                shape: appShape(SettingsTokens.cardRadius),
-                shadows: SettingsTokens.cardShadow(t),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(SettingsTokens.cardInset),
-                child: child,
-              ),
+          DecoratedBox(
+            decoration: AppFaces.sheet(t),
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: appearance ? 0 : 6),
+              child: child,
             ),
+          ),
         ],
       ),
     );
@@ -859,6 +824,7 @@ class _SettingsRow extends StatelessWidget {
   final String? semanticLabel;
   final bool singleLine;
   final bool dimmed;
+  final bool chevron;
   const _SettingsRow({
     super.key,
     required this.title,
@@ -869,6 +835,7 @@ class _SettingsRow extends StatelessWidget {
     this.semanticLabel,
     this.singleLine = false,
     this.dimmed = false,
+    this.chevron = true,
   });
 
   @override
@@ -877,21 +844,30 @@ class _SettingsRow extends StatelessWidget {
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: SettingsTokens.rowHeight),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: LayoutBuilder(
           builder: (context, constraints) => Row(
             children: [
-              leading,
-              const SizedBox(width: 14),
+              SizedBox(
+                width: 44,
+                child: Align(alignment: Alignment.centerLeft, child: leading),
+              ),
               Expanded(
-                child: Text(
-                  title,
-                  maxLines: singleLine ? 1 : null,
-                  overflow: singleLine ? TextOverflow.ellipsis : null,
-                  style: SettingsTokens.rowLabel.copyWith(color: t.text),
+                child: Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: singleLine ? 1 : null,
+                      overflow: singleLine ? TextOverflow.ellipsis : null,
+                      style: SettingsTokens.rowLabel.copyWith(color: t.text),
+                    ),
+                    ?titleTrailing,
+                  ],
                 ),
               ),
-              ?titleTrailing,
               if (value != null) ...[
                 const SizedBox(width: 6),
                 ConstrainedBox(
@@ -901,7 +877,7 @@ class _SettingsRow extends StatelessWidget {
                   child: value!,
                 ),
               ],
-              if (!dimmed) ...[
+              if (!dimmed && chevron) ...[
                 const SizedBox(width: 6),
                 Icon(AppIcons.forward, size: 13, color: t.text3),
               ],

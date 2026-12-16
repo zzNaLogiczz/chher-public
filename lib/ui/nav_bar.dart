@@ -31,6 +31,7 @@ class NavOverlay extends StatefulWidget {
   final Widget? leading;
   final List<Widget> actions;
   final String inlineTitle;
+  final TextStyle inlineTitleStyle;
   final ValueListenable<double> scrollOffset;
 
   /// 滚动超过这个距离(大标题离开)后显示居中小标题
@@ -54,6 +55,7 @@ class NavOverlay extends StatefulWidget {
     this.leading,
     this.actions = const [],
     required this.inlineTitle,
+    this.inlineTitleStyle = AppType.headline,
     required this.scrollOffset,
     required this.collapseAt,
     this.titleVisible,
@@ -247,7 +249,7 @@ class _NavOverlayState extends State<NavOverlay>
                                 widget.inlineTitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: AppType.headline.copyWith(
+                                style: widget.inlineTitleStyle.copyWith(
                                   color: widget.onLac
                                       ? Color.lerp(tt.onLac, tt.text, v)!
                                       : tt.text,
@@ -286,11 +288,13 @@ class TabHeader extends StatelessWidget {
     required this.title,
     this.eyebrow,
     this.actionCount = 0,
+    this.paper = false,
   });
 
   final String title;
   final String? eyebrow;
   final int actionCount;
+  final bool paper;
 
   static double _eyebrowHeight(BuildContext context) =>
       MediaQuery.textScalerOf(context).scale(AppType.sizeFootnote) *
@@ -311,7 +315,7 @@ class TabHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    final onLac = t.style == AppearanceStyle.cinnabar;
+    final onLac = !paper && t.style == AppearanceStyle.cinnabar;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         TabChromeTokens.pageInset,
@@ -323,24 +327,26 @@ class TabHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: _eyebrowHeight(context),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: eyebrow == null
-                  ? null
-                  : Text(
-                      eyebrow!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.footnote.copyWith(
-                        color: onLac ? t.onLac2 : t.text2,
-                        fontWeight: FontWeight.w600,
+          if (eyebrow != null || actionCount > 0) ...[
+            SizedBox(
+              height: _eyebrowHeight(context),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: eyebrow == null
+                    ? null
+                    : Text(
+                        eyebrow!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppType.footnote.copyWith(
+                          color: onLac ? t.onLac2 : t.text3,
+                          fontWeight: FontWeight.w400,
+                        ),
                       ),
-                    ),
+              ),
             ),
-          ),
-          const SizedBox(height: TabChromeTokens.eyebrowGap),
+            const SizedBox(height: TabChromeTokens.eyebrowGap),
+          ],
           Padding(
             padding: EdgeInsetsDirectional.only(
               end: actionCount * TabChromeTokens.actionSize,
@@ -391,24 +397,27 @@ class LargeTitleHeader extends StatelessWidget {
     final t = AppTokens.of(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        AppSpace.screen,
-        0,
-        accessory == null ? AppSpace.screen : 10,
+        AppSpace.groupLabelInset,
         4,
+        accessory == null ? AppSpace.groupLabelInset : 16,
+        0,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            eyebrow ?? '',
-            style: AppType.footnote.copyWith(
-              color: onLac ? t.onLac2 : t.text3,
-              fontWeight: FontWeight.w600,
+          if (eyebrow != null)
+            Text(
+              eyebrow!,
+              style: AppType.footnote.copyWith(
+                color: onLac ? t.onLac2 : t.text3,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
           ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: AppSpace.titleRow),
+            constraints: BoxConstraints(
+              minHeight: accessory == null ? 0 : AppSizes.singleLineHeight,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -417,7 +426,8 @@ class LargeTitleHeader extends StatelessWidget {
                     title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: AppType.largeTitle.copyWith(
+                    style: AppType.title1.copyWith(
+                      height: 1.35,
                       color: onLac ? t.onLac : t.text,
                     ),
                   ),

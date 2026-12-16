@@ -430,8 +430,22 @@ void main() {
                 .widget<ChromeGroup>(find.byType(ChromeGroup))
                 .items
                 .first
-                .dot,
+                .selected,
             isTrue,
+          );
+          expect(
+            tester
+                .widget<ChromeGroup>(find.byType(ChromeGroup))
+                .items
+                .first
+                .dot,
+            isFalse,
+          );
+          expect(
+            tester
+                .widget<DecoratedBox>(find.byKey(ChromeGroup.surfaceKey))
+                .decoration,
+            const BoxDecoration(),
           );
           expect(clear.hitTestable(), findsOneWidget);
           expect(clearHeaderHeight(), greaterThanOrEqualTo(44));
@@ -504,7 +518,7 @@ void main() {
     expect((_card(tester, 3).first, _card(tester, 3).last), (true, true));
     expect((_card(tester, 4).first, _card(tester, 4).last), (true, true));
     // An unknown date does not acquire the preceding card's date label.
-    expect((_card(tester, 5).first, _card(tester, 5).last), (true, false));
+    expect((_card(tester, 5).first, _card(tester, 5).last), (true, true));
     await _pick(tester, '排序', '回复最多');
     expect(find.text('今天'), findsOneWidget);
     expect(find.text('原列表 1'), findsOneWidget);
@@ -523,7 +537,7 @@ void main() {
     expect(find.text('更早'), findsNothing);
     expect((_card(tester, 1).first, _card(tester, 1).last), (true, false));
     expect((_card(tester, 3).first, _card(tester, 3).last), (false, false));
-    expect((_card(tester, 5).first, _card(tester, 5).last), (false, false));
+    expect((_card(tester, 5).first, _card(tester, 5).last), (false, true));
     expect(find.text('按回复排序 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

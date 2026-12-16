@@ -113,7 +113,7 @@ void main() {
       await tester.pumpAndSettle();
       final cards = find.byKey(UserPage.statsKey);
       expect(cards, findsOneWidget);
-      final online = find.descendant(of: cards, matching: find.text('在线时长'));
+      final online = find.descendant(of: cards, matching: find.text('小时在线'));
       final credits = find.descendant(of: cards, matching: find.text('积分'));
       final evil = find.descendant(of: cards, matching: find.text('邪恶指数'));
       expect(credits, findsOneWidget);
@@ -123,10 +123,13 @@ void main() {
         of: cards,
         matching: find.byWidgetPredicate(
           (widget) =>
-              widget is DecoratedBox && widget.decoration is ShapeDecoration,
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).borderRadius ==
+                  BorderRadius.circular(22),
         ),
       );
-      expect(surfaces, findsOneWidget);
+      expect(surfaces, findsNWidgets(2));
       expect(tester.getTopLeft(online).dy, tester.getTopLeft(credits).dy);
       final columns = find.descendant(
         of: find.ancestor(of: online, matching: find.byType(Row)).first,
@@ -173,7 +176,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(UserPage.statsKey), findsOneWidget);
         expect(
-          find.text('在线时长'),
+          find.text('小时在线'),
           onlineHours == null ? findsNothing : findsOneWidget,
         );
         expect(find.text('邪恶指数'), evil == null ? findsNothing : findsOneWidget);

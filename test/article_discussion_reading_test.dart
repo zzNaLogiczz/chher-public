@@ -6,7 +6,6 @@ import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/models/article_discussion.dart';
 import 'package:chh_app/models/models.dart';
 import 'package:chh_app/pages/article_discussion_page.dart';
-import 'package:chh_app/ui/hit_slop.dart';
 import 'package:chh_app/widgets/article_discussion_widgets.dart';
 import 'package:chh_app/widgets/article_reply_sheet.dart';
 import 'package:chh_app/widgets/comment_mode_bar.dart';
@@ -118,17 +117,6 @@ Future<void> pick(WidgetTester tester, String mode) async {
   await tester.pumpAndSettle();
 }
 
-double baseline(WidgetTester tester, Finder text) {
-  final paragraph = tester.renderObject<RenderParagraph>(
-    inside(text, RichText),
-  );
-  final baseline = paragraph.getDryBaseline(
-    paragraph.constraints,
-    TextBaseline.alphabetic,
-  )!;
-  return paragraph.localToGlobal(Offset(0, baseline)).dy;
-}
-
 void main() {
   for (final sheet in [true, false]) {
     for (final mode in ['评论', '原楼层', '只看作者']) {
@@ -236,7 +224,7 @@ void main() {
     await tester.tap(textIn(tile(1), '2001年1月2日'));
     await tester.pumpAndSettle();
     expect(logins, 0);
-    await tester.tap(find.byKey(const ValueKey('article-comment-reply-1')));
+    await tester.tap(textIn(tile(1), body));
     await tester.pumpAndSettle();
     expect(logins, 1);
     expect(find.byType(ArticleReplySheet), findsNothing);
@@ -284,7 +272,7 @@ void main() {
   });
 
   for (final scale in [1.0, 2.0]) {
-    testWidgets('轻量时间回复行 对齐/透明命中/滚动 scale=$scale', (tester) async {
+    testWidgets('评论身份行 对齐/正文命中/滚动 scale=$scale', (tester) async {
       var replies = 0;
       tester.view.physicalSize = Size(scale == 1 ? 390 : 320, 900);
       tester.view.devicePixelRatio = 1;
@@ -319,31 +307,21 @@ void main() {
       final root = find.byType(ArticleCommentTile);
       final reply = find.byKey(const ValueKey('article-comment-reply-1'));
       final time = textIn(root, '2001年1月2日');
-      final replyText = textIn(root, '回复');
-      expect(tester.getSize(reply).height, lessThan(44));
+      expect(textIn(root, '回复'), findsNothing);
       expect(
-        tester.getTopLeft(time).dx,
-        tester.getTopLeft(textIn(root, body)).dx,
+        tester.getTopLeft(time).dy,
+        lessThan(tester.getTopLeft(textIn(root, body)).dy),
       );
       expect(tester.widget<Text>(time).style!.color, AppTokens.light.text3);
-      expect(tester.widget<Text>(replyText).style!.fontWeight, FontWeight.w600);
-      final target = tester.widget<HitSlopTarget>(
-        find.ancestor(of: reply, matching: find.byType(HitSlopTarget)),
-      );
-      final bounds = tester.getRect(reply);
-      expect(bounds.width + target.slop.horizontal, greaterThanOrEqualTo(44));
-      expect(bounds.height + target.slop.vertical, greaterThanOrEqualTo(44));
       expect(tester.widget<Text>(time).maxLines, 1);
-      expect(baseline(tester, time), closeTo(baseline(tester, replyText), .01));
+      expect(tester.getSize(reply).height, greaterThanOrEqualTo(44));
+      final bounds = tester.getRect(textIn(root, body));
       await tester.tap(time);
       expect(replies, 0);
-      await tester.tapAt(Offset(bounds.center.dx, bounds.bottom + 8));
+      await tester.tapAt(bounds.center);
       await tester.pumpAndSettle();
       expect(replies, 1);
-      await tester.dragFrom(
-        Offset(bounds.center.dx, bounds.bottom + 8),
-        const Offset(0, -120),
-      );
+      await tester.dragFrom(bounds.center, const Offset(0, -120));
       await tester.pumpAndSettle();
       expect(replies, 1);
       final scroll = tester.state<ScrollableState>(

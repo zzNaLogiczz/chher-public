@@ -14,7 +14,7 @@ abstract final class EditorTokens {
   static const destinationGap = 20.0;
   static const destination = TextStyle(fontSize: 14, height: 1.4);
   static const title = TextStyle(
-    fontSize: AppType.sizeTitle2,
+    fontSize: 22,
     fontWeight: FontWeight.w600,
     height: 1.45,
   );

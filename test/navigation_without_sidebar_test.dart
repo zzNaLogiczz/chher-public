@@ -1,4 +1,5 @@
 import 'package:chh_app/app.dart';
+import 'package:chh_app/widgets/account_widgets.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/di.dart';
 import 'package:chh_app/pages/me_page.dart';
@@ -58,7 +59,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(EntryTile, '我的收藏'), findsOneWidget);
+    expect(find.widgetWithText(LacEntryCell, '我的收藏'), findsOneWidget);
     // 运行日志从"我的"移到设置页内,路由保持可达(见下方 routes 断言)
     await tester.scrollUntilVisible(
       find.text('设置'),

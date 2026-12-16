@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:chh_app/data/forum_repository.dart';
-import 'package:chh_app/data/editorial_cover_cache.dart';
 import 'package:chh_app/data/portal_repository.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
@@ -91,21 +89,6 @@ void main() {
             tester.view.devicePixelRatio = 1;
             addTearDown(tester.view.resetPhysicalSize);
             addTearDown(tester.view.resetDevicePixelRatio);
-            late Directory directory;
-            late EditorialCoverCache covers;
-            await tester.runAsync(() async {
-              directory = await Directory.systemTemp.createTemp(
-                'feed-widget-covers-',
-              );
-              covers = EditorialCoverCache.forTesting(
-                File('${directory.path}/covers.json'),
-              );
-              await covers.load();
-            });
-            addTearDown(() async {
-              covers.dispose();
-              await directory.delete(recursive: true);
-            });
             final portal = _Portal();
             final forums = _Forums();
             await tester.pumpWidget(
@@ -120,16 +103,12 @@ void main() {
                 home: FeedPage(
                   portalRepository: portal,
                   forumRepository: forums,
-                  coverCache: covers,
                 ),
               ),
             );
             await tester.pumpAndSettle();
-            await tester.runAsync(() async {
-              await covers.load();
-            });
             await tester.pump();
-            expect(portal.opened, [234567]);
+            expect(portal.opened, isEmpty);
             expect(find.text('灵感与日常'), findsNothing);
             final scaffold = tester.widget<LacquerTabScaffold>(
               find.byType(LacquerTabScaffold),
@@ -143,7 +122,7 @@ void main() {
                 .whereType<String>()
                 .firstWhere((text) => text.startsWith('new 讨论'));
             expect(find.text(visibleTitle), findsOneWidget);
-            expect(tester.getTopLeft(find.text(visibleTitle)).dx, 34);
+            expect(tester.getTopLeft(find.text(visibleTitle)).dx, 28);
             forums.pending = Completer<ThreadListPage>();
             final controls = tester.widgetList<AppSegmented<String>>(
               find.byType(AppSegmented<String>),
@@ -166,7 +145,7 @@ void main() {
               find.text(visibleTitle.replaceFirst('new', 'hot')),
               findsOneWidget,
             );
-            expect(portal.opened, [234567]);
+            expect(portal.opened, isEmpty);
             await tester.pumpWidget(const SizedBox());
           },
         );

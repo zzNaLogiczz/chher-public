@@ -66,7 +66,6 @@ void main() {
                           ChatBubble(
                             text: '第一行保留完整\n第二行需要换行，末尾文字也要完整。',
                             mine: false,
-                            joinsPrevious: true,
                           ),
                         ],
                       ),

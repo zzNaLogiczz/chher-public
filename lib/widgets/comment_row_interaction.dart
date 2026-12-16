@@ -6,6 +6,37 @@ import 'package:flutter/material.dart';
 import '../design/thread_interaction_tokens.dart';
 import '../design/tokens.dart';
 import '../ui/press.dart';
+import '../ui/hit_slop.dart';
+
+/// Only the body starts a reply. Links and media enter the gesture arena first.
+class CommentBody extends StatelessWidget {
+  final VoidCallback? onTap;
+  final String author;
+  final Widget child;
+  const CommentBody({
+    super.key,
+    required this.author,
+    required this.onTap,
+    required this.child,
+  });
+  @override
+  Widget build(BuildContext context) {
+    if (onTap == null) return child;
+    return HitSlopTarget(
+      enabled: true,
+      slop: const EdgeInsets.symmetric(vertical: 12),
+      child: Semantics(
+        button: true,
+        hint: '回复$author',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox(width: double.infinity, child: child),
+        ),
+      ),
+    );
+  }
+}
 
 /// 仅长按打开操作；同一楼层的惰性片段可共享 highlight。
 class CommentRowInteraction extends StatefulWidget {
@@ -115,11 +146,7 @@ class _CommentRowInteractionState extends State<CommentRowInteraction> {
               if (highlighted)
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: ColoredBox(
-                      color: AppTokens.of(context).text.withValues(
-                        alpha: ThreadInteractionTokens.holdTintOpacity,
-                      ),
-                    ),
+                    child: ColoredBox(color: AppTokens.of(context).pressed),
                   ),
                 ),
             ],
@@ -130,7 +157,7 @@ class _CommentRowInteractionState extends State<CommentRowInteraction> {
   );
 }
 
-/// 三个细点与时间同色，触区按定稿保持 34 × 28。
+/// 三个细点与时间同色，透明触区由评论行扩至 44。
 class CommentMoreButton extends StatelessWidget {
   final VoidCallback onPressed;
   const CommentMoreButton({super.key, required this.onPressed});

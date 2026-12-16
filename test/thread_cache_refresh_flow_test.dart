@@ -117,7 +117,7 @@ void main() {
 
       forum.pages.last.add(4);
       await _mount(tester, forum, replies: 3);
-      expect(find.text('24 查看　3 回复'), findsOneWidget);
+      expect(find.text('24 查看 · 3 回复'), findsOneWidget);
       await _bottom(tester);
 
       expect(forum.requests, [1, 2, 2]);
@@ -125,7 +125,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       await _mount(tester, forum, replies: 3);
-      expect(find.text('24 查看　3 回复'), findsOneWidget);
+      expect(find.text('24 查看 · 3 回复'), findsOneWidget);
       expect(forum.requests, [1, 2, 2]);
     },
   );

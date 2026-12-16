@@ -244,35 +244,41 @@ void main() {
     expect(find.text('C'), findsNothing);
   });
 
-  testWidgets('list and detail reuse the same avatar disk entry', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(
-        const ThreadRow(
-          thread: ThreadSummary(
-            tid: 1,
-            title: '示例帖子',
-            author: '千河',
-            authorUid: '1001',
-            replies: 0,
-            views: 0,
+  testWidgets(
+    'thread list skips avatars and two detail sizes share one disk entry',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          const ThreadRow(
+            thread: ThreadSummary(
+              tid: 1,
+              title: '示例帖子',
+              author: '千河',
+              authorUid: '1001',
+              replies: 0,
+              views: 0,
+            ),
+            forumStyle: true,
           ),
-          forumStyle: true,
         ),
-      ),
-    );
-    await _pumpUntil(tester, () => _networkFrame(tester));
-    expect(client.requested.single.toString(), ChhUrls.avatar('1001'));
-    await tester.pumpWidget(_app(const SizedBox()));
-    PaintingBinding.instance.imageCache.clear();
-    PaintingBinding.instance.imageCache.clearLiveImages();
-    await tester.pumpWidget(
-      _app(AvatarImage(name: '千河', url: ChhUrls.avatar('1001'), size: 88)),
-    );
-    await _pumpUntil(tester, () => _networkFrame(tester));
-    expect(client.calls, 1);
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(client.calls, 0);
+      await tester.pumpWidget(
+        _app(AvatarImage(name: '千河', url: ChhUrls.avatar('1001'), size: 32)),
+      );
+      await _pumpUntil(tester, () => _networkFrame(tester));
+      expect(client.requested.single.toString(), ChhUrls.avatar('1001'));
+      await tester.pumpWidget(_app(const SizedBox()));
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      await tester.pumpWidget(
+        _app(AvatarImage(name: '千河', url: ChhUrls.avatar('1001'), size: 88)),
+      );
+      await _pumpUntil(tester, () => _networkFrame(tester));
+      expect(client.calls, 1);
+    },
+  );
 
   testWidgets(
     'cached parent layer starts a lazy avatar when scrolled into view',

@@ -1,11 +1,11 @@
-/// 我的页：身份、跨缝入口浮卡和工具卡。
+/// 我的页：身份、快捷入口和工具卡。
 library;
 
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/material.dart';
-import 'package:solar_icons/solar_icons.dart' show SolarIconsBold;
+import 'package:solar_icons/solar_icons.dart' show SolarIconsOutline;
 import '../models/models.dart';
 import '../data/space_repository.dart';
 import '../core/chh_urls.dart';
@@ -20,9 +20,9 @@ import '../design/level_tokens.dart';
 import '../design/brand.dart';
 import '../design/motion.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/icons.dart';
 import '../design/shapes.dart';
-import '../design/typography.dart';
 import '../ui/grouped.dart';
 import '../ui/chrome_button.dart';
 import '../ui/press.dart';
@@ -60,153 +60,7 @@ class MeFallbackPage extends StatelessWidget {
   );
 }
 
-/// 漆面身份资料与独立的主页或登录入口。
-class _MemberCard extends StatelessWidget {
-  const _MemberCard({required this.me, required this.logged, this.profile});
-  final UserProfile? profile;
-  final HeaderBadges me;
-  final bool logged;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    final name = logged ? (me.userName ?? '已登录') : '登录 CHH';
-    final nameStyle = AppType.title1.copyWith(
-      fontSize: MeTokens.nameSize,
-      height: 1.15,
-      color: t.onLac,
-    );
-    final expired = logged && chhSession.currentExpired;
-    final profileTap = logged && me.uid != null
-        ? () => _push(context, UserPage(uid: me.uid!))
-        : null;
-    final label = expired ? '重新登录' : (logged ? '主页' : '登录');
-    final pill = logged && !expired && profileTap == null
-        ? null
-        : SizedBox(
-            height: MeTokens.actionTarget,
-            child: Center(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: MeTokens.glass(t),
-                  borderRadius: BorderRadius.circular(AppRadii.full),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 7,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        label,
-                        style: AppType.footnote.copyWith(
-                          color: t.onLac,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 3),
-                      Icon(AppIcons.forward, size: 12, color: t.onLac2),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-    final action = pill == null
-        ? null
-        : logged && !expired
-        ? ExcludeSemantics(child: pill)
-        : Semantics(
-            container: true,
-            child: PressScale(
-              onTap: expired
-                  ? () => _openRelogin(context, me)
-                  : () => Navigator.of(context).pushNamed('/login'),
-              semanticLabel: label,
-              child: pill,
-            ),
-          );
-    final large = MediaQuery.textScalerOf(context).scale(1) >= 1.5;
-    final content = Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.screen,
-        MeTokens.identityTitleGap,
-        AppSpace.screen,
-        MeTokens.headerTail,
-      ),
-      child: Row(
-        key: const ValueKey('me-identity-row'),
-        children: [
-          AccountAvatar(
-            name: name,
-            url: logged ? me.avatarUrl : null,
-            size: MeTokens.avatar,
-          ),
-          const SizedBox(width: 15),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (logged)
-                  _MeAccountName(
-                    name: name,
-                    uid: me.uid,
-                    style: nameStyle,
-                    onLacquer: true,
-                  )
-                else
-                  Text(
-                    name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: nameStyle,
-                  ),
-                if (logged && (me.uid != null || expired)) ...[
-                  const SizedBox(height: 5),
-                  Wrap(
-                    spacing: MeTokens.metadataGap,
-                    runSpacing: MeTokens.labelGap,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (me.uid != null)
-                        Text(
-                          'UID ${me.uid}',
-                          style: AppType.footnote.copyWith(color: t.onLac2),
-                        ),
-                      if (expired)
-                        Text(
-                          '登录已失效',
-                          style: AppType.footnote.copyWith(color: t.onLac2),
-                        ),
-                      if (LevelDefinition.lookup(profile?.groupId) != null)
-                        LevelBadge(gid: profile!.groupId, onLacquer: true),
-                    ],
-                  ),
-                ],
-                if (large && action != null) action,
-              ],
-            ),
-          ),
-          if (!large && action != null) ...[const SizedBox(width: 8), action],
-        ],
-      ),
-    );
-    return profileTap == null
-        ? content
-        : PressScale(
-            onTap: profileTap,
-            semanticLabel: '主页',
-            scale: AppPressScale.card,
-            child: content,
-          );
-  }
-}
-
-/// Both identities consume profile data. A session change invalidates
-/// pending reads before a different account can be painted.
+/// A session change invalidates pending reads before a different account can be painted.
 class _ProfileMe extends StatefulWidget {
   const _ProfileMe({required this.repository, this.fallback = false});
   final SpaceRepository repository;
@@ -427,61 +281,8 @@ class _ProfileMeState extends State<_ProfileMe> {
             userName: header.userName ?? _profile?.name,
           )
         : header;
-    final logged = _logged;
-    if (!widget.fallback &&
-        AppTokens.of(context).style != AppearanceStyle.misty) {
-      return Stack(
-        children: [
-          LacquerTabScaffold(
-            mistyCompact: true,
-            mistyContentGap: TabChromeTokens.mistyEntriesGap,
-            title: '我的',
-            headerBody: _MemberCard(me: me, logged: logged, profile: _profile),
-            compactTitle: SlidingCompactTitle(
-              title: logged ? (me.userName ?? '已登录') : '登录 CHH',
-              discussion: false,
-            ),
-            compactLeading: logged
-                ? AccountAvatar(
-                    name: me.userName ?? '已登录',
-                    url: me.avatarUrl,
-                    size: MeTokens.compactAvatar,
-                  )
-                : null,
-            seamOverlap: logged ? MeTokens.overlap : 0,
-            onRefresh: _refresh,
-            slivers: [
-              if (logged)
-                const SliverPadding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: AppSpace.groupInset,
-                  ),
-                  sliver: SliverToBoxAdapter(child: _Entries()),
-                ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpace.groupInset,
-                  MeTokens.cardGap,
-                  AppSpace.groupInset,
-                  0,
-                ),
-                sliver: const SliverToBoxAdapter(child: _Tools()),
-              ),
-              const SliverToBoxAdapter(
-                child: SizedBox(height: MeTokens.colophonClearance),
-              ),
-            ],
-          ),
-          const Positioned(
-            left: 0,
-            right: 0,
-            bottom: MeTokens.colophonBottom,
-            child: IgnorePointer(child: _Colophon(fixed: true)),
-          ),
-        ],
-      );
-    }
-    final identity = _MistyIdentity(
+
+    final identity = _Identity(
       me: me,
       logged: _logged,
       profile: _profile,
@@ -502,59 +303,46 @@ class _ProfileMeState extends State<_ProfileMe> {
         children: [...cards, const _Colophon()],
       );
     }
-    return Stack(
-      children: [
-        LacquerTabScaffold(
-          mistyCompact: true,
-          mistyContentGap: MeTokens.cardGap,
-          headerBody: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.groupInset,
-              MeTokens.identityTitleGap,
-              AppSpace.groupInset,
-              0,
-            ),
-            child: identity,
-          ),
-          title: '我的',
-          compactTitle: SlidingCompactTitle(
-            title: _logged ? (me.userName ?? '已登录') : '未登录',
-            discussion: false,
-          ),
-          compactLeading: _logged
-              ? AccountAvatar(
-                  name: me.userName ?? '已登录',
-                  url: me.avatarUrl,
-                  size: MeTokens.compactAvatar,
-                )
-              : null,
-          onRefresh: _refresh,
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.groupInset,
-              ),
-              sliver: SliverList.list(
-                children: [
-                  if (_logged) ...[
-                    const _Entries(),
-                    const SizedBox(height: MeTokens.cardGap),
-                  ],
-                  const _Tools(),
-                ],
-              ),
-            ),
-            const SliverToBoxAdapter(
-              child: SizedBox(height: MeTokens.colophonClearance),
-            ),
-          ],
+    return LacquerTabScaffold(
+      mistyCompact: true,
+      mistyContentGap: MeTokens.cardGap,
+      headerBody: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.groupInset,
+          MeTokens.identityTitleGap,
+          AppSpace.groupInset,
+          0,
         ),
-        const Positioned(
-          left: 0,
-          right: 0,
-          bottom: MeTokens.colophonBottom,
-          child: IgnorePointer(child: _Colophon(fixed: true)),
+        child: identity,
+      ),
+      title: '我的',
+      compactTitle: SlidingCompactTitle(
+        paper: true,
+        title: _logged ? (me.userName ?? '已登录') : '未登录',
+        discussion: false,
+      ),
+      compactLeading: _logged
+          ? AccountAvatar(
+              name: me.userName ?? '已登录',
+              url: me.avatarUrl,
+              size: MeTokens.compactAvatar,
+            )
+          : null,
+      onRefresh: _refresh,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.groupInset),
+          sliver: SliverList.list(
+            children: [
+              if (_logged) ...[
+                const _Entries(),
+                const SizedBox(height: MeTokens.cardGap),
+              ],
+              const _Tools(),
+            ],
+          ),
         ),
+        const SliverToBoxAdapter(child: _Colophon()),
       ],
     );
   }
@@ -604,8 +392,8 @@ class _MeActivityProbeState extends State<_MeActivityProbe> {
   }
 }
 
-class _MistyIdentity extends StatelessWidget {
-  const _MistyIdentity({
+class _Identity extends StatelessWidget {
+  const _Identity({
     required this.me,
     required this.logged,
     required this.profile,
@@ -634,103 +422,104 @@ class _MistyIdentity extends StatelessWidget {
         : canOpen
         ? const _MeHomeLabel()
         : const SizedBox.shrink();
-    final metadataHeight =
-        LevelTokens.height *
-        MediaQuery.textScalerOf(context).scale(LevelTokens.fontSize) /
-        LevelTokens.fontSize;
+    const metadataHeight = LevelTokens.height;
     final content = DecoratedBox(
       key: const ValueKey('me-identity-card'),
-      decoration: ShapeDecoration(
-        color: t.surface,
-        shape: appShape(MeTokens.cardRadius),
-        shadows: MeTokens.cardShadow(t),
-      ),
+      decoration: AppFaces.sheet(t),
       child: Padding(
-        padding: const EdgeInsets.all(MeTokens.identityInset),
+        padding: EdgeInsets.only(top: logged && !large ? 12 : 18, bottom: 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              key: const ValueKey('me-identity-row'),
-              children: [
-                KeyedSubtree(
-                  key: const ValueKey('me-identity-avatar'),
-                  child: AccountAvatar(
-                    name: name,
-                    url: logged ? me.avatarUrl : null,
-                    size: MeTokens.identityAvatar,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                key: const ValueKey('me-identity-row'),
+                children: [
+                  KeyedSubtree(
+                    key: const ValueKey('me-identity-avatar'),
+                    child: AccountAvatar(
+                      name: name,
+                      url: logged ? me.avatarUrl : null,
+                      size: MeTokens.identityAvatar,
+                    ),
                   ),
-                ),
-                const SizedBox(width: MeTokens.identityGap),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (logged)
-                        _MeAccountName(
-                          name: name,
-                          uid: me.uid,
-                          style: nameStyle,
-                        )
-                      else
-                        Text(name, style: nameStyle),
-                      if (logged) ...[
-                        const SizedBox(height: MeTokens.labelGap),
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minHeight: metadataHeight,
-                          ),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            heightFactor: 1,
-                            child: Wrap(
-                              spacing: MeTokens.metadataGap,
-                              runSpacing: MeTokens.labelGap,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                if (me.uid != null)
-                                  Text(
-                                    'UID ${me.uid}',
-                                    style: MeTokens.identityMeta.copyWith(
-                                      color: t.text3,
-                                    ),
-                                  ),
-                                if (expired)
-                                  Text(
-                                    '登录已失效',
-                                    style: MeTokens.identityMeta.copyWith(
-                                      color: t.warn,
-                                    ),
-                                  ),
-                                if (group != null && group.isNotEmpty)
-                                  if (LevelDefinition.lookup(
-                                        profile?.groupId,
-                                      ) !=
-                                      null)
-                                    LevelBadge(gid: profile!.groupId)
-                                  else
+                  const SizedBox(width: MeTokens.identityGap),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (logged)
+                          _MeAccountName(
+                            name: name,
+                            uid: me.uid,
+                            style: nameStyle,
+                          )
+                        else
+                          Text(name, style: nameStyle),
+                        if (logged) ...[
+                          const SizedBox(height: MeTokens.labelGap),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: metadataHeight,
+                            ),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              heightFactor: 1,
+                              child: Wrap(
+                                spacing: MeTokens.metadataGap,
+                                runSpacing: MeTokens.labelGap,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (me.uid != null)
                                     Text(
-                                      group,
-                                      style: MeTokens.groupLabel.copyWith(
-                                        color: t.text2,
+                                      'UID ${me.uid}',
+                                      style: MeTokens.identityMeta.copyWith(
+                                        color: t.text3,
                                       ),
                                     ),
-                              ],
+                                  if (expired)
+                                    Text(
+                                      '登录已失效',
+                                      style: MeTokens.identityMeta.copyWith(
+                                        color: t.warn,
+                                      ),
+                                    ),
+                                  if (group != null && group.isNotEmpty)
+                                    if (LevelDefinition.lookup(
+                                          profile?.groupId,
+                                        ) !=
+                                        null)
+                                      LevelBadge(gid: profile!.groupId)
+                                    else
+                                      Text(
+                                        group,
+                                        style: MeTokens.groupLabel.copyWith(
+                                          color: t.text2,
+                                        ),
+                                      ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
+                        ],
+                        if (large)
+                          Align(alignment: Alignment.centerLeft, child: action),
                       ],
-                      if (large)
-                        Align(alignment: Alignment.centerLeft, child: action),
-                    ],
+                    ),
                   ),
-                ),
-                if (!large) ...[
-                  const SizedBox(width: MeTokens.metadataGap),
-                  action,
+                  if (!large) ...[
+                    const SizedBox(width: MeTokens.metadataGap),
+                    logged && !expired
+                        ? Transform.translate(
+                            offset: const Offset(0, -12),
+                            child: action,
+                          )
+                        : action,
+                  ],
                 ],
-              ],
+              ),
             ),
             if (logged && (loading || complete)) ...[
               const SizedBox(height: MeTokens.statsGap),
@@ -749,35 +538,11 @@ class _MistyIdentity extends StatelessWidget {
                         MeTokens.statsHeight *
                         MediaQuery.textScalerOf(context).scale(1),
                   ),
-                  child: Row(
-                    children: [
-                      for (final stat in [
-                        ('积分', profile!.credits!),
-                        ('主题', profile!.threads!),
-                        ('回帖', profile!.replies!),
-                      ])
-                        Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '${stat.$2}',
-                                style: MeTokens.statNumber.copyWith(
-                                  color: t.text,
-                                ),
-                              ),
-                              const SizedBox(height: MeTokens.labelGap),
-                              Text(
-                                stat.$1,
-                                style: MeTokens.statLabel.copyWith(
-                                  color: t.text3,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
+                  child: AccountStats([
+                    ('积分', profile!.credits!),
+                    ('主题', profile!.threads!),
+                    ('回帖', profile!.replies!),
+                  ]),
                 ),
             ],
           ],
@@ -800,13 +565,11 @@ class _MeAccountName extends StatelessWidget {
     required this.name,
     required this.uid,
     required this.style,
-    this.onLacquer = false,
   });
 
   final String name;
   final String? uid;
   final TextStyle style;
-  final bool onLacquer;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -855,25 +618,12 @@ class _MeAccountName extends StatelessWidget {
               clipBehavior: Clip.none,
               children: [
                 Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: onLacquer ? t.onLac.withValues(alpha: .2) : t.fill,
-                    ),
-                    child: Icon(
-                      SolarIconsBold.altArrowDown,
-                      size: 11,
-                      color: onLacquer ? t.onLac : t.text2,
-                    ),
-                  ),
+                  child: Icon(AppIcons.down, size: 16, color: t.text3),
                 ),
                 Positioned(
                   top: -2,
                   right: -2,
-                  child: DotBadge(
-                    visible: otherUnread,
-                    ringColor: onLacquer ? t.lacMid : t.surface,
-                  ),
+                  child: DotBadge(visible: otherUnread, ringColor: t.sheet),
                 ),
               ],
             ),
@@ -952,27 +702,27 @@ class _Entries extends StatelessWidget {
     return LacEntryStrip(
       cells: [
         LacEntryCell(
-          icon: AppIcons.articleBold,
+          icon: AppIcons.article,
           label: '我的帖子',
           onTap: () => _push(context, const MyThreadsPage()),
         ),
         LacEntryCell(
-          icon: AppIcons.bookmarkFilled,
+          icon: AppIcons.bookmark,
           label: '我的收藏',
           onTap: () => _push(context, const FavoritesPage()),
         ),
         LacEntryCell(
-          icon: AppIcons.historyBold,
+          icon: SolarIconsOutline.history,
           label: '浏览历史',
           onTap: () => _push(context, const HistoryPage()),
         ),
         LacEntryCell(
-          icon: AppIcons.creditsBold,
+          icon: AppIcons.credits,
           label: '积分记录',
           onTap: () => _push(context, const CreditLogPage()),
         ),
         LacEntryCell(
-          icon: AppIcons.medalBold,
+          icon: AppIcons.medal,
           label: '勋章',
           onTap: () => _push(context, const MedalsPage()),
         ),
@@ -989,13 +739,9 @@ class _Tools extends StatelessWidget {
     final t = AppTokens.of(context);
     return DecoratedBox(
       key: const ValueKey('me-tools'),
-      decoration: ShapeDecoration(
-        color: t.surface,
-        shape: appShape(MeTokens.cardRadius),
-        shadows: MeTokens.cardShadow(t),
-      ),
+      decoration: AppFaces.sheet(t),
       child: Padding(
-        padding: const EdgeInsets.all(4),
+        padding: const EdgeInsets.symmetric(vertical: 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1003,7 +749,9 @@ class _Tools extends StatelessWidget {
               radius: MeTokens.innerRadius,
               child: GroupedRow(
                 title: '关注及黑名单',
-                leading: const IconTile(icon: AppIcons.forbiddenBold),
+                leading: const IconTile(
+                  icon: SolarIconsOutline.usersGroupRounded,
+                ),
                 onTap: () => _push(context, const FollowBlockPage()),
               ),
             ),
@@ -1014,7 +762,7 @@ class _Tools extends StatelessWidget {
                 child: GroupedRow(
                   key: const ValueKey('me-settings'),
                   title: '设置',
-                  leading: const IconTile(icon: AppIcons.settingsBold),
+                  leading: const IconTile(icon: AppIcons.settings),
                   dot: appUpdater.hasUpdate || !appearance.styleDotSeen,
                   onTap: () => Navigator.of(context).pushNamed('/settings'),
                 ),
@@ -1024,7 +772,7 @@ class _Tools extends StatelessWidget {
               radius: MeTokens.innerRadius,
               child: GroupedRow(
                 title: '支持开发',
-                leading: const IconTile(icon: AppIcons.supportBold),
+                leading: const IconTile(icon: SolarIconsOutline.handHeart),
                 onTap: () => _push(context, const SupportPage()),
               ),
             ),
@@ -1035,122 +783,34 @@ class _Tools extends StatelessWidget {
   }
 }
 
-/// 二级路由仍保留原有纸面身份与四个入口。
 class MeBody extends StatelessWidget {
   final bool withIdentity;
   const MeBody({super.key, this.withIdentity = false, this.repository});
   final SpaceRepository? repository;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: chhSession,
-    builder: (context, _) {
-      final me = chhSession.badges;
-      final logged = chhSession.loggedIn;
-      final expired = logged && chhSession.currentExpired;
-      final t = AppTokens.of(context);
-      final name = logged ? (me.userName ?? '已登录') : '登录 CHH';
-      if (withIdentity && t.style == AppearanceStyle.misty) {
-        return _ProfileMe(fallback: true, repository: repository ?? spaceRepo);
-      }
-      return ListView(
-        padding: const EdgeInsets.only(bottom: 40),
-        children: [
-          if (withIdentity)
-            GroupedSection(
-              children: [
-                AccountIdentityRow(
-                  name: name,
-                  title: logged
-                      ? _MeAccountName(
-                          name: name,
-                          uid: me.uid,
-                          style: AppType.title2.copyWith(color: t.text),
-                        )
-                      : null,
-                  avatarUrl: logged ? me.avatarUrl : null,
-                  detail: expired
-                      ? '登录已失效'
-                      : logged
-                      ? (me.uid == null ? null : 'UID ${me.uid}')
-                      : null,
-                  trailing: expired
-                      ? _MeLoginButton(me: me, expired: true)
-                      : logged && me.uid != null
-                      ? const _MeHomeLabel()
-                      : null,
-                  onTap: !logged
-                      ? () => Navigator.of(context).pushNamed('/login')
-                      : me.uid == null
-                      ? null
-                      : () => _push(context, UserPage(uid: me.uid!)),
-                ),
-              ],
-            ),
-          if (logged && withIdentity)
-            Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: EntryGrid(
-                tiles: [
-                  EntryTile(
-                    icon: AppIcons.articleBold,
-                    label: '我的帖子',
-                    onTap: () => _push(context, const MyThreadsPage()),
-                  ),
-                  EntryTile(
-                    icon: AppIcons.bookmarkFilled,
-                    label: '我的收藏',
-                    onTap: () => _push(context, const FavoritesPage()),
-                  ),
-                  EntryTile(
-                    icon: AppIcons.creditsBold,
-                    label: '积分记录',
-                    onTap: () => _push(context, const CreditLogPage()),
-                  ),
-                  EntryTile(
-                    icon: AppIcons.medalBold,
-                    label: '勋章',
-                    onTap: () => _push(context, const MedalsPage()),
-                  ),
-                ],
-              ),
-            ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpace.groupInset,
-              MeTokens.cardGap,
-              AppSpace.groupInset,
-              0,
-            ),
-            child: _Tools(),
-          ),
-          const _Colophon(),
-        ],
-      );
-    },
-  );
+  Widget build(BuildContext context) => withIdentity
+      ? _ProfileMe(fallback: true, repository: repository ?? spaceRepo)
+      : ListView(
+          padding: const EdgeInsets.all(AppSpace.groupInset),
+          children: const [_Tools(), _Colophon()],
+        );
 }
 
 class _Colophon extends StatelessWidget {
-  const _Colophon({this.fixed = false});
-  final bool fixed;
+  const _Colophon();
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Padding(
-      padding: fixed
-          ? EdgeInsets.zero
-          : const EdgeInsets.symmetric(vertical: 40),
-      child: Center(
-        child: Text(
-          appDisplayName,
-          style: AppType.caption.copyWith(
-            color: AppTokens.of(context).text3.withValues(alpha: .55),
-            letterSpacing: 3.2,
-          ),
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return ExcludeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 36),
+        child: Center(
+          child: Text(appDisplayName, style: MeTokens.signature(t)),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 void _push(BuildContext context, Widget page) =>

@@ -50,6 +50,7 @@ class ThreadSummary {
   final String? lastPostTimeRaw;
   final bool hasImages;
   final bool sticky;
+  final bool siteSticky;
 
   /// guide / 搜索结果里带的所属版块
   final String? forumName;
@@ -74,6 +75,7 @@ class ThreadSummary {
     this.lastPostTimeRaw,
     this.hasImages = false,
     this.sticky = false,
+    this.siteSticky = false,
     this.forumName,
     this.forumFid,
     this.snippet,
@@ -116,7 +118,7 @@ sealed class ContentBlock {
   const ContentBlock();
 }
 
-enum ContentFont { serif, monospace, kai }
+enum ContentFont { serif, monospace, kai, fangsong }
 
 enum ContentAlignment { left, center, right, justify }
 
@@ -1137,7 +1139,8 @@ class NewsItem {
   final int tid;
   final String title;
 
-  const NewsItem({required this.tid, required this.title});
+  final String? timeRaw;
+  const NewsItem({required this.tid, required this.title, this.timeRaw});
 }
 
 /// 首页上半部分的编辑内容

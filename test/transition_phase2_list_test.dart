@@ -354,7 +354,8 @@ void main() {
         theme: buildAppTheme(Brightness.light),
         home: Scaffold(
           body: SizedBox(
-            height: 350,
+            // 16dp gap + 48dp header, leaving the fourth 100dp pin partly visible.
+            height: 368,
             child: BrowseThreadList(
               collapsePinned: true,
               pinnedMemoryKey: 'phase2-fixture',

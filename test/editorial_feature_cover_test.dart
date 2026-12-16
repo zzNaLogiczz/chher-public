@@ -1,8 +1,7 @@
 import 'dart:ui' as ui;
 
-import 'package:chh_app/data/editorial_cover_cache.dart';
 import 'package:chh_app/design/theme.dart';
-import 'package:chh_app/design/image_tokens.dart';
+import 'package:chh_app/design/home_tokens.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/design/shapes.dart';
 import 'package:chh_app/models/models.dart';
@@ -37,8 +36,7 @@ Future<void> seedImage(String url, int width, int height) async {
 }
 
 Widget cover(
-  PortalArticle article,
-  ValueNotifier<double> offset, {
+  PortalArticle article, {
   bool reduced = false,
   Brightness brightness = Brightness.light,
 }) => MaterialApp(
@@ -51,13 +49,11 @@ Widget cover(
       body: Center(
         child: SizedBox(
           width: 360,
-          height: 400,
           child: EditorialCover(
             article: article,
             heroTag: 'feature-test',
             eyebrow: '本期精选',
             fit: BoxFit.contain,
-            scrollOffset: offset,
           ),
         ),
       ),
@@ -66,118 +62,83 @@ Widget cover(
 );
 
 void main() {
-  test(
-    'portrait threshold includes 0.9 and excludes invalid or wide images',
-    () {
-      expect(isEditorialPortrait(const Size(100, 90)), isTrue);
-      expect(isEditorialPortrait(const Size(100, 89)), isFalse);
-      expect(isEditorialPortrait(const Size(0, 100)), isFalse);
-      expect(isEditorialPortrait(const Size(100, 150)), isTrue);
-    },
-  );
+  testWidgets('H2 keeps image, category, title and summary on one sheet', (
+    tester,
+  ) async {
+    const short = PortalArticle(aid: 919100, title: '部分.特别');
+    const long = PortalArticle(aid: 919101, title: '部分.特别', summary: '遍地开花,PC');
+    await tester.pumpWidget(cover(short));
+    final card = find.byType(EditorialCover);
+    final initialHeight = tester.getSize(card).height;
+    expect(find.text('部分。特别'), findsOneWidget);
+    final panel = find.byKey(const ValueKey('editorial-feature-panel'));
+    expect(
+      (tester.widget<DecoratedBox>(panel).decoration as BoxDecoration).color,
+      AppTokens.of(tester.element(panel)).sheet,
+    );
+    final image = find.byKey(const ValueKey('editorial-feature-photo'));
+    expect(find.descendant(of: panel, matching: image), findsOneWidget);
+    expect(
+      find.descendant(of: panel, matching: find.text('部分。特别')),
+      findsOneWidget,
+    );
+    expect(tester.getTopLeft(image).dx - tester.getTopLeft(panel).dx, 6);
+    // Every feature shares one frame, whatever shape its photo has.
+    expect(tester.getSize(image).aspectRatio, closeTo(4 / 3, .0001));
+    expect(
+      tester.getBottomLeft(image).dy,
+      lessThan(tester.getTopLeft(find.text('部分。特别')).dy),
+    );
+    expect(find.byType(ImageFiltered), findsNothing);
+    expect(find.byType(BackdropFilter), findsNothing);
+    await tester.pumpWidget(cover(long));
+    expect(find.text('遍地开花，PC'), findsOneWidget);
+    expect(tester.getSize(card).height, initialHeight + 6 + 15 * 1.6);
+    expect(tester.takeException(), isNull);
+  });
 
-  test('parallax follows 0.85 speed and stops at 24', () {
-    expect(editorialParallaxOffset(100), 15);
-    expect(editorialParallaxOffset(1000), 24);
-    expect(editorialParallaxOffset(-100), 0);
+  testWidgets('loading skeleton estimate matches a two-line feature card', (
+    tester,
+  ) async {
+    // 20 号标题约 16 字一行，15 号摘要约 21 字一行：各排满两行。
+    final article = PortalArticle(
+      aid: 919102,
+      title: '书' * 20,
+      summary: '摘' * 60,
+    );
+    await tester.pumpWidget(cover(article));
+    final height = tester.getSize(find.byType(EditorialCover)).height;
+    expect(
+      HomeFeatureTokens.estimatedHeight(360, TextScaler.noScaling),
+      moreOrLessEquals(height, epsilon: 1),
+    );
   });
 
   testWidgets(
-    'feature paints fallback once and reveals portrait without resizing',
+    'dark H2 uses one static dimmed portal cover and respects reduced motion',
     (tester) async {
-      const wide = 'https://static.chiphell.com/feature-test-wide.jpg';
-      const portrait = 'https://static.chiphell.com/feature-test-portrait.jpg';
-      const article = PortalArticle(
-        aid: 918722,
-        title: '封面测试',
-        categoryName: '散热器',
-        summary: '真实摘要',
-        coverUrl: wide,
-      );
-      final offset = ValueNotifier<double>(0);
-      await tester.runAsync(() async {
-        await seedImage(wide, 400, 160);
-        await seedImage(portrait, 400, 600);
-      });
-      await tester.pumpWidget(cover(article, offset));
-      await tester.pumpAndSettle();
-      final photoFinder = find.byKey(const ValueKey('editorial-feature-photo'));
-      dynamic painter() => tester.widget<CustomPaint>(photoFinder).painter;
-      expect(painter().blur, isNotNull);
-      expect(painter().colorFilter, isNull);
-      final blurred = painter().blur;
-      final initialSize = tester.getSize(find.byType(EditorialCover));
-      expect(
-        tester.getTopLeft(find.text('本期精选')).dy,
-        greaterThan(tester.getTopLeft(find.byType(EditorialCover)).dy + 240),
-      );
-      expect(find.text('散热器'), findsOneWidget);
-      offset.value = 100;
-      await tester.pump();
-      final transform = tester.widget<Transform>(
-        find.byKey(const ValueKey('editorial-parallax')),
-      );
-      expect(transform.transform.getTranslation().y, 15);
-      expect(identical(painter().blur, blurred), isTrue);
-      await tester.runAsync(
-        () => editorialCoverCache.remember(article.aid, portrait),
-      );
-      await tester.pump();
-      expect(painter().portrait, isNotNull);
-      expect(painter().fade.duration, HomeCoverTokens.portraitFade);
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(painter().fade.value, closeTo(.5, .03));
-      await tester.pumpAndSettle();
-      expect(painter().fade.value, 1);
-      expect(tester.getSize(find.byType(EditorialCover)), initialSize);
-      expect(tester.binding.transientCallbackCount, 0);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      offset.dispose();
-      PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
-    },
-  );
-  testWidgets(
-    'dark feature keeps the wide fallback, applies the static filter and respects reduced motion',
-    (tester) async {
-      const wide = 'https://static.chiphell.com/feature-wide-existing.jpg';
-      const remembered = 'https://static.chiphell.com/feature-wide-body.jpg';
-      const article = PortalArticle(aid: 918723, title: '横图缓存', coverUrl: wide);
-      final offset = ValueNotifier<double>(160);
-      await tester.runAsync(() async {
-        await seedImage(wide, 400, 160);
-        await seedImage(remembered, 400, 300);
-        await editorialCoverCache.remember(article.aid, remembered);
-      });
+      const url = 'https://fixture.invalid/h2.png';
+      await tester.runAsync(() => seedImage(url, 585, 246));
       await tester.pumpWidget(
-        cover(article, offset, reduced: true, brightness: Brightness.dark),
+        cover(
+          const PortalArticle(aid: 918723, title: '横图', coverUrl: url),
+          reduced: true,
+          brightness: Brightness.dark,
+        ),
       );
       await tester.pumpAndSettle();
-      final dynamic painter = tester
-          .widget<CustomPaint>(
-            find.byKey(const ValueKey('editorial-feature-photo')),
-          )
-          .painter;
-      expect(painter.portrait, isNull);
-      expect(painter.wide, isNotNull);
-      expect(painter.colorFilter, ImageTokens.darkFilter);
-      final transform = tester.widget<Transform>(
-        find.byKey(const ValueKey('editorial-parallax')),
-      );
-      expect(transform.transform.getTranslation().y, 0);
+      final img = tester.widget<NetImage>(find.byType(NetImage));
+      expect(img.url, url);
+      expect(img.dimInDark, isTrue);
+      expect(find.byType(Hero), findsNothing);
+      expect(find.byType(ImageFiltered), findsNothing);
       expect(tester.binding.transientCallbackCount, 0);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      offset.dispose();
-      PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
     },
   );
   testWidgets(
     'feature title balances a short last line and stays inside at double text size',
     (tester) async {
-      const title = '甲乙丙丁戊己庚辛壬癸甲乙丙丁戊';
+      const title = '甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚';
       const article = PortalArticle(aid: 918724, title: title);
       const titleKey = ValueKey('editorial-balanced-title');
       for (final scale in [1.0, 2.0]) {
@@ -195,7 +156,6 @@ void main() {
                   body: Center(
                     child: SizedBox(
                       width: cardWidth,
-                      height: 400,
                       child: const EditorialCover(
                         article: article,
                         heroTag: 'balanced',
@@ -210,7 +170,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           final titleWidget = tester.widget<Text>(find.text(title));
-          final available = cardWidth - HomeCoverTokens.inset * 2;
+          final available = cardWidth - HomeFeatureTokens.padding.horizontal;
           final original = TextPainter(
             text: TextSpan(text: title, style: titleWidget.style),
             textDirection: TextDirection.ltr,
@@ -242,7 +202,7 @@ void main() {
       }
     },
   );
-  testWidgets('Hero corners meet the square header and retain the pop photo', (
+  testWidgets('Hero keeps 16dp image corners and retains the pop photo', (
     tester,
   ) async {
     const url = 'https://static.chiphell.com/feature-corner-flight.jpg';
@@ -286,7 +246,7 @@ void main() {
         .radius!;
     route.seek(.999);
     await tester.pump();
-    expect(flightRadius(), inExclusiveRange(0, AppRadii.lg * .002));
+    expect(flightRadius(), 16);
     route.seek(1);
     await tester.pumpAndSettle();
 
@@ -294,28 +254,18 @@ void main() {
     await tester.pump();
     await tester.pump();
     final featureState = tester.state(
-      find.ancestor(
-        of: paintedPhoto,
-        matching: find.byWidgetPredicate(
-          (widget) => widget.runtimeType.toString() == '_FeaturePhoto',
-        ),
-      ),
+      find.descendant(of: paintedPhoto, matching: find.byType(Image)),
     );
     route.seek(.999);
     await tester.pump();
-    expect(flightRadius(), inExclusiveRange(0, AppRadii.lg * .002));
+    expect(flightRadius(), 16);
     route.seek(.984);
     await tester.pump(const Duration(milliseconds: 16));
-    expect(flightRadius(), lessThan(AppRadii.lg * .02));
+    expect(flightRadius(), 16);
     expect(featureState.mounted, isTrue);
     expect(
       tester.state(
-        find.ancestor(
-          of: paintedPhoto,
-          matching: find.byWidgetPredicate(
-            (widget) => widget.runtimeType.toString() == '_FeaturePhoto',
-          ),
-        ),
+        find.descendant(of: paintedPhoto, matching: find.byType(Image)),
       ),
       same(featureState),
     );

@@ -10,6 +10,7 @@ import '../design/loading_tokens.dart';
 import '../design/icons.dart';
 import '../design/thread_row_tokens.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/typography.dart';
 import '../widgets/expressive_controls.dart' show ExpressiveVisibility;
 import 'press.dart';
@@ -69,12 +70,7 @@ class SearchCapsule extends StatelessWidget {
             right: 0,
             child: DecoratedBox(
               key: surfaceKey,
-              decoration: BoxDecoration(
-                color: onLac
-                    ? const Color.fromRGBO(255, 248, 245, .16)
-                    : t.fill,
-                borderRadius: BorderRadius.circular(AppRadii.full),
-              ),
+              decoration: AppFaces.well(t, radius: 99),
             ),
           ),
           Row(
@@ -164,15 +160,7 @@ class SearchClearButton extends StatelessWidget {
         semanticLabel: '清除搜索',
         child: SizedBox.square(
           dimension: 44,
-          child: Center(
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: t.text3, shape: BoxShape.circle),
-              child: SizedBox.square(
-                dimension: 22,
-                child: Icon(AppIcons.dismiss, size: 14, color: t.bg),
-              ),
-            ),
-          ),
+          child: Center(child: Icon(AppIcons.close, size: 20, color: t.text3)),
         ),
       ),
     );

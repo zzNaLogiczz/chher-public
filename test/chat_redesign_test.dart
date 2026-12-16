@@ -1,15 +1,14 @@
 import 'dart:async';
 
 import 'package:chh_app/design/chat_tokens.dart';
-import 'package:chh_app/design/composer_tokens.dart';
+import 'package:chh_app/design/icons.dart';
+import 'package:chh_app/design/surfaces.dart';
 import 'package:chh_app/design/motion.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/models/models.dart';
 import 'package:chh_app/pages/pm_thread_page.dart';
-import 'package:chh_app/ui/app_button.dart';
 import 'package:chh_app/ui/chat.dart';
-import 'package:chh_app/widgets/composer/composer_tool_strip.dart';
 import 'package:chh_app/widgets/avatar_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -71,42 +70,56 @@ void main() {
     expect(chatShowsTimestamp(first, message('2026-11-15 10:30')), isFalse);
   });
 
-  testWidgets(
-    'adjacent messages join corners and only group tails show avatars',
-    (tester) async {
-      phone(tester);
-      await showPm(tester, _GroupedMessages());
-      final bubbles = tester
-          .widgetList<ChatBubble>(find.byType(ChatBubble))
-          .toList();
-      expect(bubbles.length, 4);
-      expect(bubbles[0].joinsNext, isTrue);
-      expect(bubbles[1].joinsPrevious, isTrue);
-      expect(bubbles[1].joinsNext, isFalse);
-      expect(bubbles[2].joinsPrevious, isFalse);
-      expect(
-        find.byKey(const ValueKey('pm-time-2026-11-15 10:00')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('pm-time-2026-11-15 10:10')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('pm-time-2026-11-15 10:21')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widgetList<AvatarImage>(find.byType(AvatarImage))
-            .where((a) => a.size == ChatTokens.avatar)
-            .length,
-        2,
-      );
-      expect(find.text('对方'), findsOneWidget);
-      expect(tester.binding.transientCallbackCount, 0);
-    },
-  );
+  testWidgets('adjacent bubbles align with avatars only at group starts', (
+    tester,
+  ) async {
+    phone(tester);
+    await showPm(tester, _GroupedMessages());
+    final bubbles = tester
+        .widgetList<ChatBubble>(find.byType(ChatBubble))
+        .toList();
+    expect(bubbles.length, 4);
+    final avatars = find.byWidgetPredicate(
+      (w) => w is AvatarImage && w.size == 32,
+    );
+    expect(avatars, findsNWidgets(2));
+    expect(
+      find.byWidgetPredicate((w) => w is AvatarImage && w.size == 24),
+      findsOneWidget,
+    );
+    for (final i in [0, 2]) {
+      final bubble = tester.getRect(find.byWidget(bubbles[i]));
+      final avatar = tester.getRect(avatars.at(i ~/ 2));
+      expect(avatar.top, bubble.top);
+      expect(avatar.right + 8, bubble.left);
+    }
+    expect(
+      tester.getTopLeft(find.byWidget(bubbles[0])).dx,
+      tester.getTopLeft(find.byWidget(bubbles[1])).dx,
+    );
+    expect(tester.getTopRight(find.byWidget(bubbles[3])).dx, 390 - 20);
+    expect(
+      find.byKey(const ValueKey('pm-time-2026-11-15 10:00')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('pm-time-2026-11-15 10:10')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('pm-time-2026-11-15 10:21')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widgetList<AvatarImage>(find.byType(AvatarImage))
+          .where((a) => a.size == ChatTokens.avatar)
+          .length,
+      2,
+    );
+    expect(find.text('对方'), findsOneWidget);
+    expect(tester.binding.transientCallbackCount, 0);
+  });
 
   testWidgets('slow initial conversation still opens at the latest message', (
     tester,
@@ -158,21 +171,21 @@ void main() {
     await showPm(tester, repo);
     final panel = find.byKey(const ValueKey('pm-composer'));
     final field = find.byKey(const ValueKey('pm-input'));
-    final strip = find.byType(ComposerToolStrip);
+    final send = find.byKey(const ValueKey('pm-send'));
     final list = find.byType(CustomScrollView);
     final latest = find.text('本地私信 29');
     final position = tester.widget<CustomScrollView>(list).controller!.position;
     final docked = tester.getRect(panel);
     final editor = tester.getRect(field);
-    final toolbar = tester.getRect(strip);
-    expect(docked, const Rect.fromLTRB(0, 724, 390, 844));
-    expect(editor, const Rect.fromLTRB(20, 730, 376, 774));
-    expect(toolbar, const Rect.fromLTRB(0, 774, 390, 826));
-    expect(toolbar.height, ComposerTokens.strip);
-    expect(tester.getRect(list).bottom, docked.top);
-    expect(tester.widget<TextField>(field).style!.fontSize, 15.5);
+    final button = tester.getRect(send);
+    expect(docked, const Rect.fromLTRB(16, 768, 374, 820));
+    expect(editor, const Rect.fromLTRB(70, 772, 320, 816));
+    expect(button, const Rect.fromLTRB(324, 772, 368, 816));
+    expect(button.center.dy, editor.center.dy);
+    expect(tester.getRect(list).bottom, docked.top - 8);
+    expect(tester.widget<TextField>(field).style!.fontSize, 15);
     expect(tester.widget<TextField>(field).style!.height, 1.5);
-    expect(find.text('回复 对方'), findsOneWidget);
+    expect(find.text('发私信…'), findsOneWidget);
     expect(find.text('按住说话'), findsNothing);
     expect(latest.hitTestable(), findsOneWidget);
     final latestGap = docked.top - tester.getBottomRight(latest).dy;
@@ -181,20 +194,20 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     tester.view.padding = FakeViewPadding.zero;
     await tester.pumpAndSettle();
-    expect(tester.getRect(panel).bottom, 844 - 280);
-    expect(tester.getRect(panel).height, 102);
-    expect(tester.getRect(list).bottom, tester.getRect(panel).top);
+    expect(tester.getRect(panel).bottom, 844 - 280 - 6);
+    expect(tester.getRect(panel).height, 52);
+    expect(tester.getRect(list).bottom, tester.getRect(panel).top - 8);
 
     await tester.enterText(field, '第一行\n第二行');
     await tester.pumpAndSettle();
-    expect(tester.getSize(field).height, closeTo(67, 1));
-    expect(tester.getRect(list).bottom, tester.getRect(panel).top);
+    expect(tester.getSize(field).height, closeTo(65, 1));
+    expect(tester.getRect(list).bottom, tester.getRect(panel).top - 8);
     await tester.enterText(field, List.filled(5, '一行私信').join('\n'));
     await tester.pumpAndSettle();
     final grown = tester.getRect(panel);
-    expect(tester.getSize(field).height, closeTo(136.25, 2));
-    expect(grown.bottom, 844 - 280);
-    expect(tester.getRect(list).bottom, grown.top);
+    expect(tester.getSize(field).height, closeTo(135, 1));
+    expect(grown.bottom, 844 - 280 - 6);
+    expect(tester.getRect(list).bottom, grown.top - 8);
     expect(position.pixels, closeTo(position.maxScrollExtent, .5));
     expect(
       grown.top - tester.getBottomRight(latest).dy,
@@ -210,7 +223,7 @@ void main() {
     tester.view.padding = tester.view.viewPadding;
     await tester.pumpAndSettle();
     expect(tester.getRect(panel), docked);
-    expect(tester.getRect(list).bottom, docked.top);
+    expect(tester.getRect(list).bottom, docked.top - 8);
     expect(position.pixels, closeTo(position.maxScrollExtent, .5));
     expect(repo.sends, 0);
   });
@@ -273,7 +286,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<AppButton>(find.byKey(const ValueKey('pm-send')))
+            .widget<IconButton>(find.byKey(const ValueKey('pm-send')))
             .onPressed,
         isNull,
       );
@@ -292,7 +305,7 @@ void main() {
       expect(find.text('原来的消息'), findsOneWidget);
       expect(
         tester
-            .widget<AppButton>(find.byKey(const ValueKey('pm-send')))
+            .widget<IconButton>(find.byKey(const ValueKey('pm-send')))
             .onPressed,
         isNotNull,
       );
@@ -397,7 +410,7 @@ void main() {
         final tokens = tokensFor(brightness, style);
         expect(
           tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
-          tokens.grouped,
+          tokens.canvas,
         );
         for (final bubble in tester.widgetList<ChatBubble>(
           find.byType(ChatBubble),
@@ -409,52 +422,45 @@ void main() {
               )
               .style!
               .color!;
-          final background =
-              (tester
-                          .widget<DecoratedBox>(
-                            find.descendant(
-                              of: bubbleFinder,
-                              matching: find.byType(DecoratedBox),
-                            ),
-                          )
-                          .decoration
-                      as BoxDecoration)
-                  .color!;
+          final decoration =
+              tester
+                      .widget<DecoratedBox>(
+                        find.descendant(
+                          of: bubbleFinder,
+                          matching: find.byType(DecoratedBox),
+                        ),
+                      )
+                      .decoration
+                  as BoxDecoration;
+          expect(
+            decoration,
+            bubble.mine
+                ? AppFaces.satin(tokens, bubble: true, radius: 22)
+                : AppFaces.sheet(tokens),
+          );
           final a = foreground.computeLuminance();
-          final b = background.computeLuminance();
-          final contrast = a > b
-              ? (a + .05) / (b + .05)
-              : (b + .05) / (a + .05);
-          expect(contrast, greaterThanOrEqualTo(4.5));
-        }
-        await tester.enterText(find.byKey(const ValueKey('pm-input')), '不发送');
-        await tester.pumpAndSettle();
-        final send = find.byKey(const ValueKey('pm-send'));
-        final label = tester.widget<Text>(
-          find.descendant(of: send, matching: find.text('发送')),
-        );
-        final surface =
-            tester
-                    .widget<DecoratedBox>(
-                      find.descendant(
-                        of: send,
-                        matching: find.byKey(AppButton.surfaceKey),
-                      ),
-                    )
-                    .decoration
-                as BoxDecoration;
-        final foreground = label.style!.color!;
-        final backgrounds =
-            (surface.gradient as LinearGradient?)?.colors ?? [surface.color!];
-        expect(foreground, tokens.onAccent);
-        for (final background in backgrounds) {
-          final a = foreground.computeLuminance();
-          final b = background.computeLuminance();
+          final b = decoration.color!.computeLuminance();
           expect(
             a > b ? (a + .05) / (b + .05) : (b + .05) / (a + .05),
             greaterThanOrEqualTo(4.5),
           );
         }
+        await tester.enterText(find.byKey(const ValueKey('pm-input')), '不发送');
+        await tester.pumpAndSettle();
+        final send = find.byKey(const ValueKey('pm-send'));
+        final button = tester.widget<IconButton>(send);
+        expect(button.color, tokens.text);
+        expect((button.icon as Icon).icon, AppIcons.send);
+        final composer = tester.widget<DecoratedBox>(
+          find.byKey(const ValueKey('pm-composer')),
+        );
+        expect(composer.decoration, AppFaces.floating(tokens, radius: 26));
+        final a = button.color!.computeLuminance();
+        final b = tokens.floating.computeLuminance();
+        expect(
+          a > b ? (a + .05) / (b + .05) : (b + .05) / (a + .05),
+          greaterThanOrEqualTo(4.5),
+        );
         await tester.enterText(find.byKey(const ValueKey('pm-input')), '');
         FocusManager.instance.primaryFocus?.unfocus();
         await tester.pumpAndSettle();

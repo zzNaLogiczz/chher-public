@@ -60,7 +60,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
       expect(scroll.offset, 0, reason: 'arrival frame $frame');
     }
-    expect(find.text('《本地标题0》').hitTestable(), findsOneWidget);
+    expect(find.text('本地标题0').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -82,29 +82,17 @@ void main() {
               await tester.tap(find.text('私信').hitTestable().first);
               await tester.pumpAndSettle();
             }
-            final scaffold = tester.widget<LacquerTabScaffold>(
-              find.byType(LacquerTabScaffold).hitTestable(),
-            );
             final header = find.byKey(const ValueKey('tab-shared-header'));
             final headerBottom = tester.getBottomLeft(header).dy;
             final label = find.descendant(
               of: find.byType(LacquerTabScaffold).hitTestable(),
               matching: find.byKey(const ValueKey('message-filter-row')),
             );
-            if (style == AppearanceStyle.misty) {
-              final text = find
-                  .descendant(of: label, matching: find.byType(Text))
-                  .first;
-              expect(tester.getTopLeft(text).dy - headerBottom, closeTo(20, 1));
-            } else {
-              final row = find
-                  .descendant(of: label, matching: find.byType(Row))
-                  .first;
-              expect(
-                tester.getTopLeft(row).dy - headerBottom - scaffold.seamOverlap,
-                greaterThanOrEqualTo(22),
-              );
-            }
+            final row = find
+                .descendant(of: label, matching: find.byType(Row))
+                .first;
+            expect(tester.getTopLeft(row).dy - headerBottom, 4);
+            expect(tester.getSize(row).height, 44);
             expect(tester.takeException(), isNull);
           }
         },

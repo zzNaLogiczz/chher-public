@@ -116,8 +116,10 @@ Future<GlobalKey<NavigatorState>> _mount(
                 );
               },
               child: SizedBox(
-                width: mainFeature ? 768 : 220,
-                height: mainFeature ? HomeTokens.featureHeight(800) : 240,
+                // A phone-width feature; the 4:3 photo must fit the 600 high
+                // test surface with its caption.
+                width: mainFeature ? 360 : 220,
+                height: mainFeature ? null : 240,
                 child: EditorialCover(
                   article: _cover,
                   heroTag: 'handoff-cover',
@@ -385,7 +387,14 @@ void main() {
         await tester.pump(delay);
         result.complete(const ThreadContent(900001, '论坛原文'));
         await tester.pumpAndSettle();
-        expect(find.text('本期精选'), findsNothing);
+        expect(find.text('本期精选').hitTestable(), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(ArticlePage),
+            matching: find.text('本期精选'),
+          ),
+          findsNothing,
+        );
         await _expectCleanHandoff(tester, nav);
         expect(find.text('本期精选'), findsOneWidget);
         expect(
@@ -457,8 +466,9 @@ void main() {
     nav.currentState!.pop();
     await tester.pump();
     await tester.pump();
-    final photos = find.byWidgetPredicate(
-      (widget) => widget.runtimeType.toString() == '_FeaturePhoto',
+    final photos = find.descendant(
+      of: find.byKey(const ValueKey('editorial-feature-photo')),
+      matching: find.byType(Image),
     );
     expect(photos, findsOneWidget);
     final first = tester.state(photos);

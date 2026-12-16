@@ -57,7 +57,7 @@ void main() {
     await tester.pumpWidget(app(const GroupedRow(title: 'QQ', value: '未填写')));
     final rowRight = tester.getTopRight(find.byType(GroupedRow)).dx;
     final valueRight = tester.getTopRight(find.text('未填写')).dx;
-    expect(valueRight, moreOrLessEquals(rowRight - 12, epsilon: 1));
+    expect(valueRight, moreOrLessEquals(rowRight - 16, epsilon: 1));
   });
 
   testWidgets('tappable rows show a chevron and paint the pressed color', (
@@ -91,9 +91,7 @@ void main() {
     expect(tester.getSize(find.byType(GroupedRow)).height, 44);
   });
 
-  testWidgets('icon tile uses the theme accent on its tinted square', (
-    tester,
-  ) async {
+  testWidgets('entry uses a secondary icon without a tile', (tester) async {
     await tester.pumpWidget(
       app(
         const Align(
@@ -108,7 +106,7 @@ void main() {
     );
     expect(
       tester.widget<Icon>(find.byIcon(AppIcons.bookmarkFilled)).color,
-      AppTokens.of(tester.element(find.byType(IconTile))).accent,
+      AppTokens.of(tester.element(find.byType(IconTile))).text2,
     );
   });
 

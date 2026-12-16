@@ -5,6 +5,7 @@ import '../data/image_disk_cache.dart';
 import '../design/brand.dart';
 import '../design/motion.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../ui/feedback.dart';
 import 'cached_net_image.dart';
 import 'net_image.dart';
@@ -20,8 +21,11 @@ class AvatarFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox.square(
     dimension: size,
-    child: ClipOval(
-      child: ColoredBox(color: AppTokens.of(context).surface2, child: child),
+    child: DecoratedBox(
+      decoration: AppFaces.ring(AppTokens.of(context), radius: size / 2),
+      child: ClipOval(
+        child: ColoredBox(color: AppTokens.of(context).surface2, child: child),
+      ),
     ),
   );
 }

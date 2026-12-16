@@ -1,6 +1,7 @@
 import 'package:chh_app/design/forum_icons.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/painting.dart';
 import 'package:solar_icons/solar_icons.dart';
 
 void main() {
@@ -13,7 +14,7 @@ void main() {
     '原创分享(新)': SolarIconsOutline.boxMinimalistic,
     '家居': SolarIconsOutline.sofa_2,
     '相关讨论': SolarIconsOutline.chatSquare,
-    '电脑讨论(新)': SolarIconsOutline.cpuBolt,
+    '电脑讨论(新)': SolarIconsOutline.display,
     '新品”纽斯”': SolarIconsOutline.starsMinimalistic,
     '建议意见及投诉': SolarIconsOutline.mailbox,
     '举报专区': SolarIconsOutline.flag,
@@ -29,9 +30,9 @@ void main() {
     '自由水世界2025': SolarIconsOutline.cupHot,
     '2027 桌搭装机赛': SolarIconsOutline.cupStar,
     '活动区归档': SolarIconsOutline.archiveDown,
-    '电脑讨论(新)': SolarIconsOutline.cpuBolt,
+    '电脑讨论(新)': SolarIconsOutline.display,
     '水冷散热': SolarIconsOutline.layersMinimalistic,
-    '摄影': SolarIconsOutline.layersMinimalistic,
+    '摄影': SolarIconsOutline.camera,
     '': SolarIconsOutline.layersMinimalistic,
   };
   for (final entry in renamedForums.entries) {
@@ -106,13 +107,26 @@ void main() {
     AppTokens.mistyDark,
   ]) {
     test('${t.style} dark=${t.isDark} uses only category title tint slots', () {
+      final red = t.style == AppearanceStyle.cinnabar;
       final cases = {
-        '讨论区': t.tintDai,
-        '互动区': t.tintTan,
-        '分享区': t.tintCi,
-        '站务区': t.tintMo,
+        '讨论区': t.isDark ? const Color(0xffbaa7ff) : const Color(0xff8e4ec6),
+        '互动区': t.isDark
+            ? const Color(0xffff977d)
+            : red
+            ? const Color(0xffc2410c)
+            : const Color(0xffe5590a),
+        '分享区': t.isDark
+            ? const Color(0xff0bd8b6)
+            : red
+            ? const Color(0xff2b8a6e)
+            : const Color(0xff12a594),
+        '站务区': t.isDark
+            ? const Color(0xff70b8ff)
+            : red
+            ? const Color(0xff3b6bb0)
+            : const Color(0xff0d74ce),
         '未知分区': t.tintZhe,
-        '收藏': t.tintZhe,
+        '收藏': t.isDark ? const Color(0xffbaa7ff) : const Color(0xff8e4ec6),
         '': t.tintZhe,
       };
       for (final entry in cases.entries) {
@@ -121,9 +135,9 @@ void main() {
       }
       for (final separator in ['-', '－', '—']) {
         expect(forumCategoryTint('数码区 $separator 讨论与分享', t), t.tintZhe);
-        expect(forumCategoryTint('互动区 $separator 讨论与分享', t), t.tintTan);
-        expect(forumCategoryTint('分享区 $separator 站务与互动', t), t.tintCi);
-        expect(forumCategoryTint('站务区 $separator 讨论与互动', t), t.tintMo);
+        expect(forumCategoryTint('互动区 $separator 讨论与分享', t), cases['互动区']);
+        expect(forumCategoryTint('分享区 $separator 站务与互动', t), cases['分享区']);
+        expect(forumCategoryTint('站务区 $separator 讨论与互动', t), cases['站务区']);
       }
     });
   }

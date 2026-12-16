@@ -55,21 +55,21 @@ void main() {
               ),
             );
             await tester.pumpAndSettle();
-            expect(find.text('6万 主题', findRichText: true), findsOneWidget);
+            expect(
+              find.text('6万 主题 · 昨天 17:42', findRichText: true),
+              findsOneWidget,
+            );
             final name = tester.getRect(find.text('电脑讨论'));
-            final activity = tester.getRect(find.text('昨天 17:42'));
-            final count = tester.getRect(
-              find.byKey(const ValueKey('forum-count-1')),
+            final metadata = find.byKey(const ValueKey('forum-count-1'));
+            final line = tester.getRect(metadata);
+            expect(line.top, greaterThanOrEqualTo(name.bottom));
+            expect(line.left, name.left);
+            expect(line.left, 72);
+            expect(tester.widget<Text>(metadata).maxLines, 1);
+            expect(
+              tester.widget<Text>(metadata).semanticsLabel,
+              '60000 个主题，昨天 17:42',
             );
-            expect(activity.top, greaterThanOrEqualTo(name.bottom));
-            expect(activity.left, greaterThanOrEqualTo(name.left));
-            expect(count.left, greaterThan(name.right));
-            final row = tester.getRect(
-              find.byKey(const ValueKey('forum-row-1')),
-            );
-            expect(count.right, closeTo(row.right - 14, .1));
-            expect(count.center.dy, lessThan(activity.center.dy));
-            expect(find.text('昨天 17:42'), findsOneWidget);
             expect(
               find.byKey(const ValueKey('forum-activity-1')),
               findsNothing,
@@ -80,7 +80,7 @@ void main() {
               findsNothing,
             );
             expect(find.text('电'), findsNothing);
-            expect(find.byIcon(SolarIconsOutline.cpuBolt), findsOneWidget);
+            expect(find.byIcon(SolarIconsOutline.display), findsOneWidget);
             expect(find.text('2 个版块'), findsOneWidget);
             expect(tester.binding.transientCallbackCount, 0);
             expect(tester.takeException(), isNull);

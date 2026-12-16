@@ -1,4 +1,5 @@
 import 'package:chh_app/design/motion.dart';
+import 'package:chh_app/design/surfaces.dart';
 import 'package:chh_app/design/thread_page_tokens.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
@@ -105,7 +106,13 @@ Future<AnimationController> _openNotice(
     if (controller != null && controller.isAnimating) {
       await tester.pump();
       expect(gotoReads, 1);
-      expect(target.hitTestable(), findsOneWidget);
+      final visible = openingFeedback
+          ? target
+          : find.descendant(
+              of: target,
+              matching: find.textContaining('本地楼层2，'),
+            );
+      expect(visible.hitTestable(), findsOneWidget);
       return controller;
     }
   }
@@ -139,6 +146,7 @@ void main() {
       'notice reply fades in 1.6 seconds without replay reduced=$reduced',
       (tester) async {
         final controller = await _openNotice(tester, reduced: reduced);
+        // Replies sit on the canvas, so the highlight fades back into it.
         final high = Color.alphaBlend(
           AppTokens.light.accentFill,
           AppTokens.light.bg,
@@ -205,23 +213,26 @@ void main() {
           .toList();
       await show(0);
       final original = backgrounds();
-      expect(original, [tokens.surface, Colors.transparent]);
+      // The opening post sits on the page, so its wells recess into the canvas.
+      final well = AppFaces.canvasWell(tokens);
+      expect(original, [well, well]);
+      final base = well;
       await show(1);
       final highlighted = backgrounds();
       expect(
         highlighted.first,
-        isSameColorAs(Color.alphaBlend(tokens.accentFill, tokens.surface)),
+        isSameColorAs(Color.alphaBlend(tokens.accentFill, base)),
       );
       expect(
         highlighted.last,
-        isSameColorAs(Color.alphaBlend(tokens.fill3, tokens.bg)),
+        isSameColorAs(Color.alphaBlend(tokens.fill3, base)),
       );
       expect(highlighted.every((c) => c.a == 1), isTrue);
       await show(.5);
       final fading = backgrounds();
       expect(
         fading.first,
-        isSameColorAs(Color.lerp(tokens.surface, highlighted.first, .5)!),
+        isSameColorAs(Color.lerp(base, highlighted.first, .5)!),
       );
       await show(0);
       expect(backgrounds(), original);
@@ -230,7 +241,7 @@ void main() {
   }
 
   testWidgets(
-    'opening rating panel shares the 1.6s notice fade and restores surface',
+    'opening rating panel shares the 1.6s notice fade and restores its well',
     (tester) async {
       final controller = await _openNotice(
         tester,
@@ -253,22 +264,17 @@ void main() {
         return (panel.decoration! as BoxDecoration).color!;
       }
 
-      final high = Color.alphaBlend(
-        AppTokens.light.accentFill,
-        AppTokens.light.surface,
-      );
+      final base = AppFaces.canvasWell(AppTokens.light);
+      final high = Color.alphaBlend(AppTokens.light.accentFill, base);
       final position = tester
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
       expect(position.extentBefore, greaterThan(0));
       expect(panelColor(), isSameColorAs(high));
       await _at(tester, controller, 800);
-      expect(
-        panelColor(),
-        isSameColorAs(Color.lerp(AppTokens.light.surface, high, .5)!),
-      );
+      expect(panelColor(), isSameColorAs(Color.lerp(base, high, .5)!));
       await _at(tester, controller, 1600);
-      expect(panelColor(), isSameColorAs(AppTokens.light.surface));
+      expect(panelColor(), isSameColorAs(base));
       await tester.pump(const Duration(milliseconds: 1));
       expect(controller.isAnimating, isFalse);
       expect(tester.takeException(), isNull);

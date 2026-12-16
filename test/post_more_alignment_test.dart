@@ -46,11 +46,18 @@ void main() {
                         isOpening: true,
                         onMore: () => more++,
                       ),
-                      CommentMetaRow(
-                        timeLabel: '昨天',
+                      PostCard(
+                        post: const Post(
+                          pid: 8,
+                          floor: 2,
+                          author: '测试',
+                          timeRaw: '昨天',
+                          content: [TextBlock('正文')],
+                        ),
+                        isOpening: false,
+                        commentStyle: true,
                         onReply: () => reply++,
                         onMore: () => more++,
-                        moreKey: const ValueKey('more'),
                       ),
                     ],
                   ),
@@ -73,17 +80,19 @@ void main() {
         expect(opening.size, const Size(44, 44));
         expect(opening.center.dy, closeTo(author.center.dy, .01));
         expect(tester.getSize(icons.first), const Size(18, 18));
-        final compact = tester.getRect(find.byKey(const ValueKey('more')));
+        final compact = tester.getRect(
+          find.byKey(const ValueKey('post-more-8')),
+        );
         final target = tester.widget<HitSlopTarget>(
           find.ancestor(
-            of: find.byKey(const ValueKey('more')),
+            of: find.byKey(const ValueKey('post-more-8')),
             matching: find.byType(HitSlopTarget),
           ),
         );
-        expect(compact.size, const Size(34, 28));
+        expect(compact.size, const Size(18, 22));
         expect(compact.width + target.slop.horizontal, 44);
         expect(compact.height + target.slop.vertical, 44);
-        expect(compact.right, closeTo(306, .01));
+        expect(compact.right, closeTo(280, .01));
         final dots = find.descendant(
           of: find.byType(CommentMoreButton),
           matching: find.byWidgetPredicate(
@@ -97,7 +106,7 @@ void main() {
         for (final dot in dots.evaluate()) {
           expect((dot.renderObject as RenderBox).size, const Size(3, 3));
         }
-        final replyRect = tester.getRect(find.text('回复'));
+        final replyRect = tester.getRect(find.text('测试'));
         expect(compact.center.dy, closeTo(replyRect.center.dy, 2));
         for (final point in [
           Offset(compact.left + 1, compact.center.dy),
@@ -109,7 +118,7 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(more, 4);
-        await tester.tap(find.text('回复'));
+        await tester.tap(find.text('正文'));
         await tester.pumpAndSettle();
         expect(reply, 1);
         expect(more, 4);
@@ -160,8 +169,16 @@ void main() {
                           children: [
                             for (final card in [
                               if (lazy) ...[
+                                PostCard.header(
+                                  post: post,
+                                  isOpening: false,
+                                  commentStyle: mode != 'floors',
+                                  nested: mode == 'nested',
+                                  onMore: () => more++,
+                                ),
                                 PostCard.block(
                                   post: post,
+                                  onReply: () => replies++,
                                   isOpening: false,
                                   commentStyle: mode != 'floors',
                                   nested: mode == 'nested',
@@ -199,34 +216,21 @@ void main() {
                 ),
               );
               await tester.pumpAndSettle();
-              final meta = tester.getRect(find.byType(CommentMetaRow));
-              final body = tester.getRect(find.byType(RichContentText));
-              final menu = tester.getRect(find.byType(CommentMoreButton));
-              final reply = tester.getRect(
+              final body = tester.getRect(
                 find.byKey(const ValueKey('comment-reply-8')),
               );
+              final menu = tester.getRect(find.byType(CommentMoreButton));
               final time = tester.getRect(find.text(timestamp));
-              expect(
-                meta.right,
-                closeTo(
-                  body.left +
-                      tester
-                          .renderObject<RenderBox>(find.byType(RichContentText))
-                          .constraints
-                          .maxWidth,
-                  .01,
-                ),
-              );
-              expect(menu.right, closeTo(meta.right + 6, .01));
-              expect(menu.size, const Size(34, 28));
-              expect(menu.center.dy, closeTo(reply.center.dy, .01));
-              expect(menu.left, greaterThan(reply.right));
-              expect(reply.left - time.right, closeTo(16, .01));
-              expect(time.center.dy, closeTo(reply.center.dy, 1));
+              expect(menu.right, closeTo(body.right, .01));
+              expect(menu.size, const Size(18, 22));
+              expect(menu.center.dy, lessThan(body.top));
+              expect(menu.left, greaterThanOrEqualTo(time.right));
               if (mode == 'floors') {
-                final floor = tester.getRect(find.text('#12'));
-                expect(floor.right + 16, closeTo(time.left, .01));
-                expect(floor.center.dy, closeTo(time.center.dy, .01));
+                expect(find.text('#12'), findsOneWidget);
+                expect(
+                  tester.getBottomLeft(find.text('#12')).dy,
+                  lessThanOrEqualTo(body.top),
+                );
               } else {
                 expect(find.text('#12'), findsNothing);
               }
@@ -240,7 +244,7 @@ void main() {
               await tester.pumpAndSettle();
               expect(more, previousMore + 1);
               expect(replies, previousReplies);
-              await tester.tap(find.text('回复'));
+              await tester.tap(find.byType(RichContentText));
               await tester.pumpAndSettle();
               expect(replies, previousReplies + 1);
               expect(tester.takeException(), isNull);

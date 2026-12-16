@@ -156,9 +156,9 @@ void main() {
             .evaluate()
             .map((element) => (element.widget as DecoratedBox).decoration)
             .whereType<BoxDecoration>()
-            .where((decoration) => decoration.color == tokens.fill)
+            .where((decoration) => decoration.color == tokens.pressed)
             .first;
-        expect(decoration.color, tokens.fill);
+        expect(decoration.color, tokens.pressed);
         expect(
           decoration.borderRadius,
           BorderRadius.circular(QuoteTokens.radius),

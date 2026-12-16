@@ -3,8 +3,10 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../design/icons.dart';
 import '../design/motion.dart';
 import '../design/forum_tokens.dart';
+import '../design/thread_page_tokens.dart';
 import '../design/tokens.dart';
 import '../design/typography.dart';
 import 'press.dart';
@@ -13,7 +15,7 @@ const double _visual = 38;
 const double _hit = 44;
 const double _iconSize = 20;
 
-/// 白色"玻璃"正圆按钮，默认视觉直径 38，命中区 44。
+/// 无底色顶栏按钮，默认视觉直径 38，命中区 44。
 class ChromeButton extends StatelessWidget {
   static const surfaceKey = ValueKey('chrome-button-surface');
 
@@ -21,15 +23,16 @@ class ChromeButton extends StatelessWidget {
   final String tooltip;
   final VoidCallback? onPressed;
 
-  /// 压在图片上时用深色玻璃 + 白色图标
+  /// 压在图片上时用白色图标
   final bool onImage;
+  final bool flat;
 
   /// 开关类按钮的开启态,图标改用强调色
   final bool selected;
   final int badgeCount;
   final double visualSize;
 
-  /// 压在漆面顶栏上时用奶白玻璃 + 奶白图标,不投影
+  /// 压在漆面顶栏上时用奶白图标,不投影
   final bool onLac;
 
   const ChromeButton({
@@ -38,11 +41,13 @@ class ChromeButton extends StatelessWidget {
     required this.tooltip,
     this.onPressed,
     this.onImage = false,
+    this.flat = false,
     this.selected = false,
     this.badgeCount = 0,
     this.onLac = false,
-    this.visualSize = _visual,
-  });
+    double? visualSize,
+  }) : visualSize =
+           visualSize ?? (flat ? ThreadPageTokens.chromeSize : _visual);
 
   @override
   Widget build(BuildContext context) {
@@ -67,15 +72,7 @@ class ChromeButton extends StatelessWidget {
               children: [
                 DecoratedBox(
                   key: surfaceKey,
-                  decoration: BoxDecoration(
-                    color: onImage
-                        ? t.glassOnImage
-                        : onLac
-                        ? const Color.fromRGBO(255, 248, 245, .16)
-                        : t.glass,
-                    shape: BoxShape.circle,
-                    boxShadow: onImage || onLac ? null : t.shadowE1,
-                  ),
+                  decoration: const BoxDecoration(),
                   child: SizedBox.square(
                     dimension: visualSize,
                     child: Icon(
@@ -116,72 +113,72 @@ class ChromeGroupItem {
   });
 }
 
-/// 同一侧多个操作合进一个 38 高胶囊,每格命中区 44,按下格内铺 `fill`。
+/// 同侧多个操作并排，每格命中区 44，按下格内铺 `fill`。
 class ChromeGroup extends StatelessWidget {
   static const surfaceKey = ValueKey('chrome-group-surface');
   static const double _inset = 4;
 
   final List<ChromeGroupItem> items;
   final bool onImage;
+  final bool flat;
 
-  /// 压在漆面顶栏上:奶白玻璃、无投影、图标奶白
+  /// 压在漆面顶栏上:无投影、图标奶白
   final bool onLac;
 
   const ChromeGroup({
     super.key,
     required this.items,
     this.onImage = false,
+    this.flat = false,
     this.onLac = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    final radius = BorderRadius.circular(AppRadii.full);
+    final height = flat ? ThreadPageTokens.chromeSize : _visual;
+    final radius = BorderRadius.circular(flat ? height / 2 : AppRadii.full);
+    final inset = (_hit - height) / 2;
+    final sideInset = flat ? _inset : 0.0;
     return SizedBox(
       height: _hit,
       child: Stack(
         children: [
           Positioned(
-            top: (_hit - _visual) / 2,
-            bottom: (_hit - _visual) / 2,
-            left: 0,
-            right: 0,
+            top: inset,
+            bottom: inset,
+            left: sideInset,
+            right: sideInset,
             child: DecoratedBox(
               key: surfaceKey,
-              decoration: BoxDecoration(
-                color: onImage
-                    ? t.glassOnImage
-                    : onLac
-                    ? const Color.fromRGBO(255, 248, 245, .16)
-                    : t.glass,
-                borderRadius: radius,
-                boxShadow: onImage || onLac ? null : t.shadowE1,
-              ),
+              decoration: const BoxDecoration(),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: _inset),
+            padding: EdgeInsets.symmetric(horizontal: flat ? 0 : _inset),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final item in items)
-                  Tooltip(
-                    message: item.tooltip,
-                    child: PressHighlight(
-                      onTap: item.onPressed,
-                      semanticLabel: item.tooltip,
-                      color: t.fill,
-                      paintInset: const EdgeInsets.symmetric(
-                        vertical: (_hit - _visual) / 2,
-                      ),
-                      borderRadius: radius,
-                      child: SizedBox.square(
-                        dimension: _hit,
+                for (final (index, item) in items.indexed)
+                  SizedBox.square(
+                    dimension: _hit,
+                    child: Tooltip(
+                      message: item.tooltip,
+                      child: PressHighlight(
+                        onTap: item.onPressed,
+                        semanticLabel: item.tooltip,
+                        color: t.fill,
+                        paintInset: EdgeInsets.fromLTRB(
+                          index == 0 ? sideInset * 2 : 0,
+                          inset,
+                          index == items.length - 1 ? sideInset * 2 : 0,
+                          inset,
+                        ),
+                        borderRadius: radius,
                         child: Stack(
                           alignment: Alignment.center,
                           children: [
-                            Icon(
+                            AppIcons.line(
                               item.icon,
                               size: _iconSize,
                               color: onLac

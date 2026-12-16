@@ -118,8 +118,8 @@ void main() {
           expect(radiusOf(tester, single), 22);
           final multi = surfaceOf(find.text('注册'));
           expect(tester.getSize(multi).height, 96);
-          expect(radiusOf(tester, multi), 18);
-          expect(radiusOf(tester, surfaceOf(find.text('两行'))), 18);
+          expect(radiusOf(tester, multi), 22);
+          expect(radiusOf(tester, surfaceOf(find.text('两行'))), 22);
           expect(tester.takeException(), isNull);
         },
       );
@@ -146,7 +146,7 @@ void main() {
             ),
           );
           final surface = surfaceOf(find.text('置顶'));
-          expect(tester.getSize(surface).height, 44);
+          expect(tester.getSize(surface).height, 48);
           expect(radiusOf(tester, surface), 22);
           final press = tester.widget<PressHighlight>(
             find
@@ -175,51 +175,51 @@ void main() {
           await gesture.up();
           await tester.pumpAndSettle();
           expect(expanded, isTrue);
-          expect(tester.getSize(surface).height, greaterThan(44));
+          expect(tester.getSize(surface).height, greaterThan(48));
           expect(radiusOf(tester, surface), 22);
           expect(find.text('展开内容'), findsOneWidget);
           await tester.tap(find.text('置顶'));
           await tester.pumpAndSettle();
-          expect(tester.getSize(surface).height, 44);
+          expect(tester.getSize(surface).height, 48);
           expect(find.text('展开内容'), findsNothing);
           expect(tester.binding.transientCallbackCount, 0);
         },
       );
 
       for (final sample in [
-        (title: '本地快讯', count: 1, capsule: true, scale: 1.0, spacing: 0.0),
+        (title: '本地快讯', count: 1, singleLine: true, scale: 1.0, spacing: 0.0),
         (
           title: '本地快讯标题需要占用两行来完整展示其新闻内容及更多说明',
           count: 1,
-          capsule: false,
+          singleLine: false,
           scale: 1.0,
           spacing: 0.0,
         ),
-        (title: '本地快讯', count: 2, capsule: false, scale: 1.0, spacing: 0.0),
+        (title: '本地快讯', count: 2, singleLine: false, scale: 1.0, spacing: 0.0),
         (
           title: '系统大字号下的本地新闻',
           count: 1,
-          capsule: false,
+          singleLine: false,
           scale: 2.0,
           spacing: 0.0,
         ),
         (
-          title: '宽度边界字距测试快讯文字',
+          title: '宽度边界字距测试快讯文字甲乙',
           count: 1,
-          capsule: true,
+          singleLine: true,
           scale: 1.0,
           spacing: 0.0,
         ),
         (
-          title: '宽度边界字距测试快讯文字',
+          title: '宽度边界字距测试快讯文字甲乙',
           count: 1,
-          capsule: false,
+          singleLine: false,
           scale: 1.0,
           spacing: 5.0,
         ),
       ]) {
         testWidgets(
-          'news uses measured width ${sample.count} ${sample.title} spacing=${sample.spacing} $style $brightness',
+          'news keeps 22dp corners and adapts to width ${sample.count} ${sample.title} spacing=${sample.spacing} $style $brightness',
           (tester) async {
             tester.view.physicalSize = const Size(320, 844);
             tester.view.devicePixelRatio = 1;
@@ -244,11 +244,11 @@ void main() {
             final surface = surfaceOf(find.text(sample.title).first);
             expect(
               tester.getSize(surface).height,
-              sample.capsule ? 44 : greaterThan(44),
+              sample.singleLine ? 52 : greaterThan(52),
             );
             expect(radiusOf(tester, surface), 22);
             final decoration = tester.widget<DecoratedBox>(surface).decoration;
-            expect(decoration is ShapeDecoration, sample.capsule);
+            expect(decoration, isA<BoxDecoration>());
             expect(tester.takeException(), isNull);
           },
         );

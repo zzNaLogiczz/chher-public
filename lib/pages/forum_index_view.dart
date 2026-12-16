@@ -11,8 +11,8 @@ import '../design/forum_icons.dart';
 import '../design/icons.dart';
 import '../design/list_end_tokens.dart';
 import '../design/motion.dart';
-import '../design/shapes.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../design/typography.dart';
 import '../di.dart';
 import '../models/models.dart';
@@ -239,9 +239,7 @@ class _ForumIndexViewState extends State<ForumIndexView> {
                                 );
                                 final name = forumCategoryName(category.name);
                                 return SliverPadding(
-                                  padding:
-                                      index == 0 &&
-                                          t.style == AppearanceStyle.misty
+                                  padding: index == 0
                                       ? ForumDirectoryTokens.sectionPadding
                                             .copyWith(top: 0)
                                       : ForumDirectoryTokens.sectionPadding,
@@ -276,13 +274,7 @@ class _ForumIndexViewState extends State<ForumIndexView> {
                                 horizontal: AppSpace.groupInset,
                               ),
                               sliver: DecoratedSliver(
-                                decoration: ShapeDecoration(
-                                  color: t.surface,
-                                  shape: appShape(
-                                    ForumDirectoryTokens.cardRadius,
-                                  ),
-                                  shadows: t.shadowE1,
-                                ),
+                                decoration: AppFaces.sheet(t),
                                 sliver: SliverPadding(
                                   padding: const EdgeInsets.all(
                                     ForumDirectoryTokens.cardInset,
@@ -394,7 +386,7 @@ class _DirectoryTitleState extends State<_DirectoryTitle>
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    final color = t.style == AppearanceStyle.cinnabar ? t.onLac : t.text;
+    final color = t.text;
     final labels = widget.labels.isEmpty ? ['版块'] : widget.labels;
     final height =
         MediaQuery.textScalerOf(context).scale(AppType.sizeBody) * 1.4;
@@ -460,13 +452,6 @@ class _ForumRow extends StatelessWidget {
       style: DisplayTimeStyle.list,
       now: now,
     );
-    final active =
-        formatDisplayTime(
-          raw: forum.lastPostTimeRaw,
-          style: DisplayTimeStyle.section,
-          now: now,
-        ) ==
-        '今天';
     final count = forum.threadCount;
     final countLabel = count == null || count == 0
         ? null
@@ -481,39 +466,16 @@ class _ForumRow extends StatelessWidget {
           builder: (_) => ForumThreadsPage(fid: forum.fid, title: forum.name),
         ),
       ),
-      child: Padding(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 64),
         padding: ForumDirectoryTokens.rowPadding,
         child: Row(
           children: [
-            Container(
-              width: ForumDirectoryTokens.markerSize,
-              height: ForumDirectoryTokens.markerSize,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Color.alphaBlend(
-                  tint.withValues(
-                    alpha: t.isDark
-                        ? ForumDirectoryTokens.markerDarkTintAlpha
-                        : ForumDirectoryTokens.markerLightTintAlpha,
-                  ),
-                  t.surface,
-                ),
-                borderRadius: BorderRadius.circular(
-                  ForumDirectoryTokens.markerRadius,
-                ),
-              ),
-              child: ExcludeSemantics(
-                child: Icon(
-                  forumIconForName(forum.name),
-                  size: ForumDirectoryTokens.markerIconSize,
-                  color: t.isDark
-                      ? Color.lerp(
-                          tint,
-                          t.text,
-                          ForumDirectoryTokens.markerDarkIconBlend,
-                        )
-                      : tint,
-                ),
+            ExcludeSemantics(
+              child: Icon(
+                forumIconForName(forum.name),
+                size: ForumDirectoryTokens.markerIconSize,
+                color: tint,
               ),
             ),
             const SizedBox(width: ForumDirectoryTokens.rowGap),
@@ -525,50 +487,30 @@ class _ForumRow extends StatelessWidget {
                     formatForumName(forum.name),
                     style: ForumDirectoryTokens.name.copyWith(color: t.text),
                   ),
-                  if (activity.isNotEmpty)
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            activity,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: ForumDirectoryTokens.metadata.copyWith(
-                              color: active ? t.text2 : t.text3,
-                            ),
-                          ),
-                        ),
-                      ],
+                  if (countLabel != null || activity.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text.rich(
+                      TextSpan(
+                        text: [
+                          if (countLabel != null) '$countLabel 主题',
+                          if (activity.isNotEmpty) activity,
+                        ].join(' · '),
+                      ),
+                      key: ValueKey('forum-count-${forum.fid}'),
+                      semanticsLabel: [
+                        if (countLabel != null) '$count 个主题',
+                        if (activity.isNotEmpty) activity,
+                      ].join('，'),
+                      style: ForumDirectoryTokens.metadata.copyWith(
+                        color: t.text3,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
+                  ],
                 ],
               ),
             ),
-            if (countLabel != null) ...[
-              const SizedBox(width: 10),
-              Flexible(
-                fit: FlexFit.tight,
-                child: Text.rich(
-                  TextSpan(
-                    text: countLabel,
-                    style: ForumDirectoryTokens.count.copyWith(color: t.text2),
-                    children: [
-                      TextSpan(
-                        text: ' 主题',
-                        style: ForumDirectoryTokens.metadata.copyWith(
-                          color: t.text3,
-                          fontWeight: FontWeight.normal,
-                        ),
-                      ),
-                    ],
-                  ),
-                  key: ValueKey('forum-count-${forum.fid}'),
-                  textAlign: TextAlign.end,
-                  semanticsLabel: '$count 个主题',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
           ],
         ),
       ),

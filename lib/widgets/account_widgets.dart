@@ -4,9 +4,10 @@ library;
 import 'package:flutter/material.dart';
 import '../design/icons.dart';
 import '../design/motion.dart';
-import '../design/shapes.dart';
+
 import '../design/tokens.dart';
-import '../ui/grouped.dart';
+import '../design/surfaces.dart';
+
 import '../ui/press.dart';
 import '../design/typography.dart';
 import 'avatar_image.dart';
@@ -101,7 +102,42 @@ class AccountAvatar extends StatelessWidget {
       AvatarImage(name: name, url: url, size: size, refreshable: refreshable);
 }
 
-/// 跨接缝的入口浮卡；大字号改成两列，完整保留入口标签。
+/// 身份页与个人主页共用等宽的统计列。
+class AccountStats extends StatelessWidget {
+  const AccountStats(this.values, {super.key});
+  final List<(String, int)> values;
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (label, value) in values)
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '$value',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: MeTokens.statNumber.copyWith(color: t.text),
+                ),
+                const SizedBox(height: MeTokens.labelGap),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: MeTokens.statLabel.copyWith(color: t.text3),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 大字号改成两列，完整保留入口标签。
 class LacEntryStrip extends StatelessWidget {
   final List<LacEntryCell> cells;
   const LacEntryStrip({super.key, required this.cells});
@@ -112,15 +148,9 @@ class LacEntryStrip extends StatelessWidget {
     final largeText = MediaQuery.textScalerOf(context).scale(1) >= 1.5;
     final columns = largeText ? 2 : (cells.length == 5 ? 5 : 4);
     return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: t.surface,
-        shape: appShape(MeTokens.cardRadius),
-        shadows: t.style == AppearanceStyle.misty
-            ? MeTokens.cardShadow(t)
-            : MeTokens.floatingShadow(t),
-      ),
+      decoration: AppFaces.sheet(t),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 12, 4, 14),
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 14),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -167,19 +197,19 @@ class LacEntryCell extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(2, 6, 2, 5),
+            padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconTile(icon: icon),
-                const SizedBox(height: 6),
+                Icon(icon, size: 26, color: t.text),
+                const SizedBox(height: 8),
                 Text(
                   label,
                   textAlign: TextAlign.center,
                   style: AppType.footnote.copyWith(
                     fontSize: MeTokens.entryLabel,
-                    color: t.text.withValues(alpha: .86),
-                    fontWeight: FontWeight.w500,
+                    color: t.text2,
+                    fontWeight: FontWeight.w400,
                     height: 1.2,
                   ),
                 ),

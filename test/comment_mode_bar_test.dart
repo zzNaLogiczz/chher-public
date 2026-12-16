@@ -1,4 +1,5 @@
 import 'package:chh_app/design/motion.dart';
+import 'package:chh_app/design/surfaces.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/widgets/comment_mode_bar.dart';
@@ -70,6 +71,19 @@ void main() {
       final semantics = tester.ensureSemantics();
 
       await mount(tester, compact: true);
+      final tokens = AppTokens.of(tester.element(track));
+      expect(tester.getSize(track).height, 34);
+      final rail =
+          tester.widget<DecoratedBox>(track).decoration as BoxDecoration;
+      expect(rail.color, tokens.pressed);
+      expect(rail.borderRadius, BorderRadius.circular(17));
+      final selected =
+          tester.widget<DecoratedBox>(thumb).decoration as BoxDecoration;
+      expect(selected.boxShadow, AppFaces.thumb(tokens).boxShadow);
+      expect(
+        tester.widget<Text>(find.text('评论')).style!.fontWeight,
+        FontWeight.w600,
+      );
       final width = tester.getSize(track).width;
       for (var i = 0; i < 3; i++) {
         if (i > 0) {
@@ -91,6 +105,7 @@ void main() {
             matching: find.text(['评论', '楼层', '楼主'][j]),
           );
           expect(label, j == i ? findsOneWidget : findsNothing);
+          expect(tester.getSize(segment(j)).width, greaterThanOrEqualTo(44));
           expect(
             find.descendant(of: segment(j), matching: find.byType(Icon)),
             findsOneWidget,
@@ -358,7 +373,7 @@ void main() {
         if (brightness == Brightness.dark) {
           final t = AppTokens.of(tester.element(thumb));
           final box = tester.widget<DecoratedBox>(thumb);
-          expect((box.decoration as BoxDecoration).color, t.surface2);
+          expect((box.decoration as BoxDecoration).color, t.thumb);
           expect(tester.widget<Text>(find.text('楼主')).style!.color, t.text);
         }
         bounded(tester);

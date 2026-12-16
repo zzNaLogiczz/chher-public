@@ -72,6 +72,14 @@ void main() {
   });
 
   group('快讯', () {
+    test('只从对应快讯行取时间，不为缺失项补值', () {
+      final news = parsePortalHighlights(
+        _page('''<ul id="portal_block_673_content">
+        <li><time>09:40</time><a href="thread-960001-1-1.html">示例甲</a></li>
+        <li><a href="thread-960002-1-1.html">示例乙</a></li></ul>'''),
+      ).news;
+      expect(news.map((item) => item.timeRaw), ['09:40', null]);
+    });
     test('D2 prefers a nonempty full title on the anchor', () {
       final news = parsePortalHighlights(
         _page('''

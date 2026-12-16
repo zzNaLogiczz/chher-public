@@ -8,14 +8,13 @@ import 'balanced_title.dart';
 import '../design/icons.dart';
 import '../design/forum_tokens.dart';
 import '../design/thread_row_tokens.dart';
-import '../core/chh_urls.dart';
 import '../core/display_time.dart';
 import '../design/display_text.dart';
-import '../widgets/avatar_image.dart';
 import '../design/motion.dart';
 import '../design/notice_tokens.dart';
 import '../design/shapes.dart';
 import '../design/tokens.dart';
+import '../design/surfaces.dart';
 import '../data/thread_read_index.dart';
 import '../design/typography.dart';
 import '../models/models.dart';
@@ -167,7 +166,6 @@ class ThreadRow extends StatelessWidget {
   final ThreadSummary thread;
   final String? eyebrow;
   final String? timeLabel;
-  final String? avatarUrl;
   final bool followUnseen;
   final bool authorFirst;
   final bool showCategory;
@@ -186,7 +184,6 @@ class ThreadRow extends StatelessWidget {
     required this.thread,
     this.eyebrow,
     this.timeLabel,
-    this.avatarUrl,
     this.followUnseen = false,
     this.authorFirst = false,
     this.showCategory = true,
@@ -229,6 +226,41 @@ class ThreadRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
+    if (forumStyle &&
+        thread.sticky &&
+        PlainRowScope.maybeOf(context)?.impliesSticky == true &&
+        !locked) {
+      return PlainRow(
+        onTap: onTap,
+        verticalPadding: 0,
+        borderRadius: BorderRadius.circular(ForumTokens.rowRadius),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 44,
+                child: Text(
+                  thread.siteSticky ? '全站' : '本版',
+                  style: AppType.caption.copyWith(
+                    color: t.text3,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  normalizeDisplayText(thread.title),
+                  style: AppType.subhead.copyWith(
+                    color: readTitleColor(t, readState),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final when = timeLabel ?? displayTime(thread);
     final category = showCategory
         ? eyebrow ?? thread.forumName ?? thread.typeName
@@ -247,6 +279,9 @@ class ThreadRow extends StatelessWidget {
       builder: (context, color, _) => _text(
         thread.title,
         ThreadRowTokens.title.copyWith(color: color),
+        lines: query == null && (forumStyle || thread.forumName != null)
+            ? 2
+            : 1,
         accent: t.accent,
       ),
     );
@@ -282,7 +317,7 @@ class ThreadRow extends StatelessWidget {
             when.isNotEmpty ||
             thread.hasImages ||
             (!locked && thread.replies > 0)
-        ? _metadata(t, label, when, sticky, duration)
+        ? _metadata(t, label, when, sticky)
         : null;
     return PlainRow(
       verticalPadding: ThreadRowTokens.verticalPadding,
@@ -364,13 +399,7 @@ class ThreadRow extends StatelessWidget {
     );
   }
 
-  Widget _metadata(
-    AppTokens t,
-    String? label,
-    String? when,
-    bool sticky,
-    Duration duration,
-  ) {
+  Widget _metadata(AppTokens t, String? label, String? when, bool sticky) {
     const gap = SizedBox(width: ThreadRowTokens.gap);
     final separator = Padding(
       padding: const EdgeInsets.symmetric(
@@ -389,33 +418,34 @@ class ThreadRow extends StatelessWidget {
     final hasIdentity = hasAuthor || hasCategory || sticky;
     final hasTime = when?.isNotEmpty == true;
     final count = !locked && thread.replies > 0;
-    final uid = thread.authorUid?.trim();
+    if (query != null) {
+      final fields = <Widget>[
+        if (hasCategory) Flexible(child: _oneLine(label!, style)),
+        if (hasAuthor) Flexible(child: _oneLine(thread.author, style)),
+        if (hasTime) Flexible(child: _oneLine(when!, style)),
+        if (count)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: _oneLine('${_compactCount(thread.replies)} 回复', style),
+          ),
+        if (readState case ThreadReadNewReplies(:final count))
+          _oneLine('+${_compactCount(count)}', style.copyWith(color: t.accent)),
+      ];
+      return Row(
+        children: [
+          for (final (i, field) in fields.indexed) ...[
+            if (i > 0) separator,
+            field,
+          ],
+        ],
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) => Row(
         children: [
           Expanded(
             child: Row(
               children: [
-                if (hasAuthor && query == null) ...[
-                  AnimatedOpacity(
-                    opacity: readState is ThreadReadSeen
-                        ? ThreadRowTokens.seenAvatarOpacity
-                        : 1,
-                    duration: duration,
-                    child: AvatarImage(
-                      key: ValueKey('thread-avatar-${thread.tid}'),
-                      name: thread.author,
-                      url:
-                          avatarUrl ??
-                          (uid != null && RegExp(r'^\d{1,9}$').hasMatch(uid)
-                              ? ChhUrls.avatar(uid)
-                              : null),
-                      size: ThreadRowTokens.avatarSize,
-                      lazy: true,
-                    ),
-                  ),
-                  gap,
-                ],
                 if (sticky) ...[
                   Flexible(
                     child: _oneLine('置顶', style.copyWith(color: t.warn)),
@@ -426,13 +456,7 @@ class ThreadRow extends StatelessWidget {
                   Flexible(child: _oneLine(label!, style)),
                   if (hasAuthor) separator,
                 ],
-                if (hasAuthor)
-                  Flexible(
-                    child: _oneLine(
-                      thread.author,
-                      style.copyWith(color: t.text2),
-                    ),
-                  ),
+                if (hasAuthor) Flexible(child: _oneLine(thread.author, style)),
                 if (hasCategory && authorFirst) ...[
                   if (hasAuthor) separator,
                   Flexible(child: _oneLine(label!, style)),
@@ -678,14 +702,15 @@ class PinnedGroupRow extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         AppSpace.groupInset,
-        2,
+        16,
         AppSpace.groupInset,
-        rows == null ? 0 : 6,
+        0,
       ),
       child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: t.surface,
-          shape: appShape(ForumTokens.groupRadius, borderRadius: radius),
+        decoration: AppFaces.sheetSlice(
+          AppTokens.of(context),
+          first: true,
+          last: rows != null,
         ),
         child: AppClip.borderRadius(
           borderRadius: radius,
@@ -743,7 +768,7 @@ class PinnedGroupRow extends StatelessWidget {
       expanded: expanded,
       child: ConstrainedBox(
         constraints: const BoxConstraints(
-          minHeight: AppSizes.singleLineHeight - 2 * ForumTokens.groupInset,
+          minHeight: 48 - 2 * ForumTokens.groupInset,
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -751,8 +776,8 @@ class PinnedGroupRow extends StatelessWidget {
             children: [
               Text(
                 '置顶',
-                style: AppType.caption.copyWith(
-                  color: t.warn,
+                style: AppType.footnote.copyWith(
+                  color: t.text2,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -765,8 +790,8 @@ class PinnedGroupRow extends StatelessWidget {
                     firstTitle ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppType.filter.copyWith(
-                      color: t.text2,
+                    style: AppType.subhead.copyWith(
+                      color: t.text,
                       fontWeight: FontWeight.w400,
                     ),
                   ),
@@ -774,7 +799,7 @@ class PinnedGroupRow extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                '$count 条',
+                expanded ? '收起' : '$count 条',
                 style: AppType.footnote.copyWith(color: t.text3),
               ),
               const SizedBox(width: 2),
@@ -907,33 +932,39 @@ class _NoticeRowState extends State<NoticeRow>
       final value? => normalizeDisplayText(value.trim()),
       null => null,
     };
-    final reply = widget.replyText;
     final score = widget.conversation ? null : widget.scoreText?.trim();
-    final hasScore = score != null && score.isNotEmpty;
-    final rawText = widget.text;
+    final scoreAt = score == null || score.isEmpty
+        ? -1
+        : widget.text.indexOf(score);
+    // The parser puts the reason after the source score, separated by a full-width space.
+    final reason = scoreAt < 0
+        ? ''
+        : widget.text.substring(scoreAt + score!.length).trim();
     final action = normalizeDisplayText(
-      hasScore
-          ? rawText
-                .replaceFirst(score, '')
-                .trim()
-                .replaceAll(_ratingActionWhitespace, ' ')
-          : rawText,
+      scoreAt < 0 ? widget.text : widget.text.substring(0, scoreAt).trim(),
     );
-    final titleText = title == null || title.isEmpty
-        ? null
-        : title.startsWith('《') && title.endsWith('》')
-        ? title
-        : '《$title》';
+    final reply = [
+      if (widget.system && action.isNotEmpty) action,
+      if (reason.isNotEmpty) reason,
+      if (widget.replyText?.trim() case final text?
+          when text.isNotEmpty && text != reason)
+        text,
+    ].join('  ');
+    final titleText =
+        title != null && title.startsWith('《') && title.endsWith('》')
+        ? title.substring(1, title.length - 1)
+        : title;
     final content = Padding(
-      padding: widget.conversation
-          ? NoticeTokens.conversationPadding
-          : NoticeTokens.rowPadding,
+      padding: NoticeTokens.rowPadding,
       child: Row(
         crossAxisAlignment: widget.conversation
             ? CrossAxisAlignment.center
             : CrossAxisAlignment.start,
         children: [
-          _avatar(t),
+          Padding(
+            padding: EdgeInsets.only(top: widget.conversation ? 0 : 2),
+            child: _avatar(t),
+          ),
           const SizedBox(width: NoticeTokens.avatarGap),
           Expanded(
             child: Column(
@@ -960,20 +991,19 @@ class _NoticeRowState extends State<NoticeRow>
                                   children: [
                                     TextSpan(
                                       text: name,
-                                      style: TextStyle(
+                                      style: NoticeTokens.name.copyWith(
                                         color: t.text,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                    if (action.isNotEmpty)
-                                      const TextSpan(text: ' '),
-                                    TextSpan(text: action),
+                                    if (!widget.system && action.isNotEmpty)
+                                      TextSpan(text: ' $action'),
                                   ],
                                 ),
-                                maxLines: hasScore ? 1 : 2,
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: NoticeTokens.sentence.copyWith(
-                                  color: t.text2,
+                                  color: t.text3,
                                 ),
                               ),
                       ),
@@ -1010,31 +1040,61 @@ class _NoticeRowState extends State<NoticeRow>
                     ),
                   ),
                 ] else ...[
-                  if (hasScore || titleText != null) ...[
-                    const SizedBox(height: NoticeTokens.titleGap),
-                    if (hasScore)
-                      _ratingDetail(t, score, titleText)
-                    else
-                      _noticeTitle(t, titleText!),
+                  if (score != null && score.isNotEmpty ||
+                      reply.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (score != null && score.isNotEmpty)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth:
+                                    constraints.maxWidth *
+                                    (reply.isEmpty ? 1 : .7),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  score,
+                                  key: const ValueKey('notice-score'),
+                                  maxLines: 1,
+                                  style: NoticeTokens.preview.copyWith(
+                                    color: t.text,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (reply.isNotEmpty)
+                            Expanded(
+                              child: Padding(
+                                key: const ValueKey('notice-quote'),
+                                padding: EdgeInsets.only(
+                                  left: score?.isNotEmpty == true ? 8 : 0,
+                                ),
+                                child: Text(
+                                  reply,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: NoticeTokens.preview.copyWith(
+                                    color: t.text,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ],
-                  if (reply != null && reply.trim().isNotEmpty) ...[
-                    const SizedBox(height: NoticeTokens.quoteGap),
-                    Container(
-                      key: const ValueKey('notice-quote'),
-                      width: double.infinity,
-                      padding: NoticeTokens.quotePadding,
-                      decoration: BoxDecoration(
-                        color: t.fill,
-                        borderRadius: BorderRadius.circular(
-                          NoticeTokens.quoteRadius,
-                        ),
-                      ),
-                      child: Text(
-                        reply,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: NoticeTokens.preview.copyWith(color: t.text2),
-                      ),
+                  if (titleText != null && titleText.isNotEmpty) ...[
+                    const SizedBox(height: NoticeTokens.titleGap),
+                    Text(
+                      titleText,
+                      key: const ValueKey('notice-title'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NoticeTokens.sentence.copyWith(color: t.text3),
                     ),
                   ],
                 ],
@@ -1057,54 +1117,6 @@ class _NoticeRowState extends State<NoticeRow>
       ),
     );
   }
-
-  static final _ratingActionWhitespace = RegExp(r'[\s\u3000]+');
-
-  Widget _noticeTitle(AppTokens t, String title) => Text(
-    title,
-    key: const ValueKey('notice-title'),
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: NoticeTokens.preview.copyWith(color: t.text2),
-  );
-
-  Widget _ratingDetail(AppTokens t, String score, String? title) =>
-      LayoutBuilder(
-        builder: (context, constraints) => Row(
-          children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: title == null
-                    ? constraints.maxWidth
-                    : (constraints.maxWidth -
-                              NoticeTokens.scoreTitleGap -
-                              MediaQuery.textScalerOf(
-                                context,
-                              ).scale(NoticeTokens.preview.fontSize!))
-                          .clamp(0.0, constraints.maxWidth),
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  score,
-                  key: const ValueKey('notice-score'),
-                  maxLines: 1,
-                  softWrap: false,
-                  style: NoticeTokens.preview.copyWith(
-                    color: t.accent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-            if (title != null) ...[
-              const SizedBox(width: NoticeTokens.scoreTitleGap),
-              Expanded(child: _noticeTitle(t, title)),
-            ],
-          ],
-        ),
-      );
 
   Widget _time(AppTokens t) => Row(
     mainAxisSize: MainAxisSize.min,
@@ -1146,79 +1158,33 @@ class _NoticeRowState extends State<NoticeRow>
     final size = widget.conversation
         ? NoticeTokens.conversationAvatar
         : NoticeTokens.avatar;
-    final kind = switch (widget.category) {
-      'post' => (AppIcons.comments, '回复'),
-      'rate' => (AppIcons.credits, '评分'),
-      'pcomment' => (AppIcons.comments, '点评'),
-      'at' => (null, '@'),
-      'friend' => (AppIcons.person, '好友'),
-      'poke' => (NoticeTokens.pokeIcon, '打招呼'),
-      _ => null,
-    };
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        SizedBox.square(
-          key: const ValueKey('notice-avatar'),
-          dimension: size,
-          child: ExcludeSemantics(
-            child: widget.system
-                ? DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: t.fill,
-                      borderRadius: BorderRadius.circular(
-                        NoticeTokens.quoteRadius,
+    final brand = t.style == AppearanceStyle.misty
+        ? AppTokens.mistyLight.accent
+        : AppTokens.light.accent;
+    return SizedBox.square(
+      key: const ValueKey('notice-avatar'),
+      dimension: size,
+      child: ExcludeSemantics(
+        child: widget.system
+            ? DecoratedBox(
+                key: const ValueKey('notice-system-logo'),
+                decoration: BoxDecoration(color: brand, shape: BoxShape.circle),
+                child: Padding(
+                  padding: const EdgeInsets.all(7),
+                  child: FittedBox(
+                    child: Text(
+                      'Chh\ners',
+                      textAlign: TextAlign.center,
+                      style: AppType.caption.copyWith(
+                        color: AppTokens.light.onAccent,
+                        height: 1,
                       ),
                     ),
-                    child: Icon(
-                      AppIcons.notification,
-                      size: NoticeTokens.systemIcon,
-                      color: t.text2,
-                    ),
-                  )
-                : ClipOval(child: widget.avatar),
-          ),
-        ),
-        if (!widget.system && !widget.conversation && kind != null)
-          Positioned(
-            right: NoticeTokens.kindOffset,
-            bottom: NoticeTokens.kindOffset,
-            child: Semantics(
-              label: kind.$2,
-              child: Container(
-                key: const ValueKey('notice-kind'),
-                width: NoticeTokens.kindFrame,
-                height: NoticeTokens.kindFrame,
-                decoration: BoxDecoration(
-                  color: t.surface,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Container(
-                  width: NoticeTokens.kind,
-                  height: NoticeTokens.kind,
-                  decoration: BoxDecoration(
-                    color: t.fill,
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: ExcludeSemantics(
-                    child: kind.$1 == null
-                        ? Text(
-                            '@',
-                            style: NoticeTokens.time.copyWith(color: t.text2),
-                          )
-                        : Icon(
-                            kind.$1,
-                            size: NoticeTokens.kindIcon,
-                            color: t.text2,
-                          ),
                   ),
                 ),
-              ),
-            ),
-          ),
-      ],
+              )
+            : widget.avatar,
+      ),
     );
   }
 }

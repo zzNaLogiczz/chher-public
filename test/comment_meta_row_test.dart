@@ -1,20 +1,15 @@
-import 'dart:io';
-import 'dart:ui' as ui;
-import 'dart:ui' show BoxHeightStyle;
-
-import 'package:flutter/services.dart';
-
-import 'package:chh_app/design/reading.dart';
+import 'package:chh_app/core/link_target.dart';
+import 'package:chh_app/search/thread_search_highlight.dart';
+import 'package:chh_app/widgets/link_opener.dart';
+import 'package:chh_app/widgets/comment_row_interaction.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
-import 'package:chh_app/design/typography.dart';
 import 'package:chh_app/models/models.dart';
 import 'package:chh_app/ui/hit_slop.dart';
 import 'package:chh_app/widgets/post_card.dart';
 import 'package:chh_app/widgets/post_feedback.dart';
 import 'package:chh_app/widgets/rich_content_text.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Post sample({String time = '昨天 12:00', bool feedback = false}) => Post(
@@ -46,32 +41,14 @@ Future<void> mount(
   double width = 390,
   double scale = 1,
   bool scroll = false,
-  String? fontFamily,
-  double devicePixelRatio = 1,
-  TargetPlatform platform = TargetPlatform.android,
 }) async {
-  tester.view.reset();
-  tester.view.physicalSize = Size(
-    width * devicePixelRatio,
-    1200 * devicePixelRatio,
-  );
-  tester.view.devicePixelRatio = devicePixelRatio;
+  tester.view.physicalSize = Size(width, 1200);
+  tester.view.devicePixelRatio = 1;
   await tester.pumpWidget(
     MaterialApp(
-      theme: fontFamily == null
-          ? buildAppTheme(Brightness.light).copyWith(platform: platform)
-          : buildAppTheme(Brightness.light).copyWith(
-              platform: platform,
-              textTheme: buildAppTheme(Brightness.light).textTheme.apply(
-                fontFamily: fontFamily,
-                fontFamilyFallback: const ['T9Noto'],
-              ),
-            ),
+      theme: buildAppTheme(Brightness.light),
       home: MediaQuery(
-        data: MediaQueryData(
-          textScaler: TextScaler.linear(scale),
-          devicePixelRatio: devicePixelRatio,
-        ),
+        data: MediaQueryData(textScaler: TextScaler.linear(scale)),
         child: Scaffold(
           body: SingleChildScrollView(
             child: RepaintBoundary(
@@ -95,6 +72,7 @@ Future<void> mount(
                       commentStyle: true,
                       nested: nested,
                       contentBlock: post.content.single,
+                      onReply: onReply,
                     ),
                     PostCard.footer(
                       key: const ValueKey('footer'),
@@ -125,480 +103,191 @@ Future<void> mount(
   await tester.pumpAndSettle();
 }
 
-Rect textSelectionBounds(WidgetTester tester, Finder text) {
-  final paragraph = tester.renderObject<RenderParagraph>(
-    find.descendant(of: text, matching: find.byType(RichText)),
-  );
-  // 选区框仅用于检查换行范围，不能代表字形墨迹。
-  final boxes = paragraph.getBoxesForSelection(
-    TextSelection(
-      baseOffset: 0,
-      extentOffset: paragraph.text.toPlainText().length,
-    ),
-    boxHeightStyle: BoxHeightStyle.tight,
-  );
-  expect(boxes, isNotEmpty);
-  return boxes
-      .map((box) => box.toRect().shift(paragraph.localToGlobal(Offset.zero)))
-      .reduce((bounds, box) => bounds.expandToInclude(box));
-}
-
-double textBaseline(WidgetTester tester, Finder text) {
-  final paragraph = tester.renderObject<RenderParagraph>(
-    find.descendant(of: text, matching: find.byType(RichText)),
-  );
-  final baseline = paragraph.getDryBaseline(
-    paragraph.constraints,
-    TextBaseline.alphabetic,
-  )!;
-  return paragraph.localToGlobal(Offset(0, baseline)).dy;
-}
-
-int grayInkBottom(ByteData bytes, int imageWidth, Rect rect) {
-  int? bottom;
-  for (var y = rect.top.ceil(); y < rect.bottom.floor(); y++) {
-    for (var x = rect.left.ceil(); x < rect.right.floor(); x++) {
-      final offset = (y * imageWidth + x) * 4;
-      final channels = [
-        // 将预乘 alpha 合成到白底，再使用实拍审查的灰色阈值。
-        bytes.getUint8(offset) + 255 - bytes.getUint8(offset + 3),
-        bytes.getUint8(offset + 1) + 255 - bytes.getUint8(offset + 3),
-        bytes.getUint8(offset + 2) + 255 - bytes.getUint8(offset + 3),
-      ];
-      channels.sort();
-      if (channels.first > 50 &&
-          channels.last < 205 &&
-          channels.last - channels.first < 35) {
-        bottom = y;
-      }
-    }
-  }
-  expect(bottom, isNotNull, reason: '必须检测到真实灰色字形，不能把空白或缺字当作通过');
-  return bottom!;
-}
-
-// 对最终组件渲染结果取像素；字号缩放、fallback 和字重均参与测量。
-Future<int> measureInkDelta(
-  WidgetTester tester,
-  String timestamp,
-  double scale,
-) async {
-  const ratio = 4.0;
-  final timeFinder = find.text(timestamp);
-  final replyFinder = find.text('回复');
-  final boundary = tester.renderObject<RenderRepaintBoundary>(
-    find.byKey(const ValueKey('font-capture')),
-  );
-  final image = (await tester.runAsync(
-    () => boundary.toImage(pixelRatio: ratio),
-  ))!;
-  final bytes = (await tester.runAsync(
-    () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
-  ))!;
-  Rect pixels(Rect rect) => Rect.fromLTRB(
-    rect.left * ratio,
-    rect.top * ratio,
-    rect.right * ratio,
-    rect.bottom * ratio,
-  );
-  final origin = boundary.localToGlobal(Offset.zero);
-  final actual =
-      grayInkBottom(
-        bytes,
-        image.width,
-        pixels(tester.getRect(replyFinder).shift(-origin)),
-      ) -
-      grayInkBottom(
-        bytes,
-        image.width,
-        pixels(tester.getRect(timeFinder).shift(-origin)),
-      );
-  debugPrint('手机字体墨迹：scale=$scale DPR=$ratio 底边差=$actual px');
-  final capture = Platform.environment['CHHER_T9_CAPTURE'];
-  if (capture != null) {
-    await tester.runAsync(() async {
-      final png = await image.toByteData(format: ui.ImageByteFormat.png);
-      await File(capture).writeAsBytes(png!.buffer.asUint8List());
-    });
-  }
-  image.dispose();
-  return actual;
-}
-
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  // 字体只从本机读取；允许其他机器显式指定路径，不下载或提交字体。
-  final notoPath = Platform.environment['CHHER_T9_CJK_FONT'];
-  final robotoPath = Platform.environment['CHHER_T9_LATIN_FONT'];
-  final fontsRequested = notoPath != null || robotoPath != null;
-  setUpAll(() async {
-    if (!fontsRequested) {
-      debugPrint('跳过字体专项：请显式设置 CHHER_T9_CJK_FONT 和 CHHER_T9_LATIN_FONT');
-      return;
-    }
-    expect(notoPath, isNotNull);
-    expect(robotoPath, isNotNull);
-    for (final entry in {
-      'T9Roboto': robotoPath!,
-      'T9Noto': notoPath!,
-    }.entries) {
-      final loader = FontLoader(entry.key);
-      loader.addFont(
-        File(entry.value).readAsBytes().then(ByteData.sublistView),
-      );
-      await loader.load();
-    }
+  testWidgets('highlighted comment still replies to its source once', (
+    tester,
+  ) async {
+    var replies = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(
+          body: SearchHighlightScope(
+            highlight: const SearchHighlight(terms: ['正文']),
+            child: PostCard(
+              post: sample(),
+              isOpening: false,
+              commentStyle: true,
+              onReply: () => replies++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('合成正文', findRichText: true));
+    await tester.pump();
+    expect(replies, 1);
   });
-  for (final lazy in [false, true]) {
-    for (final nested in [false, true]) {
-      for (final width in [320.0, 390.0]) {
-        for (final scale in [0.9, 1.0, 2.0]) {
-          testWidgets(
-            'device fonts lazy=$lazy nested=$nested width=$width scale=$scale',
-            (tester) async {
-              addTearDown(tester.view.reset);
-              for (final timestamp in [
-                '12:03',
-                '12:03:04',
-                '${DateTime.now().year - 1}-11-01 12:03:04 / 2025-11-02 13:04:05 / 2025-11-03 14:05:06',
-              ]) {
-                var replies = 0;
-                await mount(
-                  tester,
-                  sample(time: timestamp),
-                  lazy: lazy,
-                  nested: nested,
-                  width: width,
-                  scale: scale,
-                  onReply: () => replies++,
-                  fontFamily: 'T9Roboto',
-                  devicePixelRatio: 4,
-                );
-                final time = find.text(timestamp);
-                final reply = find.text('回复');
-                final control = find.byKey(const ValueKey('comment-reply-42'));
-                final timeRect = tester.getRect(time);
-                final controlRect = tester.getRect(control);
-                expect(controlRect.top, lessThan(timeRect.bottom));
-                expect(
-                  textBaseline(tester, time) - textBaseline(tester, reply),
-                  closeTo(
-                    scale *
-                        AppType.sizeFootnote *
-                        ReadingMetrics.commentReplyOpticalLiftEm,
-                    .01,
-                  ),
-                );
-                if (!timestamp.contains('/')) {
-                  final inkDelta = await measureInkDelta(
-                    tester,
-                    timestamp,
-                    scale,
-                  );
-                  expect(inkDelta.abs(), lessThanOrEqualTo(1));
-                }
-                expect(controlRect.left - timeRect.right, closeTo(16, .01));
-                final target = tester.widget<HitSlopTarget>(
-                  find.ancestor(
-                    of: control,
-                    matching: find.byType(HitSlopTarget),
-                  ),
-                );
-                expect(
-                  controlRect.width + target.slop.horizontal,
-                  greaterThanOrEqualTo(44),
-                );
-                expect(
-                  controlRect.height + target.slop.vertical,
-                  greaterThanOrEqualTo(44),
-                );
-                for (final point in [
-                  timeRect.center,
-                  timeRect.bottomLeft + const Offset(1, -1),
-                ]) {
-                  await tester.tapAt(point);
-                  await tester.pumpAndSettle();
-                }
-                expect(replies, 0);
-                await tester.tap(reply);
-                await tester.pumpAndSettle();
-                await tester.tapAt(
-                  controlRect.bottomCenter + const Offset(0, 11),
-                );
-                await tester.pumpAndSettle();
-                expect(replies, 2);
-                expect(tester.takeException(), isNull);
-              }
-            },
-            skip: !fontsRequested,
-          );
-        }
-      }
-    }
-  }
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
-    testWidgets('optical adjustment scope on $platform', (tester) async {
-      addTearDown(tester.view.reset);
-      for (final timestamp in ['12:03', '昨天 12:03', '']) {
-        await mount(
-          tester,
-          sample(time: timestamp),
-          lazy: false,
-          nested: false,
-          onReply: () {},
-          platform: platform,
-        );
-        final reply = find.text('回复');
-        final padding = tester.widget<Padding>(
-          find.ancestor(of: reply, matching: find.byType(Padding)).first,
-        );
-        final expected =
-            platform == TargetPlatform.android && timestamp == '12:03'
-            ? AppType.sizeFootnote * ReadingMetrics.commentReplyOpticalLiftEm
-            : 0.0;
-        expect(padding.padding, EdgeInsets.only(bottom: expected));
-      }
-    });
-  }
-
-  for (final lazy in [false, true]) {
-    for (final nested in [false, true]) {
-      final mode =
-          '${lazy ? 'lazy' : 'whole'} ${nested ? 'nested' : 'ordinary'}';
-      testWidgets('$mode aligns text baselines inside minimum target', (
-        tester,
-      ) async {
-        addTearDown(tester.view.reset);
-        final post = sample();
-        await mount(tester, post, lazy: lazy, nested: nested, onReply: () {});
-        expect(
-          textBaseline(tester, find.text('回复')),
-          closeTo(textBaseline(tester, find.text(post.timeRaw)), .01),
-        );
-      });
-
-      testWidgets('$mode time occurs once after feedback beside reply', (
-        tester,
-      ) async {
-        addTearDown(tester.view.reset);
-        final post = sample(feedback: true);
-        await mount(tester, post, lazy: lazy, nested: nested, onReply: () {});
-        final time = find.text(post.timeRaw);
-        final reply = find.byKey(const ValueKey('comment-reply-42'));
-        expect(time, findsOneWidget);
-        expect(find.text('楼主'), findsOneWidget);
-        if (lazy) {
-          expect(
-            find.descendant(
-              of: find.byKey(const ValueKey('header')),
-              matching: time,
-            ),
-            findsNothing,
-          );
-          expect(
-            find.descendant(
-              of: find.byKey(const ValueKey('footer')),
-              matching: time,
-            ),
-            findsOneWidget,
-          );
-        }
-        final timeRect = tester.getRect(time);
-        final replyRect = tester.getRect(reply);
-        final body = tester.getRect(find.byType(RichContentText));
-        final feedback = tester.getRect(find.byType(CommentFeedback));
-        expect(timeRect.top, greaterThan(feedback.bottom));
-        expect(timeRect.left, closeTo(body.left, .01));
-        expect(replyRect.left - timeRect.right, closeTo(16, .01));
-        expect(
-          textBaseline(tester, find.text('回复')),
-          closeTo(textBaseline(tester, time), .01),
-        );
-        final metadata = tester.getRect(find.byType(CommentMetaRow));
-        final supplement = tester.getRect(find.text('合成补充'));
-        expect(feedback.top - supplement.bottom, closeTo(8, .01));
-        expect(metadata.top, closeTo(feedback.bottom, .01));
-        expect(metadata.height, closeTo(6 + 28, .01));
-        final timeStyle = tester.widget<Text>(time).style!;
-        final replyStyle = tester.widget<Text>(find.text('回复')).style!;
-        expect(timeStyle.color, AppTokens.light.text3);
-        expect(timeStyle.fontSize, 13);
-        expect(replyStyle.color, AppTokens.light.text2);
-        expect(replyStyle.fontSize, 13);
-        expect(replyStyle.fontWeight, FontWeight.w600);
-        expect(tester.getSemantics(reply).label, '回复');
-        expect(
-          find.descendant(of: reply, matching: find.byType(Icon)),
-          findsNothing,
-        );
-        await tester.tap(find.text('点评 1'));
-        await tester.pumpAndSettle();
-        expect(find.textContaining('合成点评', findRichText: true), findsOneWidget);
-        expect(find.text('合成理由'), findsOneWidget);
-        expect(
-          tester.getTopLeft(time).dy,
-          greaterThan(tester.getBottomLeft(find.byType(CommentFeedback)).dy),
-        );
-        expect(tester.takeException(), isNull);
-      });
-
-      testWidgets('$mode absent metadata adds no placeholder', (tester) async {
-        addTearDown(tester.view.reset);
-        Future<double> bottom(String time, bool enabled) async {
-          await mount(
-            tester,
-            sample(time: time),
-            lazy: lazy,
-            nested: nested,
-            onReply: enabled ? () {} : null,
-          );
-          expect(find.text('回复'), enabled ? findsOneWidget : findsNothing);
-          if (time.isNotEmpty) {
-            expect(find.text(time), findsOneWidget);
-            expect(
-              tester.getTopLeft(find.text(time)).dy,
-              greaterThan(
-                tester.getBottomLeft(find.byType(RichContentText)).dy,
-              ),
-            );
-          } else if (enabled) {
-            expect(
-              tester.getTopLeft(find.text('回复')).dx,
-              tester.getTopLeft(find.byType(RichContentText)).dx,
-            );
-          }
-          return tester.getBottomLeft(find.byType(PostCard).last).dy;
-        }
-
-        final empty = await bottom('', false);
-        final bodyBottom = tester
-            .getBottomLeft(find.byType(RichContentText))
-            .dy;
-        expect(empty - bodyBottom, closeTo(10, .01));
-        final replyOnly = await bottom('', true);
-        final timeOnly = await bottom('今天', false);
-        final both = await bottom('今天', true);
-        expect(replyOnly, greaterThan(empty));
-        expect(timeOnly, greaterThan(empty));
-        expect(both, closeTo(replyOnly, .01));
-      });
-
+  for (final lazy in [true, false]) {
+    for (final nested in [true, false]) {
+      final mode = 'lazy=$lazy nested=$nested';
       for (final width in [320.0, 390.0]) {
         for (final scale in [1.0, 2.0]) {
-          for (final longTime in [false, true]) {
-            testWidgets('$mode width=$width scale=$scale long=$longTime', (
-              tester,
-            ) async {
+          for (final time in [
+            '今天',
+            '合成时间：2026 年 10 月 30 日 星期五 下午 12 时 34 分 56 秒（本地时间）',
+            '',
+          ]) {
+            testWidgets('$mode $width × $scale $time', (tester) async {
               addTearDown(tester.view.reset);
-              final post = sample(
-                time: longTime
-                    ? '合成时间：2026 年 10 月 30 日 星期五 下午 12 时 34 分 56 秒（本地时间）'
-                    : '今天',
-              );
               var replies = 0;
               await mount(
                 tester,
-                post,
+                sample(time: time),
                 lazy: lazy,
                 nested: nested,
                 width: width,
                 scale: scale,
                 onReply: () => replies++,
+                scroll: true,
               );
-              final time = find.text(post.timeRaw);
-              final reply = find.byKey(const ValueKey('comment-reply-42'));
-              final timeRect = tester.getRect(time);
-              final replyRect = tester.getRect(reply);
-              final paragraph = tester.renderObject<RenderParagraph>(
-                find.descendant(of: time, matching: find.byType(RichText)),
-              );
-              expect(paragraph.didExceedMaxLines, longTime);
-              expect(tester.widget<Text>(time).maxLines, 1);
-              expect(timeRect.right, lessThanOrEqualTo(width));
-              expect(replyRect.right, lessThanOrEqualTo(width));
-              expect(
-                textBaseline(tester, find.text('回复')),
-                closeTo(textBaseline(tester, time), .01),
-              );
-              expect(replyRect.left - timeRect.right, closeTo(16, .01));
-              final target = tester.widget<HitSlopTarget>(
-                find.ancestor(of: reply, matching: find.byType(HitSlopTarget)),
-              );
-              expect(
-                replyRect.width + target.slop.horizontal,
-                greaterThanOrEqualTo(44),
-              );
-              expect(
-                replyRect.height + target.slop.vertical,
-                greaterThanOrEqualTo(44),
-              );
-              for (final point in [
-                timeRect.center,
-                timeRect.centerRight - const Offset(1, 0),
-                timeRect.bottomLeft + const Offset(1, -1),
-              ]) {
-                await tester.tapAt(point);
+              expect(find.text('回复'), findsNothing);
+              final body = find.byType(RichContentText);
+              final name = find.text('合成作者');
+              if (time.isNotEmpty) {
+                final timestamp = find.text(time);
+                final label = tester.widget<Text>(timestamp);
+                expect(label.style!.fontSize, 13);
+                expect(label.style!.color, AppTokens.light.text3);
+                expect(label.semanticsLabel, time);
+                expect(label.maxLines, 1);
+                if (scale == 1) {
+                  expect(
+                    tester.getCenter(timestamp).dy,
+                    closeTo(tester.getCenter(name).dy, .01),
+                  );
+                }
+                expect(
+                  tester.getBottomLeft(timestamp).dy,
+                  lessThan(tester.getTopLeft(body).dy),
+                );
+                await tester.tap(timestamp);
                 await tester.pumpAndSettle();
+                expect(replies, 0);
               }
-              expect(replies, 0);
-              await tester.tap(reply);
+              final reply = find.byKey(const ValueKey('comment-reply-42'));
+              final target = tester.widget<HitSlopTarget>(
+                find.descendant(
+                  of: reply,
+                  matching: find.byType(HitSlopTarget),
+                ),
+              );
+              expect(
+                tester.getSize(reply).height + target.slop.vertical,
+                greaterThanOrEqualTo(44),
+              );
+              expect(tester.getSize(reply).width, greaterThanOrEqualTo(44));
+              await tester.tap(body);
               await tester.pumpAndSettle();
               expect(replies, 1);
+              await tester.drag(reply, const Offset(0, -100));
+              await tester.pumpAndSettle();
+              expect(replies, 1);
+              expect(
+                tester
+                    .state<ScrollableState>(find.byType(Scrollable).first)
+                    .position
+                    .pixels,
+                greaterThan(0),
+              );
               expect(tester.takeException(), isNull);
             });
           }
         }
       }
-
       testWidgets(
-        '$mode reply transparent target preserves taps and scrolling',
+        '$mode feedback retains all information and expands without reply',
         (tester) async {
           addTearDown(tester.view.reset);
-          final targets = <int>[];
-          final post = sample(time: '10-30 12:03');
+          var replies = 0;
           await mount(
             tester,
-            post,
+            sample(feedback: true),
             lazy: lazy,
             nested: nested,
-            onReply: () => targets.add(post.pid),
-            scroll: true,
+            onReply: () => replies++,
           );
-          final reply = find.byKey(const ValueKey('comment-reply-42'));
-          final rect = tester.getRect(reply);
-          final target = tester.widget<HitSlopTarget>(
-            find.ancestor(of: reply, matching: find.byType(HitSlopTarget)),
-          );
-          expect(rect.width + target.slop.horizontal, greaterThanOrEqualTo(44));
-          expect(rect.height + target.slop.vertical, greaterThanOrEqualTo(44));
-          for (final point in [
-            rect.center,
-            rect.centerRight + const Offset(7, 0),
-            rect.bottomCenter + const Offset(0, 11),
-          ]) {
-            await tester.tapAt(point);
-            await tester.pumpAndSettle();
-          }
-          expect(targets, [42, 42, 42]);
-          final gesture = await tester.startGesture(
-            rect.bottomCenter + const Offset(0, 11),
-          );
-          await gesture.moveBy(const Offset(0, -30));
-          await tester.pump();
-          await gesture.moveBy(const Offset(0, -60));
-          await gesture.up();
-          await tester.pumpAndSettle();
-          expect(targets, [42, 42, 42]);
+          expect(find.text('昨天 12:00'), findsOneWidget);
+          expect(find.text('合成补充'), findsOneWidget);
+          expect(find.text('合成理由'), findsOneWidget);
+          expect(find.textContaining('点评者：合成点评'), findsOneWidget);
+          final feedback = tester.getRect(find.byType(CommentFeedback));
           expect(
-            tester
-                .state<ScrollableState>(find.byType(Scrollable).first)
-                .position
-                .pixels,
-            greaterThan(0),
+            feedback.top - tester.getBottomLeft(find.text('合成补充')).dy,
+            closeTo(8, .01),
           );
+          await tester.tap(find.text('点评 1'));
+          await tester.pumpAndSettle();
+          expect(find.text('合成点评'), findsOneWidget);
+          expect(find.text('合成理由'), findsOneWidget);
+          expect(find.textContaining('点评者：合成点评'), findsNothing);
+          expect(replies, 0);
         },
       );
     }
   }
+  testWidgets(
+    'tap replies, long press and more open actions, inline link retains its target',
+    (tester) async {
+      var replies = 0, more = 0;
+      final link = Uri.parse('https://example.invalid/fixture');
+      final old = externalLauncher;
+      addTearDown(() => externalLauncher = old);
+      Uri? opened;
+      externalLauncher = (uri) async {
+        opened = uri;
+        return true;
+      };
+      final post = Post(
+        pid: 17,
+        floor: 2,
+        author: '测试者',
+        timeRaw: '今天',
+        content: [
+          const TextBlock('点此回复'),
+          TextBlock('合成链接', nodes: [InlineLink('合成链接', ExternalLink(link))]),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: Scaffold(
+            body: CommentRowInteraction(
+              onLongPress: () => more++,
+              child: PostCard(
+                post: post,
+                isOpening: false,
+                onReply: () => replies++,
+                onMore: () => more++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(RichContentText).last);
+      await tester.pumpAndSettle();
+      expect(opened, link);
+      await tester.longPress(find.text('点此回复'));
+      await tester.pumpAndSettle();
+      expect(more, 1);
+      await tester.tap(find.byKey(const ValueKey('post-more-17')));
+      await tester.pumpAndSettle();
+      expect(more, 2);
+      expect(replies, 0);
+      await tester.tap(find.text('点此回复'));
+      await tester.pumpAndSettle();
+      expect(replies, 1);
+    },
+  );
 }

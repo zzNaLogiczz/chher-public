@@ -139,17 +139,18 @@ class _MedalsPageState extends State<MedalsPage> {
             ),
           ),
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpace.groupInset,
-              0,
-              AppSpace.groupInset,
-              ListEndTokens.navigationGap +
+            padding: EdgeInsets.only(
+              bottom:
+                  ListEndTokens.navigationGap +
                   MediaQuery.paddingOf(context).bottom,
             ),
             sliver: SliverList.builder(
               itemCount: medals.length,
-              itemBuilder: (context, i) =>
-                  _MedalRow(medal: medals[i], last: i == medals.length - 1),
+              itemBuilder: (context, i) => GroupedSlice(
+                first: i == 0,
+                last: i == medals.length - 1,
+                child: _MedalRow(medal: medals[i]),
+              ),
             ),
           ),
         ],
@@ -160,32 +161,28 @@ class _MedalsPageState extends State<MedalsPage> {
 
 class _MedalRow extends StatelessWidget {
   final MedalItem medal;
-  final bool last;
-  const _MedalRow({required this.medal, required this.last});
+  const _MedalRow({required this.medal});
   String get _name => medal.name.isEmpty ? '勋章 ${medal.id}' : medal.name;
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    return Padding(
-      padding: EdgeInsets.only(bottom: last ? 0 : 8),
-      child: GroupedRow(
-        title: _name,
-        subtitle: medal.description?.isNotEmpty == true
-            ? medal.description
-            : null,
-        leading: SizedBox.square(
-          dimension: 44,
-          child: medal.imageUrl == null
-              ? Icon(AppIcons.medal, size: 28, color: t.text3)
-              : NetImage(
-                  url: medal.imageUrl!,
-                  width: 44,
-                  height: 44,
-                  fit: BoxFit.contain,
-                ),
-        ),
-        onTap: () => _details(context),
+    return GroupedRow(
+      title: _name,
+      subtitle: medal.description?.isNotEmpty == true
+          ? medal.description
+          : null,
+      leading: SizedBox.square(
+        dimension: 44,
+        child: medal.imageUrl == null
+            ? Icon(AppIcons.medal, size: 28, color: t.text3)
+            : NetImage(
+                url: medal.imageUrl!,
+                width: 44,
+                height: 44,
+                fit: BoxFit.contain,
+              ),
       ),
+      onTap: () => _details(context),
     );
   }
 

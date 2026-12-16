@@ -8,6 +8,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../core/link_target.dart';
+import '../core/reading_prefs.dart';
+import '../design/reading_fonts.dart';
 import '../design/content_element_tokens.dart';
 import '../design/icons.dart';
 import '../design/link_card_tokens.dart';
@@ -19,6 +21,8 @@ import 'link_opener.dart';
 import 'net_image.dart';
 
 class RichContentText extends StatefulWidget {
+  /// CommentBody owns taps and long presses for replyable text.
+  final bool replyTarget;
   final TextBlock block;
   final TextStyle? style;
   final String? prefix;
@@ -27,6 +31,7 @@ class RichContentText extends StatefulWidget {
   const RichContentText({
     super.key,
     required this.block,
+    this.replyTarget = false,
     this.style,
     this.prefix,
     this.prefixStyle,
@@ -79,7 +84,16 @@ class _RichContentTextState extends State<RichContentText> {
     final base = style ?? DefaultTextStyle.of(context).style;
     final searchHighlight = SearchHighlightScope.maybeOf(context);
     Widget paragraph;
-    if (!block.hasInline && widget.prefix == null) {
+    if (widget.replyTarget &&
+        !block.hasInline &&
+        widget.prefix == null &&
+        searchHighlight == null) {
+      // Avoid mounting an EditableText and its selection overlay for every
+      // short reply. Copy remains available from the row’s long-press menu.
+      paragraph = Text(block.text, style: style, textAlign: alignment);
+    } else if (!widget.replyTarget &&
+        !block.hasInline &&
+        widget.prefix == null) {
       paragraph = searchHighlight == null
           ? SelectableText(block.text, style: style, textAlign: alignment)
           : SelectableText.rich(
@@ -145,7 +159,8 @@ class _RichContentTextState extends State<RichContentText> {
       final selectableFormatting =
           block.nodes.every((node) => node is InlineText) &&
           block.nodes.whereType<InlineText>().any((node) => node.style != null);
-      paragraph = !block.hasInline || selectableFormatting
+      paragraph =
+          !widget.replyTarget && (!block.hasInline || selectableFormatting)
           ? SelectableText.rich(span, style: style, textAlign: alignment)
           : Text.rich(span, style: style, textAlign: alignment);
     }
@@ -314,9 +329,10 @@ TextStyle? _inlineStyle(
               surface,
             );
   final family = switch (style.font) {
-    ContentFont.serif => 'serif',
+    ContentFont.serif => ReadingFont.notoSerif.spec.family,
     ContentFont.monospace => 'monospace',
     ContentFont.kai => AppType.kaiFontFamily,
+    ContentFont.fangsong => ReadingFont.zhuque.spec.family,
     null => null,
   };
   final weight = style.fontWeight;
@@ -331,10 +347,15 @@ TextStyle? _inlineStyle(
     fontFamilyFallback: family == null
         ? null
         : [
+            // 内置字体缺的生僻字先找系统里的同类字体。
             if (style.font == ContentFont.serif) ...[
               'Songti SC',
               'Noto Serif CJK SC',
               'SimSun',
+            ],
+            if (style.font == ContentFont.fangsong) ...[
+              'STFangsong',
+              'FangSong',
             ],
             ?base.fontFamily,
             ...?base.fontFamilyFallback,

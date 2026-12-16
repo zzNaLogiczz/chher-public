@@ -20,9 +20,11 @@ import '../design/level_tokens.dart';
 import '../design/tokens.dart';
 import '../design/reading.dart';
 import '../design/thread_tokens.dart';
+import '../design/surfaces.dart';
+import '../design/image_tokens.dart';
 import '../design/thread_interaction_tokens.dart';
-import '../core/display_time.dart';
 import 'comment_row_interaction.dart';
+import '../core/display_time.dart';
 import '../ui/press.dart';
 import '../ui/hit_slop.dart';
 import '../ui/quote.dart';
@@ -57,7 +59,7 @@ class PostCard extends StatelessWidget {
   /// Only a nested reply's direct, loaded recipient; root replies omit this.
   final String? replyToAuthor;
 
-  /// 回复这一楼。给每层一个明确入口,长按引用不够显眼。
+  /// 点击评论回复这一楼；正文中的链接、图片等单独响应。
   final VoidCallback? onReply;
   final bool canCommentReply;
   final Future<void> Function(PostComment comment)? onCommentReply;
@@ -174,8 +176,8 @@ class PostCard extends StatelessWidget {
     this.nested = false,
     this.replyToAuthor,
     this.onUnlock,
+    this.onReply,
   }) : _part = _PostPart.block,
-       onReply = null,
        canCommentReply = false,
        onCommentReply = null,
        highlightedCommentId = null,
@@ -222,6 +224,15 @@ class PostCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => HitSlopRegion(child: _build(context));
 
+  Widget _replyBody(Widget child) => CommentBody(
+    key: onReply == null || (contentIndex ?? 0) != 0
+        ? null
+        : ValueKey('comment-reply-${post.pid}'),
+    author: post.author,
+    onTap: onReply,
+    child: child,
+  );
+
   Widget _build(BuildContext context) {
     final t = AppTokens.of(context);
     final metrics = ReadingMetrics.of(context);
@@ -230,9 +241,9 @@ class PostCard extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         metrics.gutter - ThreadTokens.imageBleed,
-        metrics.postVPad,
+        ThreadTokens.openingTop,
         metrics.gutter - ThreadTokens.imageBleed,
-        metrics.postVPad,
+        ThreadTokens.openingBottom,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -260,27 +271,35 @@ class PostCard extends StatelessWidget {
   Widget _comment(BuildContext context, AppTokens t) {
     final metrics = ReadingMetrics.of(context);
     return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: nested ? 0 : metrics.commentGutter,
-        vertical: metrics.commentVPad,
+      padding: EdgeInsets.fromLTRB(
+        nested ? 0 : metrics.commentGutter,
+        metrics.threadTop(nested),
+        nested ? 0 : metrics.commentGutter,
+        ReadingMetrics.threadFooterInset,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _commentAvatar(context, t),
-          const SizedBox(width: 10),
+          SizedBox(
+            width: nested ? metrics.threadNestedGap : metrics.threadAvatarGap,
+          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _commentMetadata(context, t),
                 ?replyContext,
-                const SizedBox(height: 2),
-                ..._blocks(context, t),
+                const SizedBox(height: ThreadTokens.commentBodyGap),
+                _replyBody(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: _blocks(context, t),
+                  ),
+                ),
                 ..._notes(context, t, PostNoteKind.supplement),
                 ..._notes(context, t, PostNoteKind.edited),
                 ..._commentFeedback(),
-                _commentMetaRow(context, t),
               ],
             ),
           ),
@@ -289,150 +308,149 @@ class PostCard extends StatelessWidget {
     );
   }
 
-  Widget _commentMetadata(BuildContext context, AppTokens t) => _identityLine(
-    context,
-    t,
-    owner: isAuthor,
-    name: _profileLink(
-      context,
-      key: ValueKey('post-author-${post.pid}'),
-      child: Text(
-        post.author,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: AppType.footnote.copyWith(
-          fontWeight: FontWeight.w600,
-          color: isSuppressedPost(post) ? t.text3 : t.text2,
+  Widget _commentMetadata(BuildContext context, AppTokens t) => Row(
+    children: [
+      Expanded(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: ThreadTokens.nameHeight),
+          child: _identityLine(
+            context,
+            t,
+            name: HitSlopTarget(
+              enabled: post.authorUid != null,
+              slop: ThreadTokens.nameHitSlop,
+              child: _profileLink(
+                context,
+                key: ValueKey('post-author-${post.pid}'),
+                child: Text(
+                  post.author,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.subhead.copyWith(
+                    height: 1.4,
+                    fontWeight: FontWeight.w600,
+                    color: isSuppressedPost(post) ? t.text3 : t.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
-    ),
+      if (onMore != null)
+        HitSlopTarget(
+          enabled: true,
+          slop: const EdgeInsets.symmetric(
+            horizontal: (44 - ThreadInteractionTokens.moreWidth) / 2,
+            vertical: (44 - ThreadInteractionTokens.moreHeight) / 2,
+          ),
+          child: CommentMoreButton(
+            key: ValueKey('post-more-${post.pid}'),
+            onPressed: onMore!,
+          ),
+        ),
+    ],
   );
 
-  Widget _identityLine(
-    BuildContext context,
-    AppTokens t, {
-    required Widget name,
-    required bool owner,
-  }) {
+  Widget _identityLine(BuildContext context, AppTokens t, {Widget? name}) {
     final level = isSuppressedPost(post)
         ? null
         : LevelDefinition.lookup(post.authorGroupId);
-    if (level == null) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        children: [
-          Flexible(child: name),
-          if (owner) _ownerBadge(t),
-        ],
-      );
-    }
+    final style = AppType.footnote.copyWith(
+      color: t.text3,
+      fontFeatures: FeedbackMetrics.tabular,
+    );
+    final time = _commentTime;
+    final labels = [
+      if (level != null) _levelBadge(context),
+      if (isAuthor || isOpening)
+        Text(
+          LevelTokens.ownerText,
+          key: ValueKey('post-owner-${post.pid}'),
+          style: LevelTokens.ownerLabelStyle.copyWith(color: t.accent),
+        ),
+      if (!isOpening && !commentStyle && post.floorIsKnown)
+        Text('#${post.floor}', style: style),
+    ];
+    final date = time.isEmpty
+        ? null
+        : Text(
+            time,
+            semanticsLabel: post.timeRaw,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          );
     return LayoutBuilder(
       builder: (context, constraints) {
         final scaler = MediaQuery.textScalerOf(context);
-        double textWidth(String text, TextStyle style, TextScaler scale) {
+        // The time keeps its own width so the name gets the rest of the line.
+        var dateWidth = 0.0;
+        if (date != null) {
           final painter = TextPainter(
             text: TextSpan(
-              text: text,
+              text: time,
               style: DefaultTextStyle.of(context).style.merge(style),
             ),
-            textDirection: TextDirection.ltr,
-            textScaler: scale,
+            textDirection: Directionality.of(context),
+            textScaler: scaler,
+            maxLines: 1,
           )..layout();
-          final width = painter.width;
+          // An unusually long label shrinks with an ellipsis instead.
+          dateWidth = math.min(
+            painter.width.ceilToDouble(),
+            constraints.maxWidth * .45,
+          );
           painter.dispose();
-          return width;
         }
-
-        final scale = scaler.scale(LevelTokens.fontSize) / LevelTokens.fontSize;
-        final badgeWidth =
-            (LevelTokens.inset +
-                    LevelTokens.tileSize +
-                    LevelTokens.gap +
-                    LevelTokens.rightInset) *
-                scale +
-            textWidth(
-              level.displayName,
-              TextStyle(
-                fontSize: LevelTokens.fontSize * scale,
-                fontWeight: LevelTokens.fontWeight,
-                letterSpacing: (level.tier == 'gold' || level.tier == 'champ')
-                    ? LevelTokens.letterSpacing * scale
-                    : 0,
-              ),
-              TextScaler.noScaling,
-            );
-        final badge = _levelBadge(context);
-        final ownerWidth = owner
-            ? textWidth(LevelTokens.ownerText, LevelTokens.ownerStyle, scaler) +
-                  LevelTokens.ownerInset * 2 +
-                  LevelTokens.authorGap
-            : 0.0;
-        if (badgeWidth +
-                LevelTokens.authorGap +
-                ownerWidth +
-                LevelTokens.authorNameMinWidth >
-            constraints.maxWidth) {
-          // At large system type, keep both labels whole on subsequent lines.
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: constraints.maxWidth, child: name),
-              const SizedBox(height: LevelTokens.authorGap),
-              Wrap(
-                runSpacing: LevelTokens.authorGap,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (badgeWidth > constraints.maxWidth)
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: badge,
-                    )
-                  else
-                    badge,
-                  if (owner) _ownerBadge(t),
-                ],
-              ),
-            ],
+        // Keep the plate intact when the scaled name and time no longer fit.
+        final minWidth =
+            (level == null ? 0 : LevelBadge.widthOf(context, level)) +
+            scaler.scale(13) *
+                ((isAuthor || isOpening ? 2 : 0) +
+                    (!isOpening && !commentStyle && post.floorIsKnown
+                        ? 4
+                        : 0)) +
+            dateWidth +
+            (name == null ? 0 : LevelTokens.authorNameMinWidth) +
+            LevelTokens.authorGap * (labels.length + 1);
+        if (minWidth > constraints.maxWidth) {
+          return Wrap(
+            spacing: LevelTokens.authorGap,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [?name, ...labels, ?date],
           );
         }
         return Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
+          spacing: LevelTokens.authorGap,
           children: [
-            Flexible(child: name),
-            const SizedBox(width: LevelTokens.authorGap),
-            badge,
-            if (owner) _ownerBadge(t),
+            if (name != null) Flexible(child: name),
+            ...labels,
+            if (date != null) SizedBox(width: dateWidth, child: date),
           ],
         );
       },
     );
   }
 
-  Widget _commentMetaRow(BuildContext context, AppTokens t) => CommentMetaRow(
-    timeLabel: _commentTime,
-    topGap: _hasRating
-        ? FeedbackMetrics.ratingBottom
-        : ReadingMetrics.commentMetaGap,
-    floor: !commentStyle && post.floorIsKnown ? post.floor : null,
-    timeSemanticsLabel: post.timeRaw,
-    replyKey: ValueKey('comment-reply-${post.pid}'),
-    onReply: onReply,
-    onMore: onMore,
-    moreKey: ValueKey('post-more-${post.pid}'),
-  );
-
   String get _commentTime =>
       formatDisplayTime(raw: post.timeRaw, at: post.time);
 
   Widget _commentAvatar(BuildContext context, AppTokens t) {
     final metrics = ReadingMetrics.of(context);
-    return _profileLink(
-      context,
-      key: ValueKey('post-avatar-${post.pid}'),
-      child: _avatar(t, nested ? metrics.threadAvatarNested : metrics.avatar),
+    final size = nested ? metrics.threadAvatarNested : metrics.avatar;
+    return Padding(
+      padding: const EdgeInsets.only(top: ThreadTokens.avatarTop),
+      child: HitSlopTarget(
+        enabled: post.authorUid != null,
+        slop: EdgeInsets.all((AppSizes.singleLineHeight - size) / 2),
+        child: _profileLink(
+          context,
+          key: ValueKey('post-avatar-${post.pid}'),
+          child: _avatar(t, size),
+        ),
+      ),
     );
   }
 
@@ -442,45 +460,6 @@ class PostCard extends StatelessWidget {
     onTap: post.authorUid == null
         ? null
         : onOpenProfile ?? () => showUserDrawer(context, post.authorUid!),
-  );
-
-  Widget _ownerBadge(AppTokens t) => Padding(
-    padding: const EdgeInsets.only(left: LevelTokens.authorGap),
-    child: Builder(
-      builder: (context) {
-        final scale =
-            MediaQuery.textScalerOf(context).scale(LevelTokens.ownerFontSize) /
-            LevelTokens.ownerFontSize;
-        return SizedBox(
-          key: ValueKey('post-owner-${post.pid}'),
-          height: LevelTokens.ownerHeight * scale,
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: t.accent.withValues(alpha: LevelTokens.ownerBorderAlpha),
-                width: LevelTokens.ownerBorder,
-              ),
-              borderRadius: BorderRadius.circular(LevelTokens.ownerRadius),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: LevelTokens.ownerInset,
-              ),
-              child: Align(
-                alignment: Alignment.center,
-                widthFactor: 1,
-                child: Text(
-                  LevelTokens.ownerText,
-                  maxLines: 1,
-                  style: LevelTokens.ownerStyle.copyWith(color: t.accent),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    ),
   );
 
   Widget _avatar(AppTokens t, double size) {
@@ -644,13 +623,9 @@ class PostCard extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         horizontal,
-        _part == _PostPart.header
-            ? metrics.postVPad
-            : (!isOpening && paragraphGapBefore
-                  ? _paragraphGapBefore(contentIndex)
-                  : 0),
+        _part == _PostPart.header ? ThreadTokens.openingTop : 0,
         horizontal,
-        _part == _PostPart.footer ? metrics.postVPad : 0,
+        _part == _PostPart.footer ? ThreadTokens.openingBottom : 0,
       ),
       child: content,
     );
@@ -706,10 +681,13 @@ class PostCard extends StatelessWidget {
         SiteLinkBlock() || BilibiliBlock() => _linkBlock(block),
         ImageBlock(:final url) => Padding(
           padding: EdgeInsets.symmetric(vertical: metrics.imageGap),
-          child: InlineImageViewer(
-            url: url,
-            gallery: gallery.isEmpty ? [url] : gallery,
-            initialIndex: galleryIndex,
+          child: DecoratedBox(
+            decoration: AppFaces.ring(t, radius: ImageTokens.radius),
+            child: InlineImageViewer(
+              url: url,
+              gallery: gallery.isEmpty ? [url] : gallery,
+              initialIndex: galleryIndex,
+            ),
           ),
         ),
       };
@@ -747,9 +725,9 @@ class PostCard extends StatelessWidget {
       return Padding(
         padding: EdgeInsets.fromLTRB(
           nested ? 0 : metrics.commentGutter,
-          metrics.commentVPad,
+          metrics.threadTop(nested),
           nested ? 0 : metrics.commentGutter,
-          2,
+          ThreadTokens.commentBodyGap,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -761,7 +739,11 @@ class PostCard extends StatelessWidget {
                   key: ValueKey('post-profile-${post.pid}'),
                   child: _commentAvatar(context, t),
                 ),
-                const SizedBox(width: 10),
+                SizedBox(
+                  width: nested
+                      ? metrics.threadNestedGap
+                      : metrics.threadAvatarGap,
+                ),
                 Expanded(child: _commentMetadata(context, t)),
               ],
             ),
@@ -778,22 +760,23 @@ class PostCard extends StatelessWidget {
               ..._notes(context, t, PostNoteKind.supplement),
               ..._notes(context, t, PostNoteKind.edited),
               ..._commentFeedback(),
-              _commentMetaRow(context, t),
             ],
           )
-        : _contentBlock(context, t, metrics);
+        : _replyBody(_contentBlock(context, t, metrics));
     return Padding(
       padding: EdgeInsets.fromLTRB(
         _wideImageRow
             ? (metrics.gutter - ThreadTokens.imageBleed)
-            : (nested ? 0 : metrics.commentGutter) + avatar + 10,
+            : (nested ? 0 : metrics.commentGutter) +
+                  avatar +
+                  (nested ? metrics.threadNestedGap : metrics.threadAvatarGap),
         paragraphGapBefore ? _paragraphGapBefore(contentIndex) : 0,
         _wideImageRow
             ? (metrics.gutter - ThreadTokens.imageBleed)
             : nested
             ? 0
             : metrics.commentGutter,
-        _part == _PostPart.footer ? metrics.commentVPad : 0,
+        _part == _PostPart.footer ? ReadingMetrics.threadFooterInset : 0,
       ),
       child: child,
     );
@@ -807,47 +790,33 @@ class PostCard extends StatelessWidget {
           child: _profileLink(
             context,
             key: ValueKey('post-profile-${post.pid}'),
-            child: Row(
-              children: [
-                _avatar(t, ReadingMetrics.of(context).openingAvatar),
-                const SizedBox(width: ThreadTokens.authorAvatarGap),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _identityLine(
-                        context,
-                        t,
-                        owner: true,
-                        name: Text(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: AppSizes.singleLineHeight,
+              ),
+              child: Row(
+                children: [
+                  _avatar(t, ReadingMetrics.of(context).openingAvatar),
+                  const SizedBox(width: ThreadTokens.authorAvatarGap),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
                           post.author,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: AppType.subhead.copyWith(
-                            fontWeight: FontWeight.w600,
+                          style: AppType.headline.copyWith(
                             color: isSuppressedPost(post) ? t.text3 : t.text,
                           ),
                         ),
-                      ),
-                      if (post.timeRaw.isNotEmpty || post.time != null) ...[
                         const SizedBox(height: ThreadTokens.authorTimeGap),
-                        Text(
-                          _commentTime,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          strutStyle: StrutStyle.fromTextStyle(
-                            DefaultTextStyle.of(
-                              context,
-                            ).style.merge(AppType.footnote),
-                            forceStrutHeight: true,
-                          ),
-                          style: AppType.footnote.copyWith(color: t.text3),
-                        ),
+                        _identityLine(context, t),
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -906,11 +875,14 @@ class PostCard extends StatelessWidget {
             out.add(
               Padding(
                 padding: EdgeInsets.symmetric(vertical: metrics.imageGap),
-                child: ImageGrid(
-                  [url],
-                  preserveAspectRatio: isOpening,
-                  gallery: gallery,
-                  galleryStartIndex: segment.galleryIndex,
+                child: DecoratedBox(
+                  decoration: AppFaces.ring(t, radius: ImageTokens.radius),
+                  child: ImageGrid(
+                    [url],
+                    preserveAspectRatio: isOpening,
+                    gallery: gallery,
+                    galleryStartIndex: segment.galleryIndex,
+                  ),
                 ),
               ),
             );
@@ -945,7 +917,7 @@ class PostCard extends StatelessWidget {
     return [
       for (final child in out)
         if (child is ImageStackGallery ||
-            (child is Padding && child.child is ImageGrid))
+            (child is Padding && child.child is DecoratedBox))
           child
         else
           Padding(
@@ -1116,7 +1088,6 @@ class PostCard extends StatelessWidget {
     key: ValueKey('post-more-${post.pid}'),
     label: isOpening ? '主帖更多操作' : '第 ${post.floor} 楼更多操作',
     onTap: onMore,
-    compact: !isOpening,
   );
 
   String? get _replyPrefix =>
@@ -1162,13 +1133,14 @@ class PostCard extends StatelessWidget {
     int? index,
   }) {
     final metrics = ReadingMetrics.of(context);
-    final style = Theme.of(context).textTheme.bodyLarge?.copyWith(
+    final base = Theme.of(context).textTheme.bodyLarge?.copyWith(
       fontSize: isOpening ? metrics.bodySize : metrics.commentSize,
       height: isOpening ? metrics.threadBodyHeight : metrics.commentHeight,
+      color: isOpening ? null : AppTokens.of(context).text,
     );
-    final followedByRating =
+    final style = base == null ? null : metrics.font.apply(base);
+    final lastParagraph =
         index == post.content.length - 1 &&
-        _hasRating &&
         post.notes.isEmpty &&
         pollCard == null;
     final headingTop = switch (block.heading) {
@@ -1185,11 +1157,12 @@ class PostCard extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(
         top: math.max(0, headingTop - precedingGap),
-        bottom: isOpening && !followedByRating
+        bottom: isOpening && !lastParagraph
             ? _paragraphGapAfter(block, index)
             : 0,
       ),
       child: RichContentText(
+        replyTarget: !isOpening && onReply != null,
         block: block,
         prefix: prefix,
         prefixStyle: TextStyle(color: AppTokens.of(context).text3),
@@ -1206,9 +1179,9 @@ class PostCard extends StatelessWidget {
         .whereType<TextBlock>()
         .where((block) => block.text.isNotEmpty)
         .toList(growable: false);
-    final bodyStyle = QuoteTokens.body.copyWith(
-      fontSize: ReadingMetrics.of(context).bodySize - 2,
-      color: t.text2,
+    final metrics = ReadingMetrics.of(context);
+    final bodyStyle = metrics.font.apply(
+      QuoteTokens.body.copyWith(fontSize: metrics.bodySize - 2, color: t.text2),
     );
     final hasFormatting = paragraphs.any(
       (block) =>
@@ -1373,244 +1346,29 @@ Widget _supplementToolbar(BuildContext context, EditableTextState editor) {
   );
 }
 
-/// 文章与帖子评论共用时间、回复字形度量和透明触区；外层提供 HitSlopRegion。
-class CommentMetaRow extends StatelessWidget {
-  static final _numericCommentTime = RegExp(r'^[0-9\s:./-]+$');
-
-  static StrutStyle _strut(BuildContext context) => StrutStyle.fromTextStyle(
-    DefaultTextStyle.of(context).style.merge(AppType.footnote),
-    forceStrutHeight: true,
-  );
-
-  /// The metadata and reply label share the bottom of the centered inner row.
-  static double textBottomInsetOf(BuildContext context) {
-    final painter = TextPainter(
-      text: const TextSpan(text: '回复', style: AppType.footnote),
-      strutStyle: _strut(context),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    final contentHeight = math.max(
-      ReadingMetrics.commentActionHeight,
-      painter.height,
-    );
-    painter.dispose();
-    return math.max(0, (ReadingMetrics.commentMetaHeight - contentHeight) / 2);
-  }
-
-  final String timeLabel;
-  final double topGap;
-  final int? floor;
-  final String? timeSemanticsLabel;
-  final Key? replyKey;
-  final VoidCallback? onReply;
-  final VoidCallback? onMore;
-  final Key? moreKey;
-
-  const CommentMetaRow({
-    super.key,
-    required this.timeLabel,
-    this.topGap = ReadingMetrics.commentMetaGap,
-    this.floor,
-    this.timeSemanticsLabel,
-    this.replyKey,
-    this.onReply,
-    this.onMore,
-    this.moreKey,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    if (timeLabel.isEmpty &&
-        floor == null &&
-        onReply == null &&
-        onMore == null) {
-      return const SizedBox.shrink();
-    }
-    // 数字与中文 fallback 的 ascent/descent 不同，行框齐底不等于基线一致。
-    // 两段文字共用继承字体的行度量，字号缩放交给 Text；不做设备像素补偿。
-    final strut = _strut(context);
-    final opticalLift =
-        Theme.of(context).platform == TargetPlatform.android &&
-            _numericCommentTime.hasMatch(timeLabel)
-        ? MediaQuery.textScalerOf(context).scale(AppType.sizeFootnote) *
-              ReadingMetrics.commentReplyOpticalLiftEm
-        : 0.0;
-    final timeStyle = AppType.footnote.copyWith(color: t.text3);
-    final replyStyle = AppType.footnote.copyWith(
-      color: t.text2,
-      fontWeight: FontWeight.w600,
-    );
-    final hasTime = timeLabel.isNotEmpty || floor != null;
-    final time = Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        if (floor != null) Text('#$floor', strutStyle: strut, style: timeStyle),
-        if (floor != null && timeLabel.isNotEmpty)
-          const SizedBox(width: ThreadInteractionTokens.metaSpacing),
-        if (timeLabel.isNotEmpty)
-          Flexible(
-            child: Text(
-              timeLabel,
-              semanticsLabel: timeSemanticsLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              strutStyle: strut,
-              style: timeStyle,
-            ),
-          ),
-      ],
-    );
-    final reply = onReply == null
-        ? null
-        : _replyControl(
-            key: replyKey,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minHeight: ReadingMetrics.commentActionHeight,
-              ),
-              child: Align(
-                alignment: Alignment.bottomLeft,
-                widthFactor: 1,
-                heightFactor: 1,
-                child: Padding(
-                  padding: EdgeInsets.only(bottom: opticalLift),
-                  child: ExcludeSemantics(
-                    child: Text('回复', strutStyle: strut, style: replyStyle),
-                  ),
-                ),
-              ),
-            ),
-          );
-    final more = onMore == null
-        ? null
-        : SizedBox(
-            width:
-                ThreadInteractionTokens.moreWidth -
-                ThreadInteractionTokens.moreOverhang,
-            height: ThreadInteractionTokens.moreHeight,
-            child: OverflowBox(
-              alignment: Alignment.centerLeft,
-              minWidth: ThreadInteractionTokens.moreWidth,
-              maxWidth: ThreadInteractionTokens.moreWidth,
-              child: HitSlopTarget(
-                enabled: true,
-                slop: const EdgeInsets.symmetric(
-                  horizontal:
-                      (AppSizes.singleLineHeight -
-                          ThreadInteractionTokens.moreWidth) /
-                      2,
-                  vertical:
-                      (AppSizes.singleLineHeight -
-                          ThreadInteractionTokens.moreHeight) /
-                      2,
-                ),
-                child: CommentMoreButton(key: moreKey, onPressed: onMore!),
-              ),
-            ),
-          );
-    return Padding(
-      padding: EdgeInsets.only(top: topGap),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: ReadingMetrics.commentMetaHeight,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  if (hasTime) Flexible(child: time),
-                  if (hasTime && reply != null)
-                    const SizedBox(width: ThreadInteractionTokens.metaSpacing),
-                  ?reply,
-                ],
-              ),
-            ),
-            if (more != null && reply != null)
-              const SizedBox(width: ThreadInteractionTokens.metaSpacing),
-            ?more,
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _replyControl({Key? key, required Widget child}) => HitSlopTarget(
-    enabled: onReply != null,
-    slop: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-    child: PressScale(
-      key: key,
-      onTap: onReply,
-      semanticLabel: '回复',
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 28),
-        child: child,
-      ),
-    ),
-  );
-}
-
 /// A compact visual mark with a transparent 44dp touch target.
 class _PostMoreButton extends StatelessWidget {
   final String label;
   final VoidCallback? onTap;
-  final bool compact;
-  const _PostMoreButton({
-    super.key,
-    required this.label,
-    this.onTap,
-    this.compact = true,
-  });
+  const _PostMoreButton({super.key, required this.label, this.onTap});
   @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    final glyph = SolidMoreIcon(opening: !compact, color: t.text2);
-    final height =
-        MediaQuery.textScalerOf(context).scale(AppType.sizeFootnote) *
-        AppType.footnote.height!;
-    final compactHeight = height.clamp(20.0, double.infinity);
-    final verticalSlop = ((44 - compactHeight) / 2).clamp(0.0, 12.0);
-    return Tooltip(
-      message: '更多操作',
-      child: HitSlopTarget(
-        enabled: onTap != null,
-        slop: compact
-            ? EdgeInsets.symmetric(vertical: verticalSlop)
-            : EdgeInsets.zero,
-        child: PressScale(
-          semanticLabel: label,
-          pressedOpacity: .6,
-          onTap: onTap,
-          child: compact
-              ? SizedBox(
-                  width: 44,
-                  height: compactHeight,
-                  child: Center(child: glyph),
-                )
-              : SizedBox.square(
-                  dimension: ThreadTokens.authorMoreTarget,
-                  child: Center(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: t.surface2,
-                        shape: BoxShape.circle,
-                      ),
-                      child: SizedBox.square(
-                        dimension: ThreadTokens.authorMoreSize,
-                        child: Center(child: glyph),
-                      ),
-                    ),
-                  ),
-                ),
+  Widget build(BuildContext context) => Tooltip(
+    message: '更多操作',
+    child: PressScale(
+      semanticLabel: label,
+      pressedOpacity: .6,
+      onTap: onTap,
+      child: SizedBox.square(
+        dimension: ThreadTokens.authorMoreTarget,
+        child: Center(
+          child: SolidMoreIcon(
+            opening: true,
+            color: AppTokens.of(context).text3,
+          ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Solid circles match the approved vector, independently of font metrics.

@@ -26,9 +26,20 @@ Future<void> main() async {
   _AppBinding();
   configureDecodedImageCache(PaintingBinding.instance.imageCache);
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks([
-      'Chhers Kai',
-    ], await rootBundle.loadString('assets/fonts/ChhersKai-OFL.txt'));
+    for (final (name, path) in const [
+      ('Chhers Kai', 'ChhersKai-OFL.txt'),
+      ('Chhers Serif', 'ChhersSerif-OFL.txt'),
+      ('Chhers Fangsong', 'ChhersFangsong-OFL.txt'),
+      ('Chhers Xiaolai', 'ChhersXiaolai-OFL.txt'),
+      ('Chhers Youzai', 'ChhersYouzai-OFL.txt'),
+      ('Chhers Marker', 'ChhersMarker-OFL.txt'),
+      ('Smiley Sans', 'SmileySans-OFL.txt'),
+      ('LXGW Neo XiHei', 'LXGWNeoXiHei-IPA.txt'),
+    ]) {
+      yield LicenseEntryWithLineBreaks([
+        name,
+      ], await rootBundle.loadString('assets/fonts/$path'));
+    }
   });
   if (Platform.isAndroid || Platform.isIOS) {
     LicenseRegistry.addLicense(() async* {

@@ -10,11 +10,6 @@ class AddAccountMark extends StatelessWidget {
       _strokeLength = 18,
       _strokeWidth = 2;
 
-  const AddAccountMark.settings({super.key})
-    : _size = EntryIconTokens.size,
-      _strokeLength = 14,
-      _strokeWidth = 1.8;
-
   final double _size;
   final double _strokeLength;
   final double _strokeWidth;

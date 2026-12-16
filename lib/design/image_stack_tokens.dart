@@ -28,7 +28,7 @@ abstract final class ImageStackTokens {
   static const photoRadius = 8.0;
   static const matInset = 12.0;
   static const photoLift = 8.0;
-  static const expandedRadius = 16.0;
+  static const expandedRadius = 12.0;
   static const gap = 10.0;
   static const paperOffsets = [7.0, 13.0];
   static const paperInsets = [22.0, 46.0];

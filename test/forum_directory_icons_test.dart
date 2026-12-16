@@ -1,4 +1,5 @@
 import 'package:chh_app/design/theme.dart';
+import 'package:chh_app/design/forum_icons.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/di.dart';
 import 'package:chh_app/models/models.dart';
@@ -86,11 +87,23 @@ void main() {
         await tester.pumpAndSettle();
         final t = AppTokens.of(tester.element(find.byType(ForumIndexView)));
         final expected = {
-          1: (tint: t.tintDai, icon: SolarIconsOutline.cpuBolt),
-          2: (tint: t.tintTan, icon: SolarIconsOutline.cupHot),
-          3: (tint: t.tintCi, icon: SolarIconsOutline.boxMinimalistic),
-          4: (tint: t.tintMo, icon: SolarIconsOutline.mailbox),
-          5: (tint: t.tintZhe, icon: SolarIconsOutline.layersMinimalistic),
+          1: (
+            tint: forumCategoryTint('讨论区', t),
+            icon: SolarIconsOutline.display,
+          ),
+          2: (
+            tint: forumCategoryTint('互动区', t),
+            icon: SolarIconsOutline.cupHot,
+          ),
+          3: (
+            tint: forumCategoryTint('分享区', t),
+            icon: SolarIconsOutline.boxMinimalistic,
+          ),
+          4: (
+            tint: forumCategoryTint('站务区', t),
+            icon: SolarIconsOutline.mailbox,
+          ),
+          5: (tint: t.tintZhe, icon: SolarIconsOutline.camera),
           99: (tint: t.tintZhe, icon: SolarIconsOutline.boxMinimalistic),
         };
         final markerColors = <Color>[];
@@ -105,33 +118,16 @@ void main() {
             );
             expect(iconFinder, findsOneWidget);
             final icon = tester.widget<Icon>(iconFinder);
-            expect(icon.size, 20);
-            expect(
-              icon.color,
-              t.isDark
-                  ? Color.lerp(entry.value.tint, t.text, .5)
-                  : entry.value.tint,
-            );
+            expect(icon.size, 26);
+            expect(icon.color, entry.value.tint);
             final markerFinder = find.ancestor(
               of: iconFinder,
               matching: find.byWidgetPredicate(
                 (w) => w is Container && w.constraints?.maxWidth == 36,
               ),
             );
-            final marker = tester.widget<Container>(markerFinder);
-            final decoration = marker.decoration! as BoxDecoration;
-            expect(tester.getSize(markerFinder), const Size(36, 36));
-            expect(marker.alignment, Alignment.center);
-            expect(decoration.borderRadius, BorderRadius.circular(12));
-            expect(
-              decoration.color,
-              Color.alphaBlend(
-                entry.value.tint.withValues(alpha: t.isDark ? .30 : .13),
-                t.surface,
-              ),
-            );
-            expect(decoration.color!.a, 1);
-            if (entry.key == 1) markerColors.add(decoration.color!);
+            expect(markerFinder, findsNothing);
+            if (entry.key == 1) markerColors.add(icon.color!);
             expect(
               find.ancestor(
                 of: iconFinder,
@@ -156,7 +152,7 @@ void main() {
         }
         for (var i = 0; i < 2; i++) {
           final row = find.byKey(const ValueKey('forum-row-1')).at(i);
-          expect(tester.getSemantics(row).label, '电脑讨论\n昨天 17:42\n123 个主题');
+          expect(tester.getSemantics(row).label, '电脑讨论\n123 个主题，昨天 17:42');
         }
         expect(find.text('原创分享'), findsOneWidget);
         expect(find.byKey(const ValueKey('forum-count-3')), findsNothing);

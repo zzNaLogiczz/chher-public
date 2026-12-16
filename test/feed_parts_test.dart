@@ -70,7 +70,7 @@ void main() {
     );
     final image = tester.getRect(find.byKey(const ValueKey('image')));
     expect(image.width, ShelfCard.width - 12);
-    expect(image.height, closeTo((ShelfCard.width - 12) * 2 / 3, .5));
+    expect(image.height, 104);
     expect(
       tester.getTopLeft(find.text('男女生视角体验阿联酋航空头等舱')).dy,
       greaterThanOrEqualTo(image.bottom),
@@ -118,7 +118,9 @@ void main() {
     }
   });
 
-  testWidgets('feed sections share one 20dp leading edge', (tester) async {
+  testWidgets('feed headings follow 28dp grid and standalone rows keep 20dp', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       app(
         Column(
@@ -143,7 +145,11 @@ void main() {
       ),
     );
     for (final text in ['更多评测', '评测标题', '快讯', '快讯标题', '社区讨论', '讨论标题']) {
-      expect(tester.getTopLeft(find.text(text)).dx, 20, reason: text);
+      expect(
+        tester.getTopLeft(find.text(text)).dx,
+        ['更多评测', '快讯', '社区讨论'].contains(text) ? 28 : 20,
+        reason: text,
+      );
     }
   });
 }

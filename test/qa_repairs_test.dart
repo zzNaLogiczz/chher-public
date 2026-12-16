@@ -147,7 +147,7 @@ void main() {
           await tester.pumpAndSettle();
           final trigger = kind == 'logs'
               ? find.byTooltip('清空日志')
-              : find.text(kind == 'cache' ? '图片缓存' : '退出登录');
+              : find.text(kind == 'cache' ? '图片缓存' : '退出当前账号');
           if (trigger.evaluate().isEmpty) {
             await tester.scrollUntilVisible(
               trigger,
@@ -176,9 +176,9 @@ void main() {
                               .first,
                         )
                         .decoration
-                    as ShapeDecoration;
+                    as BoxDecoration;
             surface = decoration.color!;
-            expect(surface, AppTokens.of(tester.element(dialog)).surface);
+            expect(surface, AppTokens.of(tester.element(dialog)).floating);
           } else {
             surface = tester
                 .widget<Material>(
@@ -205,17 +205,12 @@ void main() {
           final style = isSheet
               ? tester.widget<Text>(title).style!
               : DefaultTextStyle.of(tester.element(title)).style;
-          expect(style.fontSize, isSheet ? 18 : 17);
+          expect(style.fontSize, isSheet ? 20 : 17);
           expect(style.fontWeight, isSheet ? FontWeight.w700 : FontWeight.w600);
           expect(_contrast(style.color!, surface), greaterThanOrEqualTo(4.5));
           final rect = tester.getRect(dialog);
-          expect(rect.left, greaterThanOrEqualTo(isSheet ? 8 : 0));
-          expect(
-            rect.right,
-            lessThanOrEqualTo(
-              tester.view.physicalSize.width - (isSheet ? 8 : 0),
-            ),
-          );
+          expect(rect.left, isSheet ? equals(0) : greaterThanOrEqualTo(0));
+          expect(rect.right, lessThanOrEqualTo(tester.view.physicalSize.width));
           if (isSheet) {
             final buttons = find.descendant(
               of: dialog,

@@ -80,6 +80,7 @@ class _LedgerEntry extends StatelessWidget {
         : t.text;
     return Padding(
       padding: const EdgeInsets.symmetric(
+        horizontal: AppSpace.groupedRowInset,
         vertical: CreditLogTokens.rowVerticalInset,
       ),
       child: Column(

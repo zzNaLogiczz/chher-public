@@ -13,6 +13,8 @@ import '../design/tokens.dart';
 import '../design/typography.dart';
 import '../ui/feedback.dart';
 import '../ui/plain_rows.dart';
+import '../ui/grouped.dart';
+import '../design/surfaces.dart';
 import '../ui/press.dart';
 import '../ui/search_field.dart';
 import '../ui/sheet_scaffold.dart';
@@ -146,9 +148,8 @@ class _HistoryPageState extends State<HistoryPage> {
             _HistoryPill(
               label: '清空',
               semanticLabel: '清空浏览历史',
-              color: t.glass,
+              color: Colors.transparent,
               foreground: t.text2,
-              shadow: t.shadowE1,
               onTap: _clear,
             ),
         ],
@@ -201,10 +202,10 @@ class _HistoryPageState extends State<HistoryPage> {
               Padding(
                 key: ValueKey(day),
                 padding: const EdgeInsets.fromLTRB(
-                  AppSpace.screen,
+                  AppSpace.groupLabelInset,
                   20,
-                  AppSpace.screen,
-                  2,
+                  AppSpace.groupLabelInset,
+                  8,
                 ),
                 child: Semantics(
                   header: true,
@@ -220,22 +221,26 @@ class _HistoryPageState extends State<HistoryPage> {
                   ),
                 ),
               ),
-              for (final entry in visits)
-                _HistoryRow(
+              for (final (i, entry) in visits.indexed)
+                GroupedSlice(
                   key: ValueKey(entry.key),
-                  entry: entry,
-                  query: query,
-                  active: _activeRow == entry.key,
-                  onSelect: (active) {
-                    if (active || _activeRow == entry.key) {
-                      _selectRow(active ? entry.key : null);
-                    }
-                  },
-                  onOpen: () {
-                    _selectRow(null);
-                    _open(entry);
-                  },
-                  onDelete: () => _delete(index, entry),
+                  first: i == 0,
+                  last: i == visits.length - 1,
+                  child: _HistoryRow(
+                    entry: entry,
+                    query: query,
+                    active: _activeRow == entry.key,
+                    onSelect: (active) {
+                      if (active || _activeRow == entry.key) {
+                        _selectRow(active ? entry.key : null);
+                      }
+                    },
+                    onOpen: () {
+                      _selectRow(null);
+                      _open(entry);
+                    },
+                    onDelete: () => _delete(index, entry),
+                  ),
                 ),
             ],
           ],
@@ -263,10 +268,7 @@ class _ClearHistorySheet extends StatelessWidget {
               height: 22,
               child: Center(
                 child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: t.fill2,
-                    borderRadius: BorderRadius.circular(AppRadii.bar),
-                  ),
+                  decoration: AppFaces.well(t, radius: AppRadii.bar),
                   child: const SizedBox(width: 36, height: 5),
                 ),
               ),
@@ -309,14 +311,12 @@ class _HistoryPill extends StatelessWidget {
     required this.foreground,
     required this.onTap,
     this.semanticLabel,
-    this.shadow,
   });
 
   final String label;
   final String? semanticLabel;
   final Color color;
   final Color foreground;
-  final List<BoxShadow>? shadow;
   final VoidCallback onTap;
 
   @override
@@ -327,7 +327,6 @@ class _HistoryPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(AppRadii.full),
-        boxShadow: shadow,
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
@@ -355,7 +354,6 @@ class _HistoryPill extends StatelessWidget {
 
 class _HistoryRow extends StatefulWidget {
   const _HistoryRow({
-    required super.key,
     required this.entry,
     required this.query,
     required this.active,
@@ -536,14 +534,14 @@ class _HistoryRowState extends State<_HistoryRow>
             const CustomSemanticsAction(label: '删除'): _delete,
           },
           child: ColoredBox(
-            color: t.bg,
+            color: t.sheet,
             child: PressHighlight(
               onTap: _tap,
               semanticLabel: label,
               child: ExcludeSemantics(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpace.screen,
+                    horizontal: AppSpace.groupedRowInset,
                     vertical: 12,
                   ),
                   child: Column(
@@ -559,7 +557,7 @@ class _HistoryRowState extends State<_HistoryRow>
                         overflow: TextOverflow.ellipsis,
                         style: AppType.headline.copyWith(
                           color: t.text,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 6),

@@ -54,7 +54,7 @@ class ThreadCommentHeading extends StatelessWidget {
     return HeaderTrailingRow(
       trailingMinWidth:
           CommentModeTokens.inset * 2 +
-          CommentModeTokens.iconSegment * (showAuthor ? 3 : 2),
+          CommentModeTokens.hitHeight * (showAuthor ? 3 : 2),
       trailing: CommentModeBar(
         mode: mode,
         onChanged: onModeChanged,
@@ -74,7 +74,7 @@ class ThreadCommentHeading extends StatelessWidget {
             ),
           ),
           if (busy || count > 0) ...[
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             Flexible(
               child: busy
                   ? const CommentModeBusy()
@@ -83,8 +83,8 @@ class ThreadCommentHeading extends StatelessWidget {
                       totalCount != null || complete ? '$count' : '已加载 $count',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppType.footnote.copyWith(
-                        fontSize: ThreadMetrics.metaSize,
+                      style: AppType.subhead.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
                         color: t.text3,
                       ),
                     ),

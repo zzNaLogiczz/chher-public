@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chh_app/design/feedback.dart';
+import 'package:chh_app/design/icons.dart';
+import 'package:chh_app/design/surfaces.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/models/models.dart';
 import 'package:chh_app/parser/thread_parser.dart';
@@ -93,7 +95,7 @@ void main() {
           width: 320,
         );
         final score = find.text('+55 邪恶指数');
-        final people = find.text('4 人评分');
+        final people = find.text(opening ? '· 4 人评分' : '4 人评分');
         expect(score, findsOneWidget);
         expect(people, findsOneWidget);
         final paragraph = tester.renderObject<RenderParagraph>(
@@ -114,13 +116,16 @@ void main() {
             .first;
         expect(
           tester.getSize(header).height,
-          lessThanOrEqualTo(opening ? 44 : 38),
+          opening ? equals(32) : lessThanOrEqualTo(38),
         );
         expect(
           tester.getTopLeft(people).dy,
           closeTo(tester.getTopLeft(score).dy, 1),
         );
-        final avatars = find.descendant(of: wrap, matching: find.byType(Stack));
+        final avatars = find.descendant(
+          of: header,
+          matching: find.byType(Stack),
+        );
         expect(tester.getSize(avatars).height, opening ? 20 : 18);
         expect(tester.takeException(), isNull);
       }
@@ -147,20 +152,31 @@ void main() {
             ? AppTokens.light
             : AppTokens.dark;
         for (final text in ['+55 邪恶指数', '-2 家园分', '4 人评分']) {
-          final group = tester.widget<Text>(find.text(text));
+          final participants = text.startsWith('4 ');
+          final group = tester.widget<Text>(
+            find.text(opening && participants ? '· $text' : text),
+          );
           final span = group.textSpan! as TextSpan;
           final number = span.children!.first as TextSpan;
           final label = span.children!.last as TextSpan;
-          expect(number.style!.fontSize, opening ? 15 : 14);
-          expect(number.style!.fontWeight, FontWeight.w600);
+          expect(number.style!.fontSize, 13);
+          expect(
+            number.style!.fontWeight,
+            opening && participants ? FontWeight.w400 : FontWeight.w600,
+          );
           expect(
             number.style!.color,
-            text.startsWith('4 ')
-                ? ThreadTokens.participants(tokens)
+            participants
+                ? opening
+                      ? tokens.text3
+                      : ThreadTokens.participants(tokens)
                 : text.startsWith('-')
                 ? tokens.red
+                : opening
+                ? tokens.green
                 : ThreadTokens.score(tokens),
           );
+          if (opening) expect(label.style!.color, tokens.text3);
           expect(label.style!.fontSize, opening ? 13 : 12);
           expect(group.maxLines, isNull);
         }
@@ -191,7 +207,7 @@ void main() {
               scale: scale,
             );
             expect(find.text('+55 邪恶指数'), findsOneWidget);
-            expect(find.text('12 人评分'), findsOneWidget);
+            expect(find.text(opening ? '· 12 人评分' : '12 人评分'), findsOneWidget);
             if (value.entries.isEmpty) {
               expect(find.text(raw), findsOneWidget);
               final label = tester.widget<Text>(find.text(raw));
@@ -201,7 +217,7 @@ void main() {
               expect(rect.left, greaterThanOrEqualTo(0));
               expect(rect.right, lessThanOrEqualTo(width));
             } else {
-              expect(find.text('+8'), findsOneWidget);
+              expect(find.text(opening ? '+9' : '+8'), findsOneWidget);
               expect(find.text('评分者1'), findsOneWidget);
             }
             expect(
@@ -277,15 +293,15 @@ void main() {
     final control = find.byType(PressScale);
     final commentRect = tester.getRect(control);
     expect(ratingRect.height, 36);
-    expect(commentRect.height, 28);
+    expect(commentRect.height, 32);
     expect(commentRect.top - ratingRect.bottom, 6);
-    expect(tester.getSize(find.byType(CommentFeedback)).height, 70);
+    expect(tester.getSize(find.byType(CommentFeedback)).height, 74);
     await tester.tapAt(Offset(commentRect.center.dx, commentRect.top - 1));
     await tester.pumpAndSettle();
     expect(find.text('点评者0'), findsOneWidget);
   });
   testWidgets(
-    'extended capsule targets work inside PostCard and preserve drag scrolling',
+    'extended disclosure targets work inside PostCard and preserve drag scrolling',
     (tester) async {
       await mount(
         tester,
@@ -337,7 +353,7 @@ void main() {
     },
   );
 
-  testWidgets('comment capsule keeps a 28dp row and extended tap target', (
+  testWidgets('comment disclosure keeps a 32dp row and extended tap target', (
     tester,
   ) async {
     await mount(
@@ -347,11 +363,102 @@ void main() {
         child: CommentFeedback(comments: comments(2)),
       ),
     );
-    expect(tester.getSize(find.byType(CommentFeedback)).height, 28);
+    expect(tester.getSize(find.byType(CommentFeedback)).height, 32);
     final commentRect = tester.getRect(find.byType(PressScale));
     await tester.tapAt(Offset(commentRect.center.dx, commentRect.top - 6));
     await tester.pumpAndSettle();
     expect(find.text('点评者1'), findsOneWidget);
+  });
+  testWidgets('feedback uses recessed wells and a one-line disclosure', (
+    tester,
+  ) async {
+    final tokens = AppTokens.light;
+    void expectPanel(Finder label) {
+      final panel = find.ancestor(
+        of: label,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              // Opening feedback recesses into the page; floors sit in a sheet.
+              {
+                AppFaces.canvasWell(tokens),
+                tokens.wellSolid,
+              }.contains((w.decoration! as BoxDecoration).color),
+        ),
+      );
+      final decoration =
+          tester.widget<Container>(panel).decoration! as BoxDecoration;
+      expect(decoration.borderRadius, BorderRadius.circular(14));
+      expect(decoration.border, isNull);
+      expect(decoration.boxShadow, isNull);
+    }
+
+    await mount(
+      tester,
+      OpeningFeedback(
+        rating: rating(3, participants: 6),
+        comments: comments(3),
+      ),
+      width: 320,
+    );
+    expectPanel(find.text('+55 邪恶指数'));
+    expectPanel(find.text('点评 3'));
+    expect(tester.getSize(ratingCard).height, 6 + 32 + 3 * 36 + 6);
+    expect(tester.widget<Text>(find.text('+3')).style!.color, tokens.text3);
+    expect(
+      tester.widget<Text>(find.text('+5').first).style!.fontWeight,
+      FontWeight.w600,
+    );
+    expect(tester.widget<Text>(find.text('点评者0')).style!.fontSize, 13);
+    expect(
+      (tester.widget<Text>(find.text('点评正文0')).textSpan!).style!.fontSize,
+      15,
+    );
+    await tap(tester, find.text('展开全部 3 条点评'));
+    expect(
+      tester.getTopLeft(find.text('收起')).dx,
+      tester.getTopLeft(find.text('点评 3')).dx,
+    );
+    expect(tester.widget<Text>(find.text('收起')).style!.color, tokens.text2);
+    await mount(tester, CommentFeedback(comments: comments(2)));
+    final control = find.byType(PressScale);
+    final arrow = find.descendant(
+      of: control,
+      matching: find.byIcon(AppIcons.down),
+    );
+    expect(
+      find.descendant(of: control, matching: find.byType(Icon)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: control,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox && w.position == DecorationPosition.background,
+        ),
+      ),
+      findsNothing,
+    );
+    expect(
+      tester.widget<Text>(find.text('点评 2')).style!.fontWeight,
+      FontWeight.w400,
+    );
+    double rotationCosine() => tester
+        .widget<Transform>(
+          find.ancestor(of: arrow, matching: find.byType(Transform)).first,
+        )
+        .transform
+        .entry(0, 0);
+    expect(tester.widget<Text>(find.textContaining('点评者0：点评正文0')).maxLines, 1);
+    expect(rotationCosine(), 1);
+    await tap(tester, control);
+    expect(rotationCosine(), closeTo(-1, .001));
+    expectPanel(find.text('点评者0'));
+    await tap(tester, control);
+    expect(rotationCosine(), closeTo(1, .001));
+    expect(find.text('点评者0'), findsNothing);
   });
   testWidgets('comment author and time precede the content on its own line', (
     tester,
@@ -423,8 +530,8 @@ void main() {
           final decoration =
               tester.widget<Container>(capsule).decoration as BoxDecoration;
           expect(tester.getSize(capsule).height, 36);
-          expect(decoration.borderRadius, BorderRadius.circular(AppRadii.full));
-          expect(decoration.color, t.greenSoft);
+          expect(decoration.borderRadius, BorderRadius.circular(14));
+          expect(decoration.color, AppFaces.canvasWell(t));
           final avatar = find.descendant(
             of: capsule,
             matching: find.byType(AvatarImage),
@@ -437,7 +544,7 @@ void main() {
           expect(tester.widget<Text>(name).style!.color, t.text);
           expect(
             tester.widget<Text>(scoreText).style!.fontWeight,
-            FontWeight.w700,
+            FontWeight.w600,
           );
           expect(tester.widget<Text>(scoreText).style!.color, scoreColor);
           final reasonText = tester.widget<Text>(reason);
@@ -551,7 +658,7 @@ void main() {
     expect(find.text('样例理由'), findsOneWidget);
   });
 
-  testWidgets('2x text gives up the rating reason before truncating the name', (
+  testWidgets('2x text wraps the rating reason without dropping the name', (
     tester,
   ) async {
     const reason = '祝你一路有花开，愿每一段旅程都有新的惊喜';
@@ -561,17 +668,16 @@ void main() {
         entries: [RatingEntry(user: '甲乙', score: '+ 5', reason: reason)],
       ),
     );
-    for (final (width, hasReason, nameTruncated) in [
-      (390.0, true, false),
-      (298.0, false, false),
-      (268.0, false, true),
-    ]) {
+    for (final width in [390.0, 298.0, 268.0]) {
       await mount(tester, feedback, width: width, scale: 2);
-      expect(find.text(reason), hasReason ? findsOneWidget : findsNothing);
-      expect(
-        paragraph(tester, find.text('甲乙')).didExceedMaxLines,
-        nameTruncated,
-      );
+      expect(find.text(reason), findsOneWidget);
+      if (width < 390) {
+        expect(
+          tester.getTopLeft(find.text(reason)).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(find.text('+5 邪恶指数')).dy),
+        );
+      }
+      expect(paragraph(tester, find.text('甲乙')).didExceedMaxLines, isFalse);
       final score = paragraph(tester, find.text('+5 邪恶指数'));
       expect(score.didExceedMaxLines, isFalse);
       expect(score.textScaler.scale(FeedbackMetrics.rowSize), 26);
@@ -595,7 +701,8 @@ void main() {
       scale: 2,
     );
     final score = find.text('-5 邪恶指数');
-    expect(find.text(reason), findsNothing);
+    expect(find.text(reason), findsOneWidget);
+    expect(find.text('甲乙'), findsOneWidget);
     expect(paragraph(tester, score).didExceedMaxLines, isFalse);
     final scoreRect = tester.getRect(score);
     final capsuleRect = tester.getRect(capsule);
@@ -800,7 +907,7 @@ void main() {
     expect(find.text('评分者3'), findsOneWidget);
   });
 
-  testWidgets('rating card and comment capsule expand independently', (
+  testWidgets('rating card and comment disclosure expand independently', (
     tester,
   ) async {
     await mount(
@@ -852,8 +959,9 @@ void main() {
       await mount(tester, feedback);
       expect(capsule, findsNothing);
       expect(ratingCard, findsOneWidget);
-      expect(find.text('12 人评分'), findsOneWidget);
-      expect(find.text('+8'), findsOneWidget);
+      final opening = feedback is OpeningFeedback;
+      expect(find.text(opening ? '· 12 人评分' : '12 人评分'), findsOneWidget);
+      expect(find.text(opening ? '+9' : '+8'), findsOneWidget);
       expect(find.text('评分者0'), findsOneWidget);
     }
   });
@@ -891,7 +999,7 @@ void main() {
         CommentFeedback(comments: comments(2)),
         reduced: true,
       );
-      expect(tester.getSize(find.byType(CommentFeedback)).height, 28);
+      expect(tester.getSize(find.byType(CommentFeedback)).height, 32);
       await tester.tap(find.text('点评 2'));
       await tester.pump();
       expect(find.textContaining('点评者1'), findsOneWidget);
@@ -909,34 +1017,35 @@ void main() {
     }
   });
 
-  testWidgets('comment style renders rating and comment capsules', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: const Scaffold(
-          body: PostCard(
-            isOpening: false,
-            commentStyle: true,
-            post: Post(
-              pid: 1,
-              floor: 2,
-              author: '楼层作者',
-              timeRaw: '今天',
-              content: [TextBlock('正文')],
-              rating: PostRating(
-                summary: ['参与人数 1', '邪恶指数 +5'],
-                entries: [RatingEntry(user: '评分者', score: '+5')],
+  testWidgets(
+    'comment style renders a rating capsule and a comment disclosure',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: const Scaffold(
+            body: PostCard(
+              isOpening: false,
+              commentStyle: true,
+              post: Post(
+                pid: 1,
+                floor: 2,
+                author: '楼层作者',
+                timeRaw: '今天',
+                content: [TextBlock('正文')],
+                rating: PostRating(
+                  summary: ['参与人数 1', '邪恶指数 +5'],
+                  entries: [RatingEntry(user: '评分者', score: '+5')],
+                ),
+                comments: [PostComment(author: '点评者', text: '点评正文')],
               ),
-              comments: [PostComment(author: '点评者', text: '点评正文')],
             ),
           ),
         ),
-      ),
-    );
-    expect(find.text('+5 邪恶指数'), findsOneWidget);
-    expect(find.text('评分者'), findsOneWidget);
-    expect(find.text('点评 1'), findsOneWidget);
-  });
+      );
+      expect(find.text('+5 邪恶指数'), findsOneWidget);
+      expect(find.text('评分者'), findsOneWidget);
+      expect(find.text('点评 1'), findsOneWidget);
+    },
+  );
 }

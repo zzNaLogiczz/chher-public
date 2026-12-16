@@ -16,6 +16,21 @@ ArticleContent _page(int number, {bool hasNext = false}) => ArticleContent(
 );
 
 void main() {
+  test('portal metadata uses source fields and omits the comment counter', () {
+    expect(
+      articleMetadata(
+        const ArticleDetail(
+          aid: 1,
+          title: '离线文章',
+          content: [],
+          page: PageInfo(current: 1, hasNext: false),
+          metaRaw: '12月7日 08:08| 发布者: 北窗| 查看: 5323| 评论: 9|',
+        ),
+      ),
+      '北窗 · 12月7日 08:08 · 5323 查看',
+    );
+  });
+
   testWidgets('portal article end leaves one clear fade above the capsule', (
     tester,
   ) async {
@@ -56,15 +71,15 @@ void main() {
     final last = tester.getRect(find.text('评测最后一段'));
     final marker = tester.getRect(find.byType(ReadingListEnd));
     final bar = tester.getRect(find.byType(ReadingBar));
-    final capsule = tester.getRect(find.byType(ComposeCapsule));
+    final capsule = tester.getRect(find.byKey(const ValueKey('reading-float')));
     final viewport = tester.getRect(find.byType(CustomScrollView));
     expect(position.maxScrollExtent, greaterThan(0));
-    expect(marker.top - last.bottom, closeTo(24, .01));
+    expect(marker.top - last.bottom, closeTo(18 + 24, .01));
     expect(capsule.top - marker.bottom, closeTo(24, .01));
-    expect(bar.height, 24 + 44 + 10 + 18);
+    expect(bar.height, 24 + 52 + 6 + 18);
     expect(
       viewport.bottom - last.bottom,
-      closeTo(24 + marker.height + bar.height, .01),
+      closeTo(18 + 24 + marker.height + bar.height, .01),
     );
   });
 

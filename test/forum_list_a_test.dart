@@ -7,6 +7,7 @@ import 'package:chh_app/design/list_end_tokens.dart';
 import 'package:chh_app/design/tokens.dart';
 import 'package:chh_app/ui/chrome_button.dart';
 import 'package:chh_app/models/models.dart';
+import 'package:chh_app/parser/thread_list_parser.dart';
 import 'package:chh_app/models/thread_list_time.dart';
 import 'package:chh_app/models/thread_sort.dart';
 import 'package:chh_app/network/chh_client.dart';
@@ -107,48 +108,52 @@ Future<void> _pick(
 }
 
 void main() {
+  test('全站置顶只接受源站标记，不按顺序猜测', () {
+    final rows = parseThreadList(
+      '''<table>
+      <tbody id="stickthread_91001"><tr><th><a class="xst">示例甲</a></th></tr></tbody>
+      <tbody id="stickthread_91002"><tr><th><i title="全局置顶"></i><a class="xst">示例乙</a></th></tr></tbody></table>''',
+    ).threads;
+    expect(rows.map((row) => row.siteSticky), [false, true]);
+  });
   for (final bottomInset in [0.0, 34.0]) {
-    testWidgets(
-      'forum footer stays inside the final card with inset $bottomInset',
-      (tester) async {
-        tester.view.padding = FakeViewPadding(bottom: bottomInset);
-        tester.view.viewPadding = FakeViewPadding(bottom: bottomInset);
-        addTearDown(tester.view.resetPadding);
-        addTearDown(tester.view.resetViewPadding);
-        await _forum(tester, _Forums(), 2105);
-        final marker = find.text('没有更多了');
-        final scroll = find.descendant(
-          of: find.byType(ListView),
-          matching: find.byType(Scrollable),
-        );
-        await tester.scrollUntilVisible(marker, 500, scrollable: scroll);
-        final position = tester.state<ScrollableState>(scroll).position;
-        position.jumpTo(position.maxScrollExtent);
-        await tester.pumpAndSettle();
+    testWidgets('forum footer follows the final card with inset $bottomInset', (
+      tester,
+    ) async {
+      tester.view.padding = FakeViewPadding(bottom: bottomInset);
+      tester.view.viewPadding = FakeViewPadding(bottom: bottomInset);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      await _forum(tester, _Forums(), 2105);
+      final marker = find.text('没有更多了');
+      final scroll = find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(marker, 500, scrollable: scroll);
+      final position = tester.state<ScrollableState>(scroll).position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
 
-        final row = find.byKey(const ValueKey('forum-card-79'));
-        final meta = find.descendant(of: row, matching: find.text('测试读者'));
-        final card = find.ancestor(
-          of: marker,
-          matching: find.byType(ForumThreadCardSlice),
-        );
-        final markerRect = tester.getRect(marker);
-        final cardBottom = tester.getRect(card).bottom;
-        expect(
-          markerRect.top - tester.getRect(meta).bottom,
-          closeTo(ListEndTokens.markerGap, 1),
-        );
-        expect(
-          cardBottom - markerRect.bottom,
-          closeTo(ListEndTokens.markerGap, .01),
-        );
-        expect(
-          844 - bottomInset - cardBottom,
-          closeTo(ListEndTokens.navigationGap, .01),
-        );
-        expect(find.byTooltip('发帖').hitTestable(), findsNothing);
-      },
-    );
+      final row = find.byKey(const ValueKey('forum-card-79'));
+      final meta = find.descendant(of: row, matching: find.text('测试读者'));
+      expect(
+        find.ancestor(of: marker, matching: find.byType(ForumThreadCardSlice)),
+        findsNothing,
+      );
+      final markerRect = tester.getRect(marker);
+      final cardBottom = tester.getRect(row).bottom;
+      expect(cardBottom - tester.getRect(meta).bottom, closeTo(16, 1));
+      expect(
+        markerRect.top - cardBottom,
+        closeTo(ListEndTokens.markerGap, .01),
+      );
+      expect(
+        844 - bottomInset - markerRect.bottom,
+        closeTo(ListEndTokens.navigationGap + ListEndTokens.markerGap, .01),
+      );
+      expect(find.byTooltip('发帖').hitTestable(), findsNothing);
+    });
   }
 
   testWidgets(
@@ -350,7 +355,10 @@ void main() {
     await _forum(tester, _Forums(), 2101);
     final transform = find.byKey(const ValueKey('forum-compose-visibility'));
     expect(tester.widget<Transform>(transform).transform.storage[13], 0);
-    expect(tester.getSize(find.byTooltip('发帖')), const Size(56, 56));
+    final button = tester.getSize(find.byTooltip('发帖'));
+    expect(button.height, 48);
+    expect(button.width, greaterThan(button.height));
+    expect(find.text('发帖'), findsOneWidget);
     final semantics = tester.ensureSemantics();
     expect(find.bySemanticsLabel('发帖'), findsOneWidget);
     semantics.dispose();

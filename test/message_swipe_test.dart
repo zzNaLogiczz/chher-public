@@ -272,12 +272,18 @@ void main() {
         await tester.pumpAndSettle();
         final segments = find.byType(AppSegmented<int>);
         expect(tester.getSize(segments.first).height, 44);
-        expect(tester.getSize(segments.last).height, 34);
-        for (final segment in [segments.first, segments.last]) {
+        expect(tester.getSize(segments.last).height, 44);
+        expect(find.text('2'), findsNWidgets(2));
+        expect(find.text('0'), findsNothing);
+        for (final (segment, thumbHeight) in [
+          (segments.first, 32),
+          (segments.last, 28),
+        ]) {
           final thumb = find.descendant(
             of: segment,
             matching: find.byKey(AppSegmented.thumbKey),
           );
+          expect(tester.getSize(thumb).height, thumbHeight);
           expect(
             tester.getCenter(thumb).dx,
             closeTo(tester.getCenter(segment).dx, 1),

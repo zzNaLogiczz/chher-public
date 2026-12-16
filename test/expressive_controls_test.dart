@@ -313,7 +313,7 @@ void main() {
     expect(taps, 0);
   });
 
-  testWidgets('navigation selection moves through intermediate positions', (
+  testWidgets('navigation changes glyph and interpolates selection color', (
     tester,
   ) async {
     var current = AppDestination.feed;
@@ -330,21 +330,34 @@ void main() {
         ),
       ),
     );
-    final backdrop = find
-        .descendant(
-          of: find.byType(AppBottomNavigation),
-          matching: find.byType(Positioned),
-        )
-        .first;
-    final start = tester.widget<Positioned>(backdrop).left!;
+    Color iconColor(IconData icon) =>
+        tester.widget<Icon>(find.byIcon(icon)).color!;
+    final start = iconColor(AppIcons.person);
+    expect(find.byIcon(AppIcons.tabHome), findsOneWidget);
     await tester.tap(find.text('我的'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 40));
-    final intermediate = tester.widget<Positioned>(backdrop).left!;
+    final intermediate = iconColor(AppIcons.tabMe);
     await tester.pumpAndSettle();
-    final end = tester.widget<Positioned>(backdrop).left!;
-    expect(intermediate, greaterThan(start));
-    expect(intermediate, lessThan(end));
+    final end = iconColor(AppIcons.tabMe);
+    expect(start, AppTokens.light.text2);
+    expect(intermediate, isNot(start));
+    expect(intermediate, isNot(end));
+    expect(end, AppTokens.light.accent);
+    expect(find.byIcon(AppIcons.home), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBottomNavigation),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).color ==
+                  AppTokens.light.accentFill,
+        ),
+      ),
+      findsNothing,
+    );
     expect(current, AppDestination.me);
     expect(tester.takeException(), isNull);
   });

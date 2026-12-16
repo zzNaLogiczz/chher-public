@@ -112,7 +112,7 @@ void main() {
     expect(find.text('电脑讨论'), findsOneWidget);
     expect(find.text('示例用户'), findsOneWidget);
     expect(find.text('2020年1月1日'), findsOneWidget);
-    expect(find.text('6'), findsOneWidget);
+    expect(find.text('6 回复'), findsOneWidget);
     expect(find.byKey(const ValueKey('thread-avatar-40')), findsNothing);
     expect(find.textContaining('·'), findsNothing);
   });

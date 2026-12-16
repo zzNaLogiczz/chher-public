@@ -382,6 +382,11 @@ abstract final class LevelTokens {
     fontWeight: fontWeight,
     height: 1,
   );
+  static const ownerLabelStyle = TextStyle(
+    fontSize: 13,
+    fontWeight: fontWeight,
+    height: 1,
+  );
   static const coldTiers = {'jade', 'sapph', 'iris'};
   static const inset = 2.0;
   static const rightInset = 7.0;

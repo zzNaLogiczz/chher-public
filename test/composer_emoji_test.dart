@@ -170,8 +170,9 @@ void main() {
         await tester.showKeyboard(canvas);
         await _keyboard(tester, 270);
         await tester.pumpAndSettle();
-        final docked = tester.getRect(_strip);
-        expect(docked.bottom, 844 - 270);
+        final strip = isPm ? find.byKey(const ValueKey('pm-composer')) : _strip;
+        final docked = tester.getRect(strip);
+        expect(docked.bottom, 844 - 270 - (isPm ? 6 : 0));
         expect(tester.getSize(_tool), const Size(44, 44));
         final toolIcon = find.descendant(
           of: _tool,
@@ -186,7 +187,7 @@ void main() {
         expect(tester.widget<Icon>(toolIcon).color, colors.accent);
         for (final height in [220.0, 150.0, 40.0, 0.0]) {
           await _keyboard(tester, height);
-          expect(tester.getRect(_strip), docked);
+          expect(tester.getRect(strip), docked);
         }
         expect(tester.getSize(_panel).height, 270);
         final grid =
@@ -201,10 +202,10 @@ void main() {
         await tester.pump();
         expect(_panel, findsNothing);
         expect(tester.widget<ComposerEmojiTool>(_tool).selected, isFalse);
-        expect(tester.getRect(_strip), docked);
+        expect(tester.getRect(strip), docked);
         for (final height in [50.0, 140.0, 270.0]) {
           await _keyboard(tester, height);
-          expect(tester.getRect(_strip), docked);
+          expect(tester.getRect(strip), docked);
         }
         await tester.tap(_tool);
         await _keyboard(tester, 0);

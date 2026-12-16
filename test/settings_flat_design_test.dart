@@ -114,27 +114,24 @@ void main() {
           final tokens = AppTokens.of(tester.element(find.text('薄暮')));
           expect(tokens.style, style);
           expect(tokens.isDark, brightness == Brightness.dark);
-          final check = tester.widget<Icon>(
-            find.descendant(
-              of: find.byKey(ValueKey('settings-style-${style.name}')),
-              matching: find.byIcon(Icons.check_rounded),
-            ),
-          );
-          expect(check.color, SettingsTokens.strongForeground(tokens));
-          final luminances = [
-            check.color!.computeLuminance(),
-            tokens.accent.computeLuminance(),
-          ]..sort();
+          expect(find.byIcon(Icons.check_rounded), findsNothing);
           expect(
-            (luminances.last + .05) / (luminances.first + .05),
-            greaterThanOrEqualTo(3),
+            tester.widget<Text>(find.text(style.label)).style!.color,
+            tokens.accent,
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('settings-mode-track')),
+              matching: find.byType(Icon),
+            ),
+            findsNothing,
           );
           expect(tester.takeException(), isNull);
 
           await _show(tester, find.text('图片缓存'));
           expect(find.text('通用'), findsOneWidget);
           expect(find.text('1.5 KB'), findsOneWidget);
-          expect(find.byIcon(AppIcons.imageBold), findsOneWidget);
+          expect(find.byIcon(AppIcons.image), findsOneWidget);
           await tester.tap(find.text('图片缓存'));
           await tester.pumpAndSettle();
           expect(find.text('清除图片缓存？'), findsOneWidget);
@@ -144,50 +141,29 @@ void main() {
           expect(find.text('1.5 KB'), findsOneWidget);
 
           await _show(tester, find.text('运行日志'));
-          expect(find.byIcon(AppIcons.logBold), findsOneWidget);
+          expect(find.byIcon(AppIcons.log), findsOneWidget);
           await _show(tester, find.byKey(const ValueKey('settings-about')));
           expect(find.text('关于 Chhers'), findsOneWidget);
           expect(find.text(AppInfo.version), findsOneWidget);
-          expect(find.byIcon(AppIcons.infoBold), findsOneWidget);
-          final tiles = find.byType(IconTile);
-          for (final decoration in tester.widgetList<DecoratedBox>(
-            find.descendant(of: tiles, matching: find.byType(DecoratedBox)),
-          )) {
-            final color = (decoration.decoration as BoxDecoration).color!;
-            expect(color, tokens.accentFill);
-            if (tokens.isDark) {
-              expect(
-                Color.alphaBlend(color, tokens.surface).computeLuminance(),
-                lessThan(.1),
-              );
-            }
-          }
+          expect(find.byIcon(AppIcons.info), findsOneWidget);
+          expect(find.byType(IconTile), findsNothing);
           expect(
-            tester.widget<Icon>(find.byIcon(AppIcons.infoBold)).color,
-            tokens.accent,
+            tester.widget<Icon>(find.byIcon(AppIcons.info)).color,
+            tokens.text2,
           );
-
-          await _show(tester, find.text('退出登录'));
+          await _show(tester, find.text('退出当前账号'));
           final logout = find.byKey(const ValueKey('settings-logout'));
-          expect(tester.getSize(logout).height, 44);
-          final surface = tester.widget<DecoratedBox>(
+          expect(tester.getSize(logout).height, 64);
+          final card = tester.widget<DecoratedBox>(
             find
-                .ancestor(
-                  of: logout,
-                  matching: find.byWidgetPredicate(
-                    (w) => w is DecoratedBox && w.decoration is ShapeDecoration,
-                  ),
-                )
+                .ancestor(of: logout, matching: find.byType(DecoratedBox))
                 .first,
           );
-          final shape =
-              (surface.decoration as ShapeDecoration).shape
-                  as RoundedSuperellipseBorder;
           expect(
-            shape.borderRadius.resolve(TextDirection.ltr).topLeft.x,
-            AppRadii.full,
+            (card.decoration as BoxDecoration).borderRadius,
+            BorderRadius.circular(22),
           );
-          await tester.tap(find.text('退出登录'));
+          await tester.tap(find.text('退出当前账号'));
           await tester.pumpAndSettle();
           expect(find.text('退出当前账号？'), findsOneWidget);
           await tester.tap(find.text('取消'));
@@ -223,13 +199,11 @@ void main() {
         final outline = tester.widget<DecoratedBox>(
           find.byKey(const ValueKey('settings-style-outline-cinnabar')),
         );
-        final border =
-            ((outline.decoration as ShapeDecoration).shape as OutlinedBorder)
-                .side;
-        expect(border.width, SettingsTokens.selectionWidth);
-        expect(border.color.a, greaterThan(0));
-        expect(border.color.a, lessThan(1));
-
+        final shadows = (outline.decoration as BoxDecoration).boxShadow!;
+        expect(shadows[0].spreadRadius - shadows[1].spreadRadius, 1.5);
+        expect(shadows[1].spreadRadius, 2);
+        expect(shadows.first.color.a, greaterThan(0));
+        expect(shadows.first.color.a, lessThan(1));
         for (final style in [AppearanceStyle.cinnabar, AppearanceStyle.misty]) {
           await tester.tap(find.text(style.label));
           await tester.pumpAndSettle();
@@ -286,7 +260,7 @@ void main() {
     await tester.pumpWidget(_app(controller));
     await tester.pumpAndSettle();
     await _show(tester, find.byKey(const ValueKey('settings-about')));
-    expect(find.text('退出登录'), findsNothing);
+    expect(find.text('退出当前账号'), findsNothing);
     expect(find.text('关于 Chhers'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -324,7 +298,7 @@ void main() {
   });
 
   testWidgets(
-    'mode track keeps 44/4/36 geometry and interrupted spring settles',
+    'mode track keeps 44/6/32 geometry and interrupted spring settles',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -333,9 +307,9 @@ void main() {
       final track = find.byKey(const ValueKey('settings-mode-track'));
       final thumb = find.byKey(const ValueKey('settings-mode-thumb'));
       expect(tester.getSize(track).height, 44);
-      expect(tester.getSize(thumb).height, 36);
-      expect(tester.getTopLeft(thumb).dy - tester.getTopLeft(track).dy, 4);
-      expect(tester.getTopLeft(thumb).dx - tester.getTopLeft(track).dx, 4);
+      expect(tester.getSize(thumb).height, 32);
+      expect(tester.getTopLeft(thumb).dy - tester.getTopLeft(track).dy, 6);
+      expect(tester.getTopLeft(thumb).dx - tester.getTopLeft(track).dx, 2);
       final start = tester.getTopLeft(thumb).dx;
       await tester.tap(find.text('深色'));
       await tester.pump();
@@ -358,8 +332,8 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(_app(controller));
       await tester.pumpAndSettle();
-      await _show(tester, find.text('退出登录'));
-      await tester.tap(find.text('退出登录'));
+      await _show(tester, find.text('退出当前账号'));
+      await tester.tap(find.text('退出当前账号'));
       await tester.pumpAndSettle();
       final sheet = find.byType(AppSheetSurface);
       expect(sheet, findsOneWidget);

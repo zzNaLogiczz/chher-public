@@ -3,7 +3,6 @@ import 'package:html/parser.dart';
 import 'package:chh_app/core/display_time.dart';
 import 'package:chh_app/core/reading_prefs.dart';
 import 'package:chh_app/design/reading.dart';
-import 'package:chh_app/design/typography.dart';
 import 'package:chh_app/design/icons.dart';
 import 'package:chh_app/design/theme.dart';
 import 'package:chh_app/design/tokens.dart';
@@ -55,124 +54,114 @@ Future<void> mount(
 }
 
 void main() {
-  testWidgets('whole and lazy replies follow content notes and feedback once', (
-    tester,
-  ) async {
-    const post = Post(
-      pid: 2,
-      floor: 2,
-      author: '作者',
-      timeRaw: '今天',
-      content: [TextBlock('正文')],
-      notes: [PostNote(PostNoteKind.supplement, '追加内容')],
-      comments: [PostComment(author: '点评者', text: '点评')],
-    );
-    for (final nested in [false, true]) {
-      for (final split in [false, true]) {
-        for (final enabled in [false, true]) {
-          var replies = 0;
-          final onReply = enabled ? () => replies++ : null;
-          final header = PostCard.header(
-            post: post,
-            isOpening: false,
-            commentStyle: true,
-            nested: nested,
-            onReply: onReply,
-          );
-          final footer = PostCard.footer(
-            post: post,
-            isOpening: false,
-            commentStyle: true,
-            nested: nested,
-            onReply: onReply,
-          );
-          await mount(
-            tester,
-            split
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      header,
-                      PostCard.block(
-                        post: post,
-                        isOpening: false,
-                        commentStyle: true,
-                        nested: nested,
-                        contentBlock: post.content.single,
-                      ),
-                      footer,
-                    ],
-                  )
-                : PostCard(
-                    post: post,
-                    isOpening: false,
-                    commentStyle: true,
-                    nested: nested,
-                    onReply: onReply,
-                  ),
-          );
-          final reply = find.byKey(const ValueKey('comment-reply-2'));
-          if (split) {
-            expect(
-              find.descendant(of: find.byWidget(header), matching: reply),
-              findsNothing,
+  testWidgets(
+    'whole and lazy replies use body and preserve notes and feedback',
+    (tester) async {
+      const post = Post(
+        pid: 2,
+        floor: 2,
+        author: '作者',
+        timeRaw: '今天',
+        content: [TextBlock('正文')],
+        notes: [PostNote(PostNoteKind.supplement, '追加内容')],
+        comments: [PostComment(author: '点评者', text: '点评')],
+      );
+      for (final nested in [false, true]) {
+        for (final split in [false, true]) {
+          for (final enabled in [false, true]) {
+            var replies = 0;
+            final onReply = enabled ? () => replies++ : null;
+            final header = PostCard.header(
+              post: post,
+              isOpening: false,
+              commentStyle: true,
+              nested: nested,
+              onReply: onReply,
             );
-            expect(
-              find.descendant(of: find.byWidget(footer), matching: reply),
-              enabled ? findsOneWidget : findsNothing,
+            final footer = PostCard.footer(
+              post: post,
+              isOpening: false,
+              commentStyle: true,
+              nested: nested,
+              onReply: onReply,
             );
+            await mount(
+              tester,
+              split
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        header,
+                        PostCard.block(
+                          post: post,
+                          isOpening: false,
+                          commentStyle: true,
+                          nested: nested,
+                          contentBlock: post.content.single,
+                          onReply: onReply,
+                        ),
+                        footer,
+                      ],
+                    )
+                  : PostCard(
+                      post: post,
+                      isOpening: false,
+                      commentStyle: true,
+                      nested: nested,
+                      onReply: onReply,
+                    ),
+            );
+            final reply = find.byKey(const ValueKey('comment-reply-2'));
+            expect(reply, enabled ? findsOneWidget : findsNothing);
+            expect(find.text('回复'), findsNothing);
+            expect(find.byIcon(AppIcons.reply), findsNothing);
+            final body = tester.getRect(find.byType(RichContentText).first);
+            final note = tester.getRect(find.text('追加内容'));
+            final feedback = tester.getRect(find.byType(CommentFeedback));
+            final time = tester.getRect(find.text(post.timeRaw));
+            expect(time.bottom, lessThanOrEqualTo(body.top));
+            expect(note.top, greaterThanOrEqualTo(body.bottom));
+            expect(feedback.top, greaterThanOrEqualTo(note.bottom));
+            if (!enabled) continue;
+            expect(tester.getRect(reply).top, body.top);
+            await tester.tap(reply);
+            await tester.pumpAndSettle();
+            expect(replies, 1);
           }
-          expect(reply, enabled ? findsOneWidget : findsNothing);
-          if (!enabled) continue;
-          expect(find.text('回复'), findsOneWidget);
-          expect(tester.getSemantics(reply).label, '回复');
-          expect(find.byIcon(AppIcons.reply), findsNothing);
-          final body = tester.getRect(find.byType(RichContentText).first);
-          final note = tester.getRect(find.text('追加内容'));
-          final feedback = tester.getRect(find.byType(CommentFeedback));
-          final rect = tester.getRect(reply);
-          final time = tester.getRect(find.text(post.timeRaw));
-          expect(time.left, closeTo(body.left, .01));
-          expect(rect.left - time.right, closeTo(16, .01));
-          expect(rect.top, greaterThan(note.bottom));
-          final metadata = tester.getRect(find.byType(CommentMetaRow));
-          expect(metadata.top, closeTo(feedback.bottom, .01));
-          expect(metadata.height, closeTo(8 + 28, .01));
-          expect(rect.height, inInclusiveRange(20, 22));
-          await tester.tap(reply);
-          await tester.pumpAndSettle();
-          expect(replies, 1);
         }
       }
-    }
-  });
-
-  testWidgets('consecutive comments have 20dp between metadata and avatar', (
-    tester,
-  ) async {
-    const next = Post(
-      pid: 3,
-      floor: 3,
-      author: '下一条',
-      timeRaw: '今天',
-      content: [TextBlock('另一行评论')],
-    );
-    await mount(
-      tester,
-      const Column(
-        children: [
-          PostCard(post: sample, isOpening: false),
-          PostCard.header(post: next, isOpening: false),
-        ],
-      ),
-    );
-    final footer = tester.getRect(find.byType(CommentMetaRow));
-    final avatar = tester.getRect(find.byKey(const ValueKey('post-avatar-3')));
-    expect(avatar.top - footer.bottom, closeTo(20, .01));
-  });
+    },
+  );
 
   testWidgets(
-    'single line comment with footer reply stays at most 104dp tall',
+    'consecutive comments have 20dp to the next name row plus 2dp avatar inset',
+    (tester) async {
+      const next = Post(
+        pid: 3,
+        floor: 3,
+        author: '下一条',
+        timeRaw: '今天',
+        content: [TextBlock('另一行评论')],
+      );
+      await mount(
+        tester,
+        const Column(
+          children: [
+            PostCard(post: sample, isOpening: false),
+            PostCard.header(post: next, isOpening: false),
+          ],
+        ),
+      );
+      final footer = tester.getRect(find.byType(RichContentText));
+      final avatar = tester.getRect(
+        find.byKey(const ValueKey('post-avatar-3')),
+      );
+      expect(avatar.top - footer.bottom, closeTo(22, .01));
+    },
+  );
+
+  testWidgets(
+    'single line comment uses the 16dp comment size without a separate footer',
     (tester) async {
       await mount(
         tester,
@@ -183,14 +172,12 @@ void main() {
           onReply: () {},
         ),
       );
-      expect(
-        tester.getSize(find.byType(PostCard)).height,
-        lessThanOrEqualTo(104),
-      );
+      // 16dp text at the comment line height, one step below the post body.
+      expect(tester.getSize(find.byType(PostCard)).height, 70);
     },
   );
 
-  testWidgets('reply accepts taps outside the 28 by 20 visual', (tester) async {
+  testWidgets('reply accepts taps across the full body', (tester) async {
     var replies = 0;
     await mount(
       tester,
@@ -203,16 +190,16 @@ void main() {
     );
     final reply = find.byKey(const ValueKey('comment-reply-2'));
     final rect = tester.getRect(reply);
-    expect(rect.size, const Size(28, 20));
+    expect(rect.width, greaterThanOrEqualTo(44));
     final target = tester.widget<HitSlopTarget>(
-      find.ancestor(of: reply, matching: find.byType(HitSlopTarget)),
+      find.descendant(of: reply, matching: find.byType(HitSlopTarget)),
     );
     expect(rect.width + target.slop.horizontal, greaterThanOrEqualTo(44));
     expect(rect.height + target.slop.vertical, greaterThanOrEqualTo(44));
-    await tester.tapAt(Offset(rect.center.dx, rect.bottom + 11));
+    await tester.tapAt(rect.center);
     await tester.pumpAndSettle();
     expect(replies, 1);
-    await tester.tapAt(Offset(rect.right + 7, rect.center.dy));
+    await tester.tapAt(Offset(rect.right - 7, rect.center.dy));
     await tester.pumpAndSettle();
     expect(replies, 2);
   });
@@ -230,6 +217,15 @@ void main() {
       matching: find.byType(AvatarImage),
     );
     expect(tester.getSize(avatar), const Size(32, 32));
+    final name = tester.widget<Text>(find.text('作者')).style!;
+    expect(name.fontSize, 15);
+    expect(name.fontWeight, FontWeight.w600);
+    expect(name.color, AppTokens.light.text);
+    final text = tester.widget<RichContentText>(find.byType(RichContentText));
+    expect(text.style!.fontSize, 16);
+    expect(text.style!.fontWeight, FontWeight.w400);
+    expect(text.style!.height, closeTo(1.6, .001));
+    expect(text.style!.color, AppTokens.light.text);
     await controller.set(
       const ReadingPrefs(
         layout: ReadingLayout.compact,
@@ -266,7 +262,8 @@ void main() {
         tester,
         PostCard(post: sample, isOpening: false, onReply: () {}),
       );
-      expect(find.text('回复'), findsOneWidget);
+      expect(find.text('回复'), findsNothing);
+      expect(find.byKey(const ValueKey('comment-reply-2')), findsOneWidget);
     },
   );
   testWidgets('expanded reply target preserves drag scrolling', (tester) async {
@@ -286,9 +283,7 @@ void main() {
       ),
     );
     final rect = tester.getRect(find.byKey(const ValueKey('comment-reply-2')));
-    final gesture = await tester.startGesture(
-      Offset(rect.center.dx, rect.bottom + 11),
-    );
+    final gesture = await tester.startGesture(rect.center);
     await gesture.moveBy(const Offset(0, -30));
     await tester.pump();
     await gesture.moveBy(const Offset(0, -60));
@@ -330,9 +325,9 @@ void main() {
     );
     await mount(tester, content());
     final rect = tester.getRect(find.byKey(const ValueKey('comment-reply-2')));
-    adjacentLeft = rect.left;
+    adjacentLeft = rect.center.dx - 14;
     await mount(tester, content());
-    await tester.tapAt(Offset(rect.center.dx, rect.bottom + 11));
+    await tester.tap(find.text('邻接'));
     await tester.pumpAndSettle();
     expect(other, 1);
     expect(replies, 0);
@@ -346,13 +341,8 @@ void main() {
       tester,
       PostCard(post: sample, isOpening: false, onReply: () => replies++),
     );
-    final control = find.ancestor(
-      of: find.text('回复'),
-      matching: find.byType(PressScale),
-    );
-    final rect = tester.getRect(control);
-    expect(rect.height, 20);
-    await tester.tapAt(Offset(rect.center.dx, rect.bottom + 8));
+    expect(find.text('#2'), findsOneWidget);
+    await tester.tap(find.text('一行评论'));
     await tester.pumpAndSettle();
     expect(replies, 1);
   });
@@ -420,7 +410,7 @@ void main() {
   });
 
   testWidgets(
-    'nested and lazy comments use reading avatars and footer metadata',
+    'nested and lazy comments use reading avatars and inline metadata',
     (tester) async {
       final controller = ReadingPrefsController(directory: () async => null);
       addTearDown(controller.dispose);
@@ -438,8 +428,9 @@ void main() {
                       nested: true,
                       onReply: () {},
                     ),
-                    const PostCard.block(
+                    PostCard.block(
                       post: sample,
+                      onReply: () {},
                       isOpening: false,
                       commentStyle: true,
                       nested: true,
@@ -467,34 +458,12 @@ void main() {
           of: find.byKey(const ValueKey('post-avatar-2')),
           matching: find.byType(AvatarImage),
         );
-        expect(tester.getSize(avatar), const Size(22, 22));
+        expect(tester.getSize(avatar), const Size(24, 24));
         expect(find.byKey(const ValueKey('comment-reply-2')), findsOneWidget);
         expect(find.text('#2'), findsNothing);
-        double textBaseline(String text) {
-          final paragraph = tester.renderObject<RenderParagraph>(
-            find.descendant(
-              of: find.text(text),
-              matching: find.byType(RichText),
-            ),
-          );
-          final painter = TextPainter(
-            text: paragraph.text,
-            textDirection: paragraph.textDirection,
-            textScaler: paragraph.textScaler,
-            strutStyle: paragraph.strutStyle,
-            textHeightBehavior: paragraph.textHeightBehavior,
-          )..layout(maxWidth: paragraph.size.width);
-          final baseline = painter.computeLineMetrics().last.baseline;
-          painter.dispose();
-          return paragraph.localToGlobal(Offset(0, baseline)).dy;
-        }
-
         expect(
-          textBaseline('12:00') - textBaseline('回复'),
-          closeTo(
-            AppType.sizeFootnote * ReadingMetrics.commentReplyOpticalLiftEm,
-            .01,
-          ),
+          tester.getCenter(find.text('12:00')).dy,
+          closeTo(tester.getCenter(find.text('作者')).dy, .01),
         );
         await controller.set(const ReadingPrefs(layout: ReadingLayout.compact));
         await tester.pumpAndSettle();
@@ -652,11 +621,35 @@ void main() {
     );
     final expand = find.byKey(const ValueKey('thread-expand-replies-2'));
     await tester.ensureVisible(expand);
+    final label = find.descendant(of: expand, matching: find.byType(Text));
+    expect(tester.getTopLeft(label).dx, 64);
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('post-avatar-2'))).dx,
+      20,
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('post-author-2'))).dx,
+      64,
+    );
+    expect(tester.getSize(expand).height, 44);
+    expect(tester.widget<Text>(label).style!.fontWeight, FontWeight.w400);
+    expect(
+      find.descendant(of: expand, matching: find.byType(Container)),
+      findsNothing,
+    );
     await tester.tap(expand);
     await tester.pumpAndSettle();
     final reply = find.byKey(const ValueKey('comment-reply-3'));
     await tester.ensureVisible(reply);
     await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('post-avatar-3'))).dx,
+      64,
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('post-author-3'))).dx,
+      96,
+    );
     final guides = tester
         .widgetList<Container>(
           find.ancestor(of: reply, matching: find.byType(Container)),
@@ -668,10 +661,7 @@ void main() {
               (decoration.border! as Border).left.width == 2;
         });
     expect(guides, isEmpty);
-    final rect = tester.getRect(reply);
-    // The adjacent more action now owns the shared horizontal margin.
-    // Verify reply's expanded touch area above its visible bounds instead.
-    await tester.tapAt(Offset(rect.center.dx, rect.top - 8));
+    await tester.tap(reply);
     await tester.pumpAndSettle();
     expect(find.byType(ComposerSheet), findsOneWidget);
   });

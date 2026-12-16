@@ -124,7 +124,7 @@ void main() {
   }
 
   testWidgets(
-    'long comment footer replies with its original CID and retains drafts',
+    'long comment last block replies with its original CID and retains drafts',
     (tester) async {
       ArticleComment? target;
       await _mount(
@@ -136,7 +136,7 @@ void main() {
         },
       );
       await _toEnd(tester);
-      final reply = find.byKey(const ValueKey('article-comment-reply-1'));
+      final reply = find.text('合成段落1-999');
       expect(reply, findsOneWidget);
       await tester.ensureVisible(reply);
       await tester.tap(reply);
