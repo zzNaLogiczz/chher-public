@@ -80,6 +80,28 @@ bool isSuppressedNoticeText(String text) =>
     RegExp(r'作者被(?:禁止|删除)').hasMatch(text) &&
     RegExp(r'内容.*(?:自动屏蔽|被屏蔽|已屏蔽)').hasMatch(text);
 
+/// 站点屏蔽提示是哪一种:作者被禁言('author'),还是管理员、版主屏蔽('admin')。
+/// 只给馆藏用;帖子页照旧只认 [isSuppressedNoticeText]。
+String? suppressionReason(String text) {
+  if (isSuppressedNoticeText(text)) return 'author';
+  return RegExp(r'被(?:管理员|版主)(?:或(?:管理员|版主))?屏蔽').hasMatch(text)
+      ? 'admin'
+      : null;
+}
+
+/// 这一楼的屏蔽原因;没被屏蔽是 null。
+String? postSuppression(Post post) {
+  if (post.lock case final lock?) return suppressionReason(lock.text);
+  for (final block in post.content.whereType<QuoteBlock>()) {
+    if (!block.isNotice) continue;
+    final reason = suppressionReason(
+      block.children.whereType<TextBlock>().map((b) => b.text).join(' '),
+    );
+    if (reason != null) return reason;
+  }
+  return null;
+}
+
 /// Unknown markup stays in the body instead of silently losing content.
 PostNote? parsePostNoteElement(dom.Element element) {
   if (!element.classes.contains('pstatus') &&

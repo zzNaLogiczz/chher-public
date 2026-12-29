@@ -115,22 +115,53 @@ void main() {
       expect(link.target.key, 'thread:100');
     });
 
-    test('只有链接的楼层仍是卡片，按原顺序排列', () {
+    test('只有网址链接的楼层仍是卡片，按原顺序排列', () {
       final blocks = _html(
-        '<a href="thread-100-1-1.html">上一帖</a><br>'
+        '<a href="thread-100-1-1.html">https://www.chiphell.com/thread-100-1-1.html</a><br>'
         'https://www.chiphell.com/thread-200-1-1.html',
       );
       expect(blocks.map((block) => (block as SiteLinkBlock).target.key), [
         'thread:100',
         'thread:200',
       ]);
-      expect((blocks.first as SiteLinkBlock).label, '上一帖');
     });
 
-    test('引用之外只有链接时仍是卡片', () {
+    test('整楼只有一个带文字的站内链接：按文字显示，不出卡片', () {
+      final blocks = _html('<a href="thread-100-1-1.html">试试？</a>');
+      expect(blocks.whereType<SiteLinkBlock>(), isEmpty);
+      final text = blocks.single as TextBlock;
+      expect(text.text, '试试？');
+      final link = text.nodes.whereType<InlineLink>().single;
+      expect(link.text, '试试？');
+      expect(link.target.key, 'thread:100');
+    });
+
+    test('带文字的链接和网址同楼：两处都留成可点文字', () {
+      final blocks = _html(
+        '<a href="thread-100-1-1.html">上一帖</a><br>'
+        'https://www.chiphell.com/thread-200-1-1.html',
+      );
+      expect(blocks.whereType<SiteLinkBlock>(), isEmpty);
+      expect(
+        blocks
+            .whereType<TextBlock>()
+            .expand((b) => b.nodes.whereType<InlineLink>())
+            .map((l) => l.target.key),
+        ['thread:100', 'thread:200'],
+      );
+    });
+
+    test('www 开头的网址文字仍按网址处理，整楼只有它时是卡片', () {
+      final blocks = _html(
+        '<a href="thread-100-1-1.html">www.chiphell.com/thread-100-1-1.html</a>',
+      );
+      expect((blocks.single as SiteLinkBlock).target.key, 'thread:100');
+    });
+
+    test('引用之外只有网址链接时仍是卡片', () {
       final blocks = _html(
         '<div class="quote"><blockquote>别人说的话</blockquote></div>'
-        '<a href="thread-100-1-1.html">上一帖</a>',
+        '<a href="thread-100-1-1.html">https://www.chiphell.com/thread-100-1-1.html</a>',
       );
       expect(blocks.first, isA<QuoteBlock>());
       expect((blocks.last as SiteLinkBlock).target.key, 'thread:100');
@@ -152,7 +183,7 @@ void main() {
 
     test('门户文章链接（样本里没有，合成片段）', () {
       final blocks = _html(
-        '<a href="https://www.chiphell.com/article-50001-1.html">2026 秋季散热器横评</a>',
+        '<a href="https://www.chiphell.com/article-50001-1.html">https://www.chiphell.com/article-50001-1.html</a>',
       );
       final card = blocks.single as SiteLinkBlock;
       expect((card.target as ArticleLink).aid, 50001);
@@ -160,7 +191,7 @@ void main() {
 
     test('同一目标在同一楼层只出一张卡片', () {
       final blocks = _html(
-        '<a href="thread-100-1-1.html">thread-100</a><br>'
+        '<a href="thread-100-1-1.html">https://www.chiphell.com/thread-100-1-1.html</a><br>'
         'https://www.chiphell.com/thread-100-1-1.html',
       );
       expect(blocks.whereType<SiteLinkBlock>(), hasLength(1));

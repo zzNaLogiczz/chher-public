@@ -11,6 +11,7 @@ import '../design/tokens.dart';
 import 'chhers_loader.dart';
 import 'chhers_loading_transition.dart';
 import 'net_image.dart';
+import 'print_scope.dart';
 
 class ArticleImage extends StatelessWidget {
   final String url;
@@ -23,6 +24,9 @@ class ArticleImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (PrintScope.sizesOf(context) case final sizes?) {
+      return AspectRatio(aspectRatio: sizes[url]?.aspectRatio ?? 4 / 3);
+    }
     final t = AppTokens.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {

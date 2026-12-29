@@ -38,6 +38,9 @@ class AppSegmented<T> extends StatefulWidget {
   final bool messageStyle;
   final List<int>? badgeCounts;
 
+  /// 置灰、点不动的项。
+  final Set<T> disabled;
+
   const AppSegmented({
     super.key,
     required this.options,
@@ -49,6 +52,7 @@ class AppSegmented<T> extends StatefulWidget {
     this.position,
     this.messageStyle = false,
     this.badgeCounts,
+    this.disabled = const {},
   }) : assert(options.length >= 2 && options.length <= 4);
 
   @override
@@ -114,7 +118,10 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>>
 
   void _select(int index) {
     final option = widget.options[index];
-    if (option.value == widget.value) return;
+    if (option.value == widget.value ||
+        widget.disabled.contains(option.value)) {
+      return;
+    }
     HapticFeedback.selectionClick();
     // 滑块跟随父级确认后的 value 移动(didUpdateWidget);父级异步切换时不会先跑偏
     widget.onChanged(option.value);
@@ -260,14 +267,19 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>>
     final selectedColor = widget.messageStyle
         ? MessageTokens.selected(t, widget.onLac)
         : MessageTokens.standardSelected(t, widget.onLac);
-    final restingColor = widget.onLac ? t.onLac2 : t.text2;
+    final disabled = widget.disabled.contains(widget.options[i].value);
+    final restingColor = disabled
+        ? t.text3
+        : widget.onLac
+        ? t.onLac2
+        : t.text2;
     // 合并成一个节点:读屏器在同一个按钮上读到名称和"已选中"
     return MergeSemantics(
       key: ValueKey('segment-$i'),
       child: Semantics(
         selected: i == _indexOf(widget.value),
         child: PressScale(
-          onTap: () => _select(i),
+          onTap: disabled ? null : () => _select(i),
           semanticLabel: _count(i) > 0
               ? '${widget.options[i].label}，${_count(i)} 条未读'
               : widget.options[i].label,

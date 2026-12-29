@@ -104,12 +104,16 @@ class ChromeGroupItem {
   /// 开关类操作的开启态,图标改用强调色
   final bool selected;
   final bool dot;
+
+  /// 自己画图标(带进度环之类),给了就不用 [icon]。
+  final Widget? child;
   const ChromeGroupItem({
     required this.icon,
     required this.tooltip,
     this.onPressed,
     this.selected = false,
     this.dot = false,
+    this.child,
   });
 }
 
@@ -178,19 +182,20 @@ class ChromeGroup extends StatelessWidget {
                         child: Stack(
                           alignment: Alignment.center,
                           children: [
-                            AppIcons.line(
-                              item.icon,
-                              size: _iconSize,
-                              color: onLac
-                                  ? t.onLac
-                                  : onImage
-                                  ? Colors.white
-                                  : item.onPressed == null
-                                  ? t.text3
-                                  : item.selected
-                                  ? t.accent
-                                  : t.text,
-                            ),
+                            item.child ??
+                                AppIcons.line(
+                                  item.icon,
+                                  size: _iconSize,
+                                  color: onLac
+                                      ? t.onLac
+                                      : onImage
+                                      ? Colors.white
+                                      : item.onPressed == null
+                                      ? t.text3
+                                      : item.selected
+                                      ? t.accent
+                                      : t.text,
+                                ),
                             Positioned(
                               top: 7,
                               right: 7,

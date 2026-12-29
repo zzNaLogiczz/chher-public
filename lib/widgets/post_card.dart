@@ -8,6 +8,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../parser/post_note_parser.dart';
+import 'museum_exhibit.dart';
 import '../design/content_element_tokens.dart';
 import '../design/feedback.dart';
 import '../design/icons.dart';
@@ -308,7 +309,28 @@ class PostCard extends StatelessWidget {
     );
   }
 
-  Widget _commentMetadata(BuildContext context, AppTokens t) => Row(
+  /// 藏品页里,管理员、版主屏蔽的楼也按屏蔽楼显示;帖子页不认。
+  bool _isSuppressed(BuildContext context) =>
+      isSuppressedPost(post) ||
+      (MuseumExhibitScope.of(context) != null && postSuppression(post) != null);
+
+  /// 藏品页在名字下面插一行屏蔽说明。
+  Widget _withExhibitNote(BuildContext context, Widget identity) {
+    final scope = MuseumExhibitScope.of(context);
+    if (scope == null) return identity;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        identity,
+        MuseumPostNote(tid: scope.tid, pid: post.pid, opening: isOpening),
+      ],
+    );
+  }
+
+  Widget _commentMetadata(BuildContext context, AppTokens t) =>
+      _withExhibitNote(context, _commentNameRow(context, t));
+
+  Widget _commentNameRow(BuildContext context, AppTokens t) => Row(
     children: [
       Expanded(
         child: ConstrainedBox(
@@ -329,7 +351,7 @@ class PostCard extends StatelessWidget {
                   style: AppType.subhead.copyWith(
                     height: 1.4,
                     fontWeight: FontWeight.w600,
-                    color: isSuppressedPost(post) ? t.text3 : t.text,
+                    color: _isSuppressed(context) ? t.text3 : t.text,
                   ),
                 ),
               ),
@@ -353,7 +375,7 @@ class PostCard extends StatelessWidget {
   );
 
   Widget _identityLine(BuildContext context, AppTokens t, {Widget? name}) {
-    final level = isSuppressedPost(post)
+    final level = _isSuppressed(context)
         ? null
         : LevelDefinition.lookup(post.authorGroupId);
     final style = AppType.footnote.copyWith(
@@ -448,7 +470,7 @@ class PostCard extends StatelessWidget {
         child: _profileLink(
           context,
           key: ValueKey('post-avatar-${post.pid}'),
-          child: _avatar(t, size),
+          child: _avatar(context, t, size),
         ),
       ),
     );
@@ -462,8 +484,8 @@ class PostCard extends StatelessWidget {
         : onOpenProfile ?? () => showUserDrawer(context, post.authorUid!),
   );
 
-  Widget _avatar(AppTokens t, double size) {
-    if (!isSuppressedPost(post)) {
+  Widget _avatar(BuildContext context, AppTokens t, double size) {
+    if (!_isSuppressed(context)) {
       return AvatarImage(name: post.author, url: post.avatarUrl, size: size);
     }
     return AvatarFrame(
@@ -483,7 +505,15 @@ class PostCard extends StatelessWidget {
     );
   }
 
-  Widget _suppressed(AppTokens t) => Row(
+  /// 藏品页里还是屏蔽提示,说明入藏时就没存到原文。
+  Widget _suppressed(BuildContext context, AppTokens t) {
+    if (MuseumExhibitScope.of(context) == null) return _suppressedRow(t);
+    return MuseumCapturedNotice(
+      postSuppression(post) == 'admin' ? '该帖被管理员或版主屏蔽' : '作者被禁止或删除，内容已自动屏蔽',
+    );
+  }
+
+  Widget _suppressedRow(AppTokens t) => Row(
     key: ValueKey('suppressed-content-${post.pid}'),
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -518,9 +548,9 @@ class PostCard extends StatelessWidget {
     child: child,
   );
 
-  Widget _lockBlock(AppTokens t) {
+  Widget _lockBlock(BuildContext context, AppTokens t) {
     final lock = post.lock!;
-    if (isSuppressedPost(post)) return _suppressed(t);
+    if (_isSuppressed(context)) return _suppressed(context, t);
     return Container(
       key: ValueKey('post-lock-${post.pid}'),
       width: double.infinity,
@@ -597,7 +627,7 @@ class PostCard extends StatelessWidget {
           _authorRow(context, t),
           ?replyContext,
           SizedBox(height: isOpening ? ThreadTokens.bodyTop : metrics.postVPad),
-          if (post.lock != null) _lockBlock(t),
+          if (post.lock != null) _lockBlock(context, t),
         ],
       ),
       _PostPart.footer => Column(
@@ -748,7 +778,7 @@ class PostCard extends StatelessWidget {
               ],
             ),
             ?replyContext,
-            if (post.lock != null) _lockBlock(t),
+            if (post.lock != null) _lockBlock(context, t),
           ],
         ),
       );
@@ -782,7 +812,10 @@ class PostCard extends StatelessWidget {
     );
   }
 
-  Widget _authorRow(BuildContext context, AppTokens t) => Padding(
+  Widget _authorRow(BuildContext context, AppTokens t) =>
+      _withExhibitNote(context, _openingNameRow(context, t));
+
+  Widget _openingNameRow(BuildContext context, AppTokens t) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: ThreadTokens.imageBleed),
     child: Row(
       children: [
@@ -796,7 +829,7 @@ class PostCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  _avatar(t, ReadingMetrics.of(context).openingAvatar),
+                  _avatar(context, t, ReadingMetrics.of(context).openingAvatar),
                   const SizedBox(width: ThreadTokens.authorAvatarGap),
                   Expanded(
                     child: Column(
@@ -807,7 +840,7 @@ class PostCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppType.headline.copyWith(
-                            color: isSuppressedPost(post) ? t.text3 : t.text,
+                            color: _isSuppressed(context) ? t.text3 : t.text,
                           ),
                         ),
                         const SizedBox(height: ThreadTokens.authorTimeGap),
@@ -827,7 +860,7 @@ class PostCard extends StatelessWidget {
 
   /// 把内容块渲染成组件,并把相邻图片合并成一个宫格
   List<Widget> _blocks(BuildContext context, AppTokens t) {
-    if (post.lock != null) return [_lockBlock(t)];
+    if (post.lock != null) return [_lockBlock(context, t)];
     final metrics = ReadingMetrics.of(context);
     final out = <Widget>[];
     final gallery = post.content
@@ -1173,7 +1206,9 @@ class PostCard extends StatelessWidget {
 
   /// 保留引用署名与正文文字的格式，嵌套引用不再展开第二层。
   Widget _quote(BuildContext context, AppTokens t, QuoteBlock quote) {
-    if (quote.isNotice && isSuppressedPost(post)) return _suppressed(t);
+    if (quote.isNotice && _isSuppressed(context)) {
+      return _suppressed(context, t);
+    }
     final display = quoteForDisplay(quote);
     final paragraphs = display.children
         .whereType<TextBlock>()

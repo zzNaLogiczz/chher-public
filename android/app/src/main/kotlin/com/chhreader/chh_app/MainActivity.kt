@@ -42,6 +42,7 @@ class MainActivity : FlutterActivity() {
     private var composerBackBridge: ComposerBackBridge? = null
     private var updateBridge: UpdateBridge? = null
     private var imageBridge: ImageBridge? = null
+    private var filesBridge: FilesBridge? = null
     private var notificationBridge: NotificationBridge? = null
     private var accountsBridge: AccountsBridge? = null
     private var motionBridge: MotionBridge? = null
@@ -141,6 +142,8 @@ class MainActivity : FlutterActivity() {
         updateBridge = UpdateBridge(this, flutterEngine)
         imageBridge?.dispose()
         imageBridge = ImageBridge(this, flutterEngine)
+        filesBridge?.dispose()
+        filesBridge = FilesBridge(this, flutterEngine)
         notificationBridge?.dispose()
         notificationBridge = NotificationBridge(this, flutterEngine)
         accountsBridge?.dispose()
@@ -239,6 +242,7 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         // 只截下发帖选图的结果；其余请求码照常交给插件
         if (imageBridge?.onActivityResult(requestCode, resultCode, data) == true) return
+        if (filesBridge?.onActivityResult(requestCode, resultCode, data) == true) return
         super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -313,6 +317,8 @@ class MainActivity : FlutterActivity() {
         updateBridge = null
         imageBridge?.dispose()
         imageBridge = null
+        filesBridge?.dispose()
+        filesBridge = null
         notificationBridge?.dispose()
         notificationBridge = null
         accountsBridge?.dispose()

@@ -22,6 +22,7 @@ import '../parser/space_parser.dart' show UserGroupPermissions;
 import '../search/thread_search_highlight.dart';
 import '../ui/press.dart';
 import 'avatar_image.dart';
+import 'print_scope.dart';
 import 'chhers_loader.dart';
 
 /// Keeps notification feedback in the panel’s own palette.
@@ -314,7 +315,7 @@ class _RatingCardState extends State<_RatingCard> {
                   for (var i = 0; i < entries.length && i < fold; i++)
                     _row(entries[i], i),
                   _Reveal(
-                    open: _expanded,
+                    open: _expanded || PrintScope.of(context),
                     child: Column(
                       children: [
                         for (var i = fold; i < entries.length; i++)
@@ -326,7 +327,7 @@ class _RatingCardState extends State<_RatingCard> {
               ),
             ),
           ],
-          if (entries.length > fold)
+          if (entries.length > fold && !PrintScope.of(context))
             _ExpandButton(
               expanded: _expanded,
               label: _expanded
@@ -720,7 +721,8 @@ class _RatingRowState extends State<_RatingRow> {
         final truncated =
             isRatingReasonTruncated(reason) ||
             _isTruncated(reason, reasonStyle, reasonWidth);
-        final open = truncated && _expanded;
+        final print = PrintScope.of(context);
+        final open = truncated && (_expanded || print);
         final body = Padding(
           padding: EdgeInsets.symmetric(
             vertical: opening
@@ -812,7 +814,7 @@ class _RatingRowState extends State<_RatingRow> {
             ],
           ),
         );
-        if (!truncated) return body;
+        if (!truncated || print) return body;
         return HitSlopTarget(
           enabled: true,
           slop: EdgeInsets.symmetric(
@@ -1138,7 +1140,7 @@ class _CommentsCardState extends State<_CommentsCard> {
           ))
             _row(comment),
           _Reveal(
-            open: _expanded,
+            open: _expanded || PrintScope.of(context),
             child: Column(
               children: [
                 for (final comment in widget.comments.skip(
@@ -1148,7 +1150,8 @@ class _CommentsCardState extends State<_CommentsCard> {
               ],
             ),
           ),
-          if (widget.comments.length > FeedbackMetrics.compactFold) ...[
+          if (widget.comments.length > FeedbackMetrics.compactFold &&
+              !PrintScope.of(context)) ...[
             if (widget.opening) const SizedBox(height: FeedbackMetrics.tinyGap),
             _ExpandButton(
               quiet: widget.opening,

@@ -29,9 +29,10 @@ abstract final class AppToast {
     Color? actionColor,
     Duration? duration,
     bool bottom = false,
+    OverlayState? host,
   }) {
     assert((actionLabel == null) == (onAction == null));
-    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    final overlay = host ?? Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return null;
     _current?.remove();
     late final OverlayEntry entry;

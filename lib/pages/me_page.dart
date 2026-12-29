@@ -12,6 +12,7 @@ import '../core/chh_urls.dart';
 import '../parser/header_parser.dart';
 import '../di.dart';
 import '../widgets/large_title_scaffold.dart';
+import '../widgets/museum_me_card.dart';
 import '../widgets/lacquer_tab_scaffold.dart';
 import '../widgets/account_widgets.dart';
 import '../widgets/account_switcher_sheet.dart';
@@ -290,11 +291,12 @@ class _ProfileMeState extends State<_ProfileMe> {
     );
     final cards = <Widget>[
       identity,
-      if (_logged) ...[
-        const SizedBox(height: MeTokens.cardGap),
-        const _Entries(),
-      ],
       const SizedBox(height: MeTokens.cardGap),
+      const MuseumMeCard(),
+      if (_logged) ...[
+        const _Entries(),
+        const SizedBox(height: MeTokens.cardGap),
+      ],
       const _Tools(),
     ];
     if (widget.fallback) {
@@ -334,6 +336,7 @@ class _ProfileMeState extends State<_ProfileMe> {
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.groupInset),
           sliver: SliverList.list(
             children: [
+              const MuseumMeCard(),
               if (_logged) ...[
                 const _Entries(),
                 const SizedBox(height: MeTokens.cardGap),

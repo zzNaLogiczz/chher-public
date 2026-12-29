@@ -39,6 +39,16 @@ import 'data/image_disk_cache.dart';
 import 'data/thread_read_index.dart';
 import 'data/favorite_repository.dart';
 import 'data/user_group_levels.dart';
+import 'museum/museum_downloader.dart';
+import 'museum/museum_media.dart';
+import 'museum/museum_models.dart';
+import 'museum/museum_store.dart';
+import 'network/cookie_jar.dart';
+import 'network/direct_fetcher.dart';
+import 'parser/background_parser.dart';
+import 'ui/feedback.dart';
+import 'widgets/cached_net_image.dart';
+import 'widgets/net_image.dart';
 import 'update/update_endpoints.dart';
 import 'update/update_platform.dart';
 import 'voice/audio_capture.dart';
@@ -48,6 +58,69 @@ import 'voice/voice_availability.dart';
 import 'voice/voice_service_client.dart';
 
 final ChhClient chhClient = ChhClient.createDefault();
+final appNavigatorKey = GlobalKey<NavigatorState>();
+
+final MuseumStore museumStore = MuseumStore();
+MuseumDownloader museumDownloader = MuseumDownloader(
+  store: museumStore,
+  client: chhClient,
+  loggedIn: () => chhSession.loggedIn && !chhSession.currentExpired,
+  images: HttpMuseumImageFetcher(
+    headers: chhImageHeaders,
+    cookieHeader: _siteCookies,
+    cached: (url) => imageDiskCache.fileFor(url),
+  ),
+);
+
+/// 馆藏解析存下的页用的;测试换成同步的。
+ParserDispatch museumDispatch = chhClient.dispatchParser;
+
+/// 馆藏索引读完;启动续传要等它和登录态。
+Future<void> museumReady = Future<void>.value();
+
+/// 打开着的藏品页数。头像换了地址不变,只有看藏品时才用存下的那张。
+int museumExhibitsOpen = 0;
+
+File? _museumImage(String url) =>
+    museumExhibitsOpen == 0 && url.contains('avatar')
+    ? null
+    : museumStore.imageFile(url);
+
+String? _siteCookies() {
+  final direct = chhClient.fetchers.whereType<DirectFetcher>().firstOrNull;
+  if (direct == null) return null;
+  return (CookieJar()
+        ..merge(direct.jar.all)
+        ..merge(direct.sessionCookies ?? const {}))
+      .header();
+}
+
+Future<void> _attachMuseum() async {
+  final dir = await AppPaths.instance.subdir('archive');
+  if (dir == null) return;
+  await museumStore.attach(dir);
+  if (!museumStore.available) return;
+  storedImageFile = _museumImage;
+  museumDownloader.finished.listen(_announceArchived);
+  museumDownloader.supplementFailed.listen(_announceSupplementFailed);
+}
+
+void _announceSupplementFailed(int tid) {
+  final overlay = appNavigatorKey.currentState?.overlay;
+  if (overlay == null) return;
+  AppToast.show(overlay.context, '没读到这一帖，稍后再试', host: overlay);
+}
+
+void _announceArchived(MuseumEntry entry) {
+  final overlay = appNavigatorKey.currentState?.overlay;
+  if (overlay == null) return;
+  AppToast.show(
+    overlay.context,
+    '已入藏 · 放进「${museumStore.hallName(entry.hallId)}」',
+    host: overlay,
+  );
+}
+
 final AccountStore accountStore = AccountStore(onRemoved: accountLevels.remove);
 final ChhSession chhSession = ChhSession(chhClient, accounts: accountStore);
 
@@ -248,6 +321,8 @@ Future<void> setupDependencies() {
   unawaited(_attachLogStore());
   // 图片缓存目录同样异步解析,就绪前图片照常直连下载
   unawaited(_attachImageCache());
+  museumReady = _attachMuseum();
+  unawaited(museumReady);
   chhSession.addListener(_syncMeCache);
   unawaited(_attachMeCache());
   // 已读账本放在 filesDir(系统不得回收),同样异步解析;就绪前的标记留在内存,接线时补写
@@ -411,6 +486,7 @@ class LifecycleFlusher with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _inBackground = false;
       unawaited(accountStore.reload());
+      museumDownloader.resume();
     }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
@@ -419,6 +495,7 @@ class LifecycleFlusher with WidgetsBindingObserver {
         _inBackground = true;
         unawaited(chhSession.captureCurrent());
       }
+      unawaited(museumDownloader.suspend());
       unawaited(threadReadIndex.flush());
       unawaited(userBlockIndex.flush());
       unawaited(followIndex.flush());

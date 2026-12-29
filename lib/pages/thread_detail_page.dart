@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, VelocityTracker;
 import 'package:flutter/material.dart';
+import 'package:solar_icons/solar_icons.dart';
 import 'package:flutter/rendering.dart'
     show RenderAbstractViewport, ScrollCacheExtent;
 import 'package:flutter/scheduler.dart';
@@ -59,12 +60,24 @@ import '../widgets/expressive_controls.dart';
 import '../widgets/avatar_image.dart';
 import '../widgets/post_card.dart';
 import '../widgets/connected_thread_poll.dart';
+import '../widgets/thread_poll_card.dart';
 import '../widgets/reading_list_end.dart';
 import '../widgets/post_feedback.dart';
 import '../widgets/state_view.dart';
 import '../data/thread_conversation_index.dart';
 import '../data/thread_page_reading.dart';
 import '../data/forum_repository.dart';
+import '../museum/museum_merge.dart';
+import '../museum/museum_models.dart';
+import '../museum/museum_reader.dart';
+import '../museum/museum_rules.dart';
+import '../widgets/museum_entry.dart';
+import '../widgets/museum_exhibit.dart';
+import '../widgets/museum_long_image.dart' show museumRepliesOf;
+import '../widgets/museum_share_sheet.dart';
+import 'museum_gallery_page.dart';
+import '../widgets/museum_sheets.dart';
+import 'museum_page.dart';
 import '../network/chh_client.dart' show ChhClient, ThreadReadCancelled;
 import '../widgets/password_sheet.dart';
 import '../data/thread_read_index.dart';
@@ -129,6 +142,13 @@ class ThreadDetailPage extends StatefulWidget {
   final UserBlockIndex? blockIndex;
   final ThreadReadPosition? debugResumePosition;
 
+  /// 馆藏里的藏品:内容来自 [loadPage] / [loadGoto],只读,不记阅读痕迹。
+  final bool exhibit;
+
+  /// 从馆内搜索进来:内容到了就带着这个词打开帖内搜索,选中这一楼。
+  final String? initialSearch;
+  final int? initialSearchPid;
+
   const ThreadDetailPage({
     super.key,
     required this.tid,
@@ -156,6 +176,9 @@ class ThreadDetailPage extends StatefulWidget {
     this.interactions,
     this.blockIndex,
     this.debugResumePosition,
+    this.exhibit = false,
+    this.initialSearch,
+    this.initialSearchPid,
   });
 
   @override
@@ -375,11 +398,98 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       _searchSheetLeaving = false;
       _searchHeight = .input;
     });
+    // 藏品在本地,一打开就把整件读齐。
+    if (widget.exhibit) unawaited(_searchExhibit());
     if (_searchQuery.trim().isEmpty) {
       _scheduleThreadSearch();
-    } else {
-      if (_searchScanner?.isRunning != true) _startThreadSearchScan();
+    } else if (!widget.exhibit && _searchScanner?.isRunning != true) {
+      _startThreadSearchScan();
     }
+  }
+
+  Future<bool>? _wholeExhibit;
+
+  /// 读齐藏品的每一页,一次放进列表;读不出来返回 false。
+  Future<bool> _loadWholeExhibit() =>
+      _wholeExhibit ??= _readWholeExhibit().whenComplete(() {
+        _wholeExhibit = null;
+      });
+
+  Future<bool> _readWholeExhibit() async {
+    try {
+      if (_pages.isEmpty) return false;
+      if (_firstPage == 1 &&
+          !_hasNext &&
+          _pages.length == _lastPage - _firstPage + 1) {
+        return true;
+      }
+      final generation = _generation;
+      final pages = <ThreadDetail>[];
+      for (var page = 1; ; page++) {
+        final detail = await _read(page);
+        if (!mounted || generation != _generation) return false;
+        pages.add(detail);
+        if (!detail.page.hasNext) break;
+      }
+      final anchor = _scroll.hasClients ? _readingAnchor() : null;
+      _update(() {
+        _keepingReadingAnchor(anchor, () => _rememberPages(pages));
+        _hasNext = false;
+      });
+      return true;
+    } catch (error) {
+      AppLog.w('MUSEUM', '读整件失败 ${error.runtimeType}');
+      return false;
+    }
+  }
+
+  /// 藏品里搜索:本地一次读齐,不走逐页扫描。
+  Future<void> _searchExhibit() async {
+    final complete = await _loadWholeExhibit();
+    if (!mounted || !_searchOpen) return;
+    _refreshThreadSearch();
+    // 有页读坏了:退回逐页扫,能点重试。
+    if (!complete && _searchQuery.trim().isNotEmpty) _startThreadSearchScan();
+  }
+
+  var _initialSearchDone = false;
+
+  Future<void> _openInitialSearch() async {
+    final query = widget.initialSearch;
+    if (query == null || _initialSearchDone || _pages.isEmpty) return;
+    _initialSearchDone = true;
+    _searchQuery = query;
+    _openThreadSearch();
+    // 不抢键盘,直接停在半屏。
+    _update(() => _searchHeight = .half);
+    await _searchExhibit();
+    if (!mounted || !_searchOpen || _searchQuery != query) return;
+    final hit = _searchHits
+        .where(
+          (hit) => hit.pid == widget.initialSearchPid && hit.kind != .floorJump,
+        )
+        .firstOrNull;
+    if (hit != null) await _revealThreadSearchHit(hit);
+  }
+
+  /// 图集里点「回到这一楼」。
+  Future<void> _jumpToExhibitFloor(int pid) async {
+    await _loadWholeExhibit();
+    if (!mounted) return;
+    _update(() {
+      _focusTargetPid = pid;
+      _highlightPid = null;
+      _focusDone = false;
+      _expandToFocus(pid);
+      _rebuildReadIndex();
+    });
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) await _locateFocusedPost();
+  }
+
+  Future<void> _openGallery() async {
+    final pid = await openMuseumGallery(context, widget.tid);
+    if (pid != null && mounted) await _jumpToExhibitFloor(pid);
   }
 
   void _closeThreadSearch() {
@@ -453,7 +563,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       if (!mounted) return;
       _refreshThreadSearch();
       if (_searchQuery.trim().isNotEmpty && mounted && _pages.isNotEmpty) {
-        _startThreadSearchScan();
+        if (widget.exhibit) {
+          unawaited(_searchExhibit());
+        } else {
+          _startThreadSearchScan();
+        }
       }
     });
   }
@@ -502,6 +616,8 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         refresh: retry,
         shouldContinue: () => mounted && _searchOpen,
       ),
+      // 本地读页,不用替论坛限速。
+      delay: widget.exhibit ? (_) async {} : Future<void>.delayed,
       onPageLoaded: (detail) {
         if (!mounted || !_searchOpen || detail.tid != widget.tid) return;
         _remember(detail);
@@ -603,9 +719,10 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   // Positions live only in the file-backed index; a memory-only index (tests,
   // or before di.dart attaches the file) neither restores nor records them.
   bool get _acceptsResume =>
+      !widget.exhibit &&
       widget.initialDetail == null &&
       (widget.debugResumePosition != null || threadReadIndex.persistent);
-  bool get _recordsPositions => threadReadIndex.persistent;
+  bool get _recordsPositions => !widget.exhibit && threadReadIndex.persistent;
   String? _resumeGotoUrl;
   int? _previousRepliesAtOpen;
   ThreadReadPosition? _resumePosition;
@@ -1420,6 +1537,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   @override
   void initState() {
     super.initState();
+    if (widget.exhibit) {
+      museumExhibitsOpen++;
+      _exhibitRevision = museumStore[widget.tid]?.revision;
+      museumStore.addListener(_exhibitChanged);
+    }
     // Create tickers while the element is active, including early load failures.
     _commentsFade;
     _commentsOpacity;
@@ -1434,6 +1556,81 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     chhSession.addListener(_sessionChanged);
     _blockSourceEpoch = _blocks.epoch;
     _blocks.addListener(_blocksChanged);
+  }
+
+  int? _exhibitRevision;
+
+  /// 补存换了清单:原地重读,屏幕顶上那一楼不动。
+  void _exhibitChanged() {
+    final revision = museumStore[widget.tid]?.revision;
+    if (revision == null || revision == _exhibitRevision) return;
+    _exhibitRevision = revision;
+    unawaited(_reloadExhibit());
+  }
+
+  Future<void> _reloadExhibit() async {
+    if (_pages.isEmpty) return _loadInitial(refresh: true);
+    final generation = ++_generation;
+    _beforeLoad = null;
+    _updateCheck = null;
+    _prefetching = false;
+    // 顶上那一行往前的各楼,近的在前:那一楼没了就停在它前面最近的一楼。
+    final top = _scroll.hasClients ? _readingAnchor() : null;
+    final topIndex = top == null ? null : _entryIndices[top.key];
+    final before = [
+      if (topIndex != null)
+        for (var i = topIndex - 1; i >= 0; i--) _entries[i].post.pid,
+    ];
+    final lastPage = _lastPage;
+    final pages = <ThreadDetail>[];
+    var found = before.isEmpty;
+    try {
+      for (var page = 1; ; page++) {
+        final detail = await _read(page);
+        if (!mounted || generation != _generation) return;
+        pages.add(detail);
+        final had = found;
+        found = found || detail.posts.any((post) => post.pid == before.first);
+        // 读到那一楼再多读一页,下面才有内容垫着。
+        if (!detail.page.hasNext || (had && page >= lastPage)) break;
+      }
+    } catch (error) {
+      AppLog.w('MUSEUM', '补存后重读失败 ${error.runtimeType}');
+      if (pages.isEmpty || !mounted || generation != _generation) return;
+    }
+    // 读页的工夫可能又滚过了,位置现取。
+    final anchor = _scroll.hasClients ? _readingAnchor() : null;
+    final atTop =
+        !_scroll.hasClients ||
+        _scroll.offset <= _scroll.position.minScrollExtent + 1;
+    _update(() {
+      _pages.clear();
+      _loadedDetail = null;
+      _readingTotalPosts = null;
+      _replyCountSequence = null;
+      _verifiedReplyCount = null;
+      _loading = false;
+      _tailError = null;
+      _beforeError = null;
+      _rememberPages(pages);
+      _verifyReplyCount();
+      _hasNext = pages.last.page.hasNext;
+      if (atTop || anchor == null) return;
+      if (_entryIndices.containsKey(anchor.key)) {
+        _retainReadingAnchor(anchor);
+        return;
+      }
+      // 那一行换了样子(屏蔽的楼恢复了原文之类):停到同一楼或前面最近的一楼。
+      for (final pid in before) {
+        final entry = _entries.where((e) => e.post.pid == pid).firstOrNull;
+        if (entry == null) continue;
+        _retainReadingAnchor((
+          key: entry.key,
+          y: MediaQuery.paddingOf(context).top + NavOverlay.barHeight,
+        ));
+        return;
+      }
+    });
   }
 
   void _sessionChanged() {
@@ -2291,6 +2488,20 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     if (_postActionOpen) return;
     if (_searchOpen) _setSearchHeight(_searchSelected >= 0 ? .mini : .half);
     _postActionOpen = true;
+    if (widget.exhibit) {
+      await showMuseumPostMenu(
+        context,
+        post,
+        tid: widget.tid,
+        replies: museumRepliesOf(
+          [for (final page in _pages.values) ...page.posts],
+          _index,
+          post.pid,
+        ).length,
+      );
+      _postActionOpen = false;
+      return;
+    }
     final generation = _generation;
     final blockEpoch = _blocks.epoch;
     final sessionRevision = chhSession.identityRevision;
@@ -2796,7 +3007,9 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
           if (earlier != null) prefixPages = [...earlier, detail];
         }
       }
-      _previousRepliesAtOpen ??= threadReadIndex.repliesOf(widget.tid);
+      if (!widget.exhibit) {
+        _previousRepliesAtOpen ??= threadReadIndex.repliesOf(widget.tid);
+      }
       if (cached == null && firstRead) {
         final ready = _entryGate.wait;
         if (ready != null && (!await ready || !active())) return;
@@ -3262,6 +3475,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   );
 
   void _markFirstRead(ThreadDetail detail) {
+    if (widget.exhibit) return;
     // 等首次有效加载成功后再通知列表；刷新和分页不推进本次打开的已看计数。
     if (!_markedRead && widget.seenReplies != null) {
       _markedRead = true;
@@ -3777,6 +3991,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       _updatedPoll = null;
       _pollRevision = revision;
     }
+    if (widget.exhibit) return ThreadPollCard(poll: museumPoll(poll));
     return ConnectedThreadPoll(
       key: ValueKey('poll-${widget.tid}'),
       poll: _updatedPoll ?? poll,
@@ -4191,10 +4406,15 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
           gotoUrl: _postLocationUrl(reference.tid, reference.pid),
           focusPid: reference.pid,
           initialThreaded: false,
-          loadGoto: widget.loadGoto,
+          exhibit: widget.exhibit && reference.tid == widget.tid,
+          // 藏品里引用别的帖子,照常去论坛读。
+          loadGoto: widget.exhibit && reference.tid != widget.tid
+              ? null
+              : widget.loadGoto,
           loadPage: reference.tid == widget.tid
               ? widget.loadPage
-              : widget.loadPage != null || widget.loadGoto != null
+              : !widget.exhibit &&
+                    (widget.loadPage != null || widget.loadGoto != null)
               ? (_, _, _) => Future.error(StateError('未提供该帖的离线加载器'))
               : null,
           submitReply: widget.submitReply,
@@ -4204,7 +4424,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   }
 
   Future<void> _openComposer(Post? quoted) async {
-    if (_composerOpen) return;
+    if (widget.exhibit || _composerOpen) return;
     if (_searchOpen) _setSearchHeight(_searchSelected >= 0 ? .mini : .half);
     final fid = widget.fid ?? _loadedDetail?.fid;
     if (fid == null) {
@@ -4294,6 +4514,10 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       _rememberReadingPosition();
       threadReadIndex.flush();
     }
+    if (widget.exhibit) {
+      museumExhibitsOpen--;
+      museumStore.removeListener(_exhibitChanged);
+    }
     _entryGate.dispose();
     _clearFirstRead();
     _initialViewport.dispose();
@@ -4352,13 +4576,16 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         );
       },
     );
+    final content = widget.exhibit
+        ? MuseumExhibitScope(tid: widget.tid, child: keyboardStableReader)
+        : keyboardStableReader;
     return ImageViewerChromeScope(
       child: Builder(
         builder: (context) => ValueListenableBuilder<bool>(
           valueListenable: ImageViewerChromeController.maybeOf(
             context,
           )!.covered,
-          child: keyboardStableReader,
+          child: content,
           builder: (context, covered, child) {
             _entryGate.update(ModalRoute.of(context));
             // Back makes this route current before the viewer's Hero lands.
@@ -4381,6 +4608,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       if (!mounted) return;
       _firstContentLaidOut();
       if (_scroll.hasClients) _handleScroll();
+      if (widget.initialSearch != null) unawaited(_openInitialSearch());
     });
     if (_openingIsBlocked) return _blockedOpening(t);
     final staging = _quietLayingOut || _firstRead?.initialRowLimit != null;
@@ -4410,7 +4638,8 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                           endEdgeOffset: readerInsets.bottom,
                           onRefresh: _refreshEntireThread,
                           onRefreshAtEnd:
-                              !_loading &&
+                              !widget.exhibit &&
+                                  !_loading &&
                                   _updateCheck == null &&
                                   (!_hasNext || _failedUpdatePage != null)
                               ? _refreshVisibleEnd
@@ -4538,9 +4767,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                     final author =
                                         post.authorUid != null &&
                                         post.authorUid == _openingAuthor;
-                                    void onReply() {
-                                      _openComposer(post);
-                                    }
+                                    final onReply = widget.exhibit
+                                        ? null
+                                        : () {
+                                            _openComposer(post);
+                                          };
 
                                     final baseCard = switch (entry.kind) {
                                       _ThreadEntryKind.blocked => Padding(
@@ -4576,7 +4807,9 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                         replyToAuthor: _replyToAuthor(post),
                                         isAuthor: author,
                                         onReply: onReply,
-                                        canCommentReply: _canCommentReply(post),
+                                        canCommentReply:
+                                            !widget.exhibit &&
+                                            _canCommentReply(post),
                                         onCommentReply: (comment) =>
                                             _openCommentReply(post, comment),
                                         highlightedCommentId: _commentHighlight(
@@ -4586,7 +4819,9 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                             _openPostActions(originalPost),
                                         onOpenProfile: () =>
                                             _openPostProfile(originalPost),
-                                        onUnlock: () => _unlockPost(post),
+                                        onUnlock: widget.exhibit
+                                            ? null
+                                            : () => _unlockPost(post),
                                         replyContext: _referenceContext(post),
                                         onOpenReference: _openReference,
                                       ),
@@ -4601,9 +4836,9 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                           nested: entry.nested,
                                           isAuthor: author,
                                           onReply: onReply,
-                                          canCommentReply: _canCommentReply(
-                                            post,
-                                          ),
+                                          canCommentReply:
+                                              !widget.exhibit &&
+                                              _canCommentReply(post),
                                           onCommentReply: (comment) =>
                                               _openCommentReply(post, comment),
                                           highlightedCommentId:
@@ -4612,7 +4847,9 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                               _openPostActions(originalPost),
                                           onOpenProfile: () =>
                                               _openPostProfile(originalPost),
-                                          onUnlock: () => _unlockPost(post),
+                                          onUnlock: widget.exhibit
+                                              ? null
+                                              : () => _unlockPost(post),
                                           replyContext: _referenceContext(post),
                                           onOpenReference: _openReference,
                                         ),
@@ -4661,16 +4898,18 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                                           nested: entry.nested,
                                           isAuthor: author,
                                           onReply: onReply,
-                                          canCommentReply: _canCommentReply(
-                                            post,
-                                          ),
+                                          canCommentReply:
+                                              !widget.exhibit &&
+                                              _canCommentReply(post),
                                           onCommentReply: (comment) =>
                                               _openCommentReply(post, comment),
                                           highlightedCommentId:
                                               _commentHighlight(post),
                                           onMore: () =>
                                               _openPostActions(originalPost),
-                                          onUnlock: () => _unlockPost(post),
+                                          onUnlock: widget.exhibit
+                                              ? null
+                                              : () => _unlockPost(post),
                                         ),
                                       _ThreadEntryKind.commentsHeading =>
                                         Padding(
@@ -4895,22 +5134,58 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                               flat: true,
                               key: const ValueKey('thread-reading-settings'),
                               items: [
-                                ChromeGroupItem(
-                                  icon: AppIcons.search,
-                                  tooltip: '帖内搜索',
-                                  onPressed: _openThreadSearch,
-                                ),
-                                ChromeGroupItem(
-                                  icon: AppIcons.webPage,
-                                  tooltip: '查看原页面',
-                                  onPressed: () => showSourcePage(
-                                    context,
-                                    threadSourceUrl(
+                                if (_exhibitHasImages)
+                                  ChromeGroupItem(
+                                    icon: SolarIconsOutline.galleryWide,
+                                    tooltip: '图集',
+                                    onPressed: _openGallery,
+                                  ),
+                                if (_exhibitEntry?.job == MuseumJobState.done)
+                                  ChromeGroupItem(
+                                    icon: SolarIconsOutline.upload,
+                                    tooltip: '分享和导出',
+                                    onPressed: () => showMuseumShareSheet(
+                                      context,
                                       widget.tid,
-                                      page: _firstPage,
                                     ),
                                   ),
-                                ),
+                                if (widget.exhibit)
+                                  ChromeGroupItem(
+                                    icon: SolarIconsBold.archiveCheck,
+                                    tooltip: '展签',
+                                    selected: true,
+                                    onPressed: () => showMuseumSheet(
+                                      context,
+                                      widget.tid,
+                                      inExhibit: true,
+                                    ),
+                                  )
+                                else ...[
+                                  ChromeGroupItem(
+                                    icon: AppIcons.search,
+                                    tooltip: '帖内搜索',
+                                    onPressed: _openThreadSearch,
+                                  ),
+                                  if (museumStore.available)
+                                    ChromeGroupItem(
+                                      icon: SolarIconsOutline.archiveDown,
+                                      tooltip: '入藏',
+                                      child: MuseumArchiveIcon(tid: widget.tid),
+                                      onPressed: () =>
+                                          onMuseumButton(context, widget.tid),
+                                    ),
+                                  ChromeGroupItem(
+                                    icon: AppIcons.webPage,
+                                    tooltip: '查看原页面',
+                                    onPressed: () => showSourcePage(
+                                      context,
+                                      threadSourceUrl(
+                                        widget.tid,
+                                        page: _firstPage,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                                 ChromeGroupItem(
                                   icon: CupertinoIcons.textformat_size,
                                   tooltip: '阅读设置',
@@ -5023,7 +5298,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
               onSubmit: _scheduleThreadSearch,
               onDismiss: _closeThreadSearch,
               progress:
-                  _searchScanner?.progress ?? const ThreadSearchProgress(.idle),
+                  _searchScanner?.progress ??
+                  ThreadSearchProgress(
+                    // 还没读齐时别说「整帖都没有」。
+                    _wholeExhibit != null ? .scanning : .idle,
+                  ),
               hits: _searchHits,
               selected: _searchSelected,
               height: _searchHeight,
@@ -5188,6 +5467,7 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         error,
         onLogin: () => Navigator.of(context).pushNamed('/login'),
         onPassword: error.fid == null ? null : () => _unlockForum(error.fid!),
+        below: _rescue(error),
       );
     }
     if (error != null) {
@@ -5199,20 +5479,70 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
     return const StateView(icon: AppIcons.comments, message: '这里还没有回复');
   }
 
+  /// 论坛说看不到了,馆藏里正好有一份。
+  Widget? _rescue(PageMessage error) =>
+      !widget.exhibit &&
+          museumGoneReason(error) != null &&
+          (museumStore[widget.tid]?.pages ?? 0) > 0
+      ? MuseumRescueCard(tid: widget.tid)
+      : null;
+
   /// 眉题:帖子所在版块;只看楼主时一并标出
   String get _eyebrow => [
-    if (_loadedDetail?.forumName case final name?) formatForumName(name),
+    if (_exhibitEntry case final entry?)
+      museumStore.hallName(entry.hallId)
+    else if (_loadedDetail?.forumName case final name?)
+      formatForumName(name),
     if (_authorUid != null) '只看楼主',
   ].where((label) => label.isNotEmpty).join('，');
+
+  MuseumEntry? get _exhibitEntry =>
+      widget.exhibit ? museumStore[widget.tid] : null;
+
+  /// 上次查过图集的版本;存过新楼再查一次。
+  (int, int)? _galleryChecked;
+  var _hasGalleryImages = false;
+
+  bool get _exhibitHasImages {
+    final entry = _exhibitEntry;
+    if (entry == null || entry.images + entry.missingImages == 0) return false;
+    final version = (entry.revision, entry.floors);
+    if (version != _galleryChecked) {
+      _galleryChecked = version;
+      unawaited(_checkGallery());
+    }
+    return _hasGalleryImages;
+  }
+
+  Future<void> _checkGallery() async {
+    var found = false;
+    try {
+      found = await museumHasGalleryImages(
+        MuseumReader(
+          store: museumStore,
+          tid: widget.tid,
+          dispatch: museumDispatch,
+        ),
+      );
+    } catch (_) {
+      // 页面读坏了就不给入口。
+    }
+    if (mounted && found != _hasGalleryImages) {
+      setState(() => _hasGalleryImages = found);
+    }
+  }
 
   Widget _heading(AppTokens t) {
     final metrics = ReadingMetrics.of(context);
     final eyebrow = _eyebrow;
-    final stats = [
-      if (_loadedDetail?.viewCount case final count? when count > 0)
-        '$count 查看',
-      if (_replyCount case final count? when count > 0) '$count 回复',
-    ].join(' · ');
+    final exhibit = _exhibitEntry;
+    final stats = exhibit != null
+        ? museumByline(exhibit)
+        : [
+            if (_loadedDetail?.viewCount case final count? when count > 0)
+              '$count 查看',
+            if (_replyCount case final count? when count > 0) '$count 回复',
+          ].join(' · ');
     return Padding(
       padding: EdgeInsets.fromLTRB(
         metrics.gutter,
@@ -5224,24 +5554,26 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (eyebrow.isNotEmpty) ...[
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    eyebrow,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: threadEyebrowStyle(t),
+            _eyebrowTap(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      eyebrow,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: threadEyebrowStyle(t),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  AppIcons.forward,
-                  size: ThreadMetrics.metaSize,
-                  color: t.accent,
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Icon(
+                    AppIcons.forward,
+                    size: ThreadMetrics.metaSize,
+                    color: t.accent,
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: ThreadPageTokens.eyebrowGap),
           ] else if (_portalLanding) ...[
@@ -5268,6 +5600,11 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
             const SizedBox(height: ThreadPageTokens.statsGap),
             const ThreadHeadingSpace(style: AppType.footnote),
           ],
+          if (exhibit != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: MuseumPlaque(tid: widget.tid),
+            ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -5294,6 +5631,17 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
       ),
     );
   }
+
+  /// 藏品页的版块位置是展厅,点了去馆藏首页。
+  Widget _eyebrowTap(Widget row) => !widget.exhibit
+      ? row
+      : PressScale(
+          key: const ValueKey('museum-hall'),
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const MuseumPage())),
+          child: row,
+        );
 
   Widget _loadBeforeControl(BuildContext context, AppTokens t) {
     final reduced = MediaQuery.disableAnimationsOf(context);
@@ -5418,6 +5766,17 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
                 ),
               ],
             )
+          : _exhibitEntry != null && !_hasNext && !_loading
+          ? Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                museumEndLabel(
+                  _exhibitEntry!.savedAt ?? _exhibitEntry!.archivedAt,
+                ),
+                textAlign: TextAlign.center,
+                style: AppType.footnote.copyWith(color: t.text3),
+              ),
+            )
           : ReadingListEnd(loading: _loading, exhausted: !_hasNext),
     ),
   );
@@ -5476,27 +5835,43 @@ class _ThreadDetailPageState extends State<ThreadDetailPage>
   /// 底部阅读工具栏:"写回复…"输入胶囊 + 评论数 / 回到顶部圆钮
   Widget _toolbar() => ValueListenableBuilder<bool>(
     valueListenable: _inComments,
-    builder: (context, inComments, _) => FavoriteActionBuilder(
-      target: FavoriteTarget(
-        type: FavoriteType.thread,
-        targetId: widget.tid,
-        title: _loadedDetail?.title ?? widget.title,
-      ),
-      onChanged: _refreshFavoriteCount,
-      builder: (context, favorited, busy, toggle) => ReadingBar(
-        placeholder: '写回复…',
-        threadStyle: true,
-        onCompose: () => _openComposer(null),
-        count: _replyCount,
-        inComments: inComments,
-        onShowComments: _showComments,
-        onBackToTop: _backToTop,
-        favorited: favorited,
-        favoriteCount: _loadedDetail?.favoriteCount,
-        favoriteBusy: busy,
-        onToggleFavorite: toggle,
-      ),
-    ),
+    builder: (context, inComments, _) => widget.exhibit
+        ? MuseumExhibitBar(
+            gone:
+                museumStore[widget.tid]?.status.state == MuseumStatusState.gone,
+            onOriginal: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    ThreadDetailPage(tid: widget.tid, title: widget.title),
+              ),
+            ),
+            onSearch: _openThreadSearch,
+            count: _replyCount,
+            inComments: inComments,
+            onShowComments: _showComments,
+            onBackToTop: _backToTop,
+          )
+        : FavoriteActionBuilder(
+            target: FavoriteTarget(
+              type: FavoriteType.thread,
+              targetId: widget.tid,
+              title: _loadedDetail?.title ?? widget.title,
+            ),
+            onChanged: _refreshFavoriteCount,
+            builder: (context, favorited, busy, toggle) => ReadingBar(
+              placeholder: '写回复…',
+              threadStyle: true,
+              onCompose: () => _openComposer(null),
+              count: _replyCount,
+              inComments: inComments,
+              onShowComments: _showComments,
+              onBackToTop: _backToTop,
+              favorited: favorited,
+              favoriteCount: _loadedDetail?.favoriteCount,
+              favoriteBusy: busy,
+              onToggleFavorite: toggle,
+            ),
+          ),
   );
 }
 

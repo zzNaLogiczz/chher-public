@@ -51,12 +51,16 @@ class StateView extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
 
+  /// 状态说明下面另外的内容;有它时整块可以滚动。
+  final Widget? below;
+
   const StateView({
     super.key,
     required this.icon,
     required this.message,
     this.actionLabel,
     this.onAction,
+    this.below,
   });
 
   /// 加载中只给指示器,不配文字
@@ -70,6 +74,7 @@ class StateView extends StatelessWidget {
     PageMessage m, {
     VoidCallback? onLogin,
     VoidCallback? onPassword,
+    Widget? below,
   }) {
     return switch (m.kind) {
       PageMessageKind.loginRequired => StateView(
@@ -77,6 +82,7 @@ class StateView extends StatelessWidget {
         message: '需登录',
         actionLabel: '登录',
         onAction: onLogin,
+        below: below,
       ),
       PageMessageKind.forumPassword => StateView(
         icon: AppIcons.lock,
@@ -84,9 +90,10 @@ class StateView extends StatelessWidget {
         actionLabel: '输入密码',
         onAction: onPassword,
       ),
-      PageMessageKind.permissionDenied => const StateView(
+      PageMessageKind.permissionDenied => StateView(
         icon: AppIcons.forbidden,
         message: '没有访问权限',
+        below: below,
       ),
       PageMessageKind.featureUnavailable => const StateView(
         icon: AppIcons.forbidden,
@@ -95,6 +102,7 @@ class StateView extends StatelessWidget {
       PageMessageKind.message => StateView(
         icon: AppIcons.info,
         message: m.text,
+        below: below,
       ),
     };
   }
@@ -127,34 +135,52 @@ class StateView extends StatelessWidget {
       animateOnMount: true,
       revision: (icon, message, actionLabel),
       child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 线条图标 + 标题式文字 + 次要按钮:只说状态和下一步
-              Icon(icon, size: 52, color: t.text3),
-              const SizedBox(height: 12),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: AppType.headline.copyWith(color: t.text),
-              ),
-              if (actionLabel != null) ...[
-                const SizedBox(height: 16),
-                AppButton(
-                  label: actionLabel!,
-                  onPressed: onAction,
-                  variant: AppButtonVariant.tinted,
-                  small: true,
+        child: _withBelow(
+          Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 线条图标 + 标题式文字 + 次要按钮:只说状态和下一步
+                Icon(icon, size: 52, color: t.text3),
+                const SizedBox(height: 12),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: AppType.headline.copyWith(color: t.text),
                 ),
+                if (actionLabel != null) ...[
+                  const SizedBox(height: 16),
+                  AppButton(
+                    label: actionLabel!,
+                    onPressed: onAction,
+                    variant: AppButtonVariant.tinted,
+                    small: true,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  Widget _withBelow(Widget status) => below == null
+      ? status
+      : SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              status,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                child: below,
+              ),
+            ],
+          ),
+        );
 }
 
 /// 列表尾部加载条:翻页时用,不抢视觉

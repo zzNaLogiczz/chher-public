@@ -19,6 +19,9 @@ import 'package:flutter/painting.dart';
 
 import '../data/image_disk_cache.dart';
 
+/// 本机已经长期存着的原图(馆藏);查得到就不再走缓存和网络。只能查内存。
+File? Function(String url)? storedImageFile;
+
 /// 与 direct_fetcher 的接收超时一致;卡住的响应体会连带拖住所有共享在途下载的等待者
 @visibleForTesting
 Duration imageReceiveTimeout = const Duration(seconds: 30);
@@ -208,6 +211,14 @@ class ChhCachedImage extends ImageProvider<ChhCachedImageKey> {
     ImageDecoderCallback decode,
   ) async {
     await _invalidating[key.url];
+    final stored = storedImageFile?.call(key.url);
+    if (stored != null && await stored.exists()) {
+      try {
+        return await _decode(_EncodedImage.file(stored), decode);
+      } catch (_) {
+        // 存下的那份解不开,照常走缓存和网络。
+      }
+    }
     final large = await imageDiskCache.fileFor(
       key.url,
       minBytes: imageMemoryBufferLimit + 1,
@@ -272,6 +283,8 @@ class ChhCachedImage extends ImageProvider<ChhCachedImageKey> {
     final provider = ChhCachedImage(url, headers: headers);
     final key = await provider.obtainKey(ImageConfiguration.empty);
     await _invalidating[url];
+    final stored = storedImageFile?.call(url);
+    if (stored != null && await stored.exists()) return use(stored);
     final cached = await imageDiskCache.fileFor(url);
     if (cached != null) {
       final temporary = await Directory.systemTemp.createTemp(

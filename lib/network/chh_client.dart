@@ -158,11 +158,13 @@ class ChhClient {
   Future<({String html, int sequence})> getThreadHtml(
     Uri url, {
     required bool refresh,
+    bool fallback = true,
     bool Function()? shouldContinue,
   }) async {
     final page = await _getHtml(
       url,
       refresh: refresh,
+      fallback: fallback,
       shouldContinue: shouldContinue,
       threadPage: true,
     );
@@ -170,6 +172,9 @@ class ChhClient {
   }
 
   bool hasCachedHtml(Uri url) => cachedHtmlSequence(url) != null;
+
+  /// 调用方发现缓存里这一页用不了时丢掉它,下次重新请求。
+  void evictHtml(Uri url) => _removeCached('$url');
 
   int? cachedHtmlSequence(Uri url, {String? matchingHtml, bool touch = false}) {
     _pruneCache();

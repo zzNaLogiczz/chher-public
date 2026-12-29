@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:solar_icons/solar_icons.dart';
 import 'source_page_drawer.dart';
 import '../ui/balanced_title.dart';
 import '../design/display_text.dart';
@@ -47,6 +48,7 @@ import '../widgets/reading_list_end.dart';
 import '../ui/quote.dart';
 import '../models/image_stack_group.dart';
 import '../widgets/site_link_card.dart';
+import '../widgets/museum_entry.dart';
 
 class ArticlePage extends StatefulWidget {
   final int aid;
@@ -85,6 +87,8 @@ class _ArticlePageState extends State<ArticlePage> {
   Timer? _landingSkeletonDelay;
   bool _landingSkeletonVisible = false;
   bool _handedOff = false;
+  // 顶栏是缓存住的部件,接手成帖子后要单独通知它。
+  final _handoffChrome = ValueNotifier(false);
   bool _handoffScheduled = false;
   ModalRoute<dynamic>? _readerRoute;
   NavigatorState? _handoffNavigator;
@@ -153,6 +157,7 @@ class _ArticlePageState extends State<ArticlePage> {
     );
     _landingSkeletonDelay?.cancel();
     _landingChrome.dispose();
+    _handoffChrome.dispose();
     _scroll.dispose();
     _reader.removeListener(_readerChanged);
     _reader.dispose();
@@ -245,6 +250,7 @@ class _ArticlePageState extends State<ArticlePage> {
       }
       _landingChrome.offset.value = 0;
       setState(() => _handedOff = true);
+      _handoffChrome.value = true;
     });
   }
 
@@ -421,20 +427,33 @@ class _ArticlePageState extends State<ArticlePage> {
               onPressed: () => Navigator.of(context).maybePop(),
             ),
             actions: [
-              ChromeGroup(
-                key: const ValueKey('thread-reading-settings'),
-                items: [
-                  ChromeGroupItem(
-                    icon: AppIcons.webPage,
-                    tooltip: '查看原页面',
-                    onPressed: () => _openReaderSource(context),
-                  ),
-                  ChromeGroupItem(
-                    icon: CupertinoIcons.textformat_size,
-                    tooltip: '阅读设置',
-                    onPressed: () => showReadingSettingsSheet(context),
-                  ),
-                ],
+              ValueListenableBuilder(
+                valueListenable: _handoffChrome,
+                builder: (context, handedOff, _) {
+                  final thread = handedOff ? _reader.thread : null;
+                  return ChromeGroup(
+                    key: const ValueKey('thread-reading-settings'),
+                    items: [
+                      if (thread != null && museumStore.available)
+                        ChromeGroupItem(
+                          icon: SolarIconsOutline.archiveDown,
+                          tooltip: '入藏',
+                          child: MuseumArchiveIcon(tid: thread.tid),
+                          onPressed: () => onMuseumButton(context, thread.tid),
+                        ),
+                      ChromeGroupItem(
+                        icon: AppIcons.webPage,
+                        tooltip: '查看原页面',
+                        onPressed: () => _openReaderSource(context),
+                      ),
+                      ChromeGroupItem(
+                        icon: CupertinoIcons.textformat_size,
+                        tooltip: '阅读设置',
+                        onPressed: () => showReadingSettingsSheet(context),
+                      ),
+                    ],
+                  );
+                },
               ),
             ],
             inlineTitle: normalizeDisplayText(

@@ -24,18 +24,18 @@ import 'content_walker.dart';
 import 'poll_parser.dart';
 import 'dom_utils.dart';
 import 'post_action_parser.dart';
+import 'saved_times.dart';
 
+/// [savedAt] 是这页存下的时刻:给了就按它换算相对时间(读馆藏用)。
 ThreadDetail parseThread(
   String html, {
   required int tid,
   int fallbackPage = 1,
+  DateTime? savedAt,
 }) {
-  return parseThreadDocument(
-    html_parser.parse(html),
-    html,
-    tid: tid,
-    fallbackPage: fallbackPage,
-  );
+  final doc = html_parser.parse(html);
+  if (savedAt != null) settleRelativeTimes(doc, savedAt);
+  return parseThreadDocument(doc, html, tid: tid, fallbackPage: fallbackPage);
 }
 
 ThreadDetail parseThreadDocument(

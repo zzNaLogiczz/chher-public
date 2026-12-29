@@ -139,7 +139,7 @@ String _trimUrl(String url) {
   return out;
 }
 
-final _urlText = RegExp(r'^https?://\S+$');
+final _urlText = RegExp(r'^(?:https?://|www\.)\S+$');
 final _space = RegExp(r'[\s\u00a0]+');
 
 class _ContentList {
@@ -532,19 +532,21 @@ class _BlockWalker {
     final isUrlText = _urlText.hasMatch(text);
     switch (target) {
       case ThreadLink() || ArticleLink() || BilibiliVideo():
-        // 和文字同段时是句子里可点的链接;单独成段时整段由卡片替代
+        // 作者自己写了链接文字时按文字显示，算正文，不换卡片；
+        // 只有网址或没有文字的链接，整楼只有链接时才换成卡片
+        final titled = text.isNotEmpty && !isUrlText;
         if (richText && node.children.isNotEmpty && !isUrlText) {
           _pushText();
           _anchor = target;
-          _cardLabel = true;
+          _cardLabel = !titled;
           _walkChildren(node);
           _cardLabel = false;
           _pushText();
           _anchor = null;
         } else if (text.isNotEmpty) {
-          _addInlineLink(text, target, other: false);
+          _addInlineLink(text, target, other: titled);
         }
-        _addCard(target, isUrlText ? '' : text, inline: true);
+        if (!titled) _addCard(target, '', inline: true);
       case OtherSiteLink() || ExternalLink():
         if (text.isEmpty) return false;
         if (richText && node.children.isNotEmpty) {

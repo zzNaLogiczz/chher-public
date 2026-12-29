@@ -205,6 +205,8 @@ Future<void> openImageViewer(
   ImageProvider<Object>? previewImage,
   ImageProvider<Object> Function(int)? previewImageForIndex,
   ValueChanged<int>? onPageChanged,
+  String? actionLabel,
+  ValueChanged<int>? onAction,
 }) async {
   final chrome = ImageViewerChromeController.maybeOf(context);
   if (urls.isEmpty || chrome?.covered.value == true) return;
@@ -221,6 +223,8 @@ Future<void> openImageViewer(
       previewImage: previewImage,
       previewImageForIndex: previewImageForIndex,
       onPageChanged: onPageChanged,
+      actionLabel: actionLabel,
+      onAction: onAction,
     ),
   );
   chrome?.covered.value = true;
@@ -330,6 +334,10 @@ class ImageViewerPage extends StatefulWidget {
   final Object Function(int)? heroTagForIndex;
   final ImageProvider<Object> Function(int)? previewImageForIndex;
   final ValueChanged<int>? onPageChanged;
+
+  /// 底栏中间换成一个文字按钮(图集进来时的「回到这一楼」):先关看图器再回调。
+  final String? actionLabel;
+  final ValueChanged<int>? onAction;
   const ImageViewerPage({
     super.key,
     required this.urls,
@@ -339,6 +347,8 @@ class ImageViewerPage extends StatefulWidget {
     this.heroTagForIndex,
     this.previewImageForIndex,
     this.onPageChanged,
+    this.actionLabel,
+    this.onAction,
   });
 
   @override
@@ -755,22 +765,58 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                       onPressed: _index > 0 ? () => _goTo(_index - 1) : null,
                       icon: AppIcons.back,
                     ),
-                    Expanded(
-                      child: AnimatedSwitcher(
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : AppMotion.fade,
-                        child: Text(
-                          _zoomed ? '双击还原' : '双击放大',
-                          key: ValueKey(_zoomed),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: AppType.sizeFootnote,
-                            color: foreground,
+                    if (widget.actionLabel case final label?)
+                      Expanded(
+                        child: Center(
+                          // 不限高的 Center 会把底栏撑满整屏，图片区就没了高度。
+                          heightFactor: 1,
+                          child: PressScale(
+                            semanticLabel: label,
+                            onTap: () {
+                              if (_closing) return;
+                              final index = _index;
+                              Navigator.of(context).pop();
+                              widget.onAction?.call(index);
+                            },
+                            child: SizedBox(
+                              height: 44,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                child: Center(
+                                  widthFactor: 1,
+                                  child: Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: AppType.sizeFootnote,
+                                      fontWeight: FontWeight.w600,
+                                      color: foreground,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child: AnimatedSwitcher(
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : AppMotion.fade,
+                          child: Text(
+                            _zoomed ? '双击还原' : '双击放大',
+                            key: ValueKey(_zoomed),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: AppType.sizeFootnote,
+                              color: foreground,
+                            ),
                           ),
                         ),
                       ),
-                    ),
                     ChromeButton(
                       tooltip: '下一张',
                       onImage: true,

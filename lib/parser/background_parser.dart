@@ -52,21 +52,23 @@ Future<ThreadDetail> parseThreadAsync(
   String html, {
   required int tid,
   int fallbackPage = 1,
+  DateTime? savedAt,
   ParserDispatch dispatch = dispatchParserInWorker,
 }) async {
-  final request = (html: html, tid: tid, page: fallbackPage);
+  final request = (html: html, tid: tid, page: fallbackPage, savedAt: savedAt);
   final (detail, reading) = await dispatch(_thread, request);
   parsedThreadReading[detail] = reading;
   return detail;
 }
 
 (ThreadDetail, ThreadPageReading) _thread(
-  ({String html, int tid, int page}) request,
+  ({String html, int tid, int page, DateTime? savedAt}) request,
 ) {
   final detail = parseThread(
     request.html,
     tid: request.tid,
     fallbackPage: request.page,
+    savedAt: request.savedAt,
   );
   return (detail, ThreadPageReading(detail));
 }

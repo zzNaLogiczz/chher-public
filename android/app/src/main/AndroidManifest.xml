@@ -42,6 +42,16 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- 馆藏导出分享:只开放 cache 里的导出目录 -->
+        <provider
+            android:name=".MuseumFileProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/museum_share_paths"/>
+        </provider>
         <service android:name=".MessageCheckService" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
         <!-- 朱漆红 v2 真机偶现"整页单色灰"(底栏正常、重启才恢复)——症状指向
              Impeller 的 surface 层损坏;先退回 Skia 验证,确认后再移除本开关 -->

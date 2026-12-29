@@ -32,6 +32,7 @@ class ChhApp extends StatelessWidget {
         listenable: appearance,
         builder: (context, _) => MaterialApp(
           title: appDisplayName,
+          navigatorKey: appNavigatorKey,
           debugShowCheckedModeBanner: false,
           scrollBehavior: const AppScrollBehavior(),
           theme: buildAppTheme(Brightness.light, appearance.style),

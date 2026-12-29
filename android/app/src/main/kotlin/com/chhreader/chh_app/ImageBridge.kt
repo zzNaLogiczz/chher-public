@@ -58,7 +58,7 @@ internal class ImageBridge(
         if (firstBridge.getAndSet(false)) worker.execute { dir.deleteRecursively(); dir.mkdirs() }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
-                "save" -> save(call.argument<String>("path"), result)
+                "save" -> save(call.argument<String>("path"), call.argument<String>("name"), result)
                 "pick" -> pick(call.argument<Int>("max") ?: 1, result)
                 "open" -> work(result) {
                     require((call.argument<String>("colorSpace") ?: "srgb") == "srgb")
@@ -155,7 +155,7 @@ internal class ImageBridge(
         }
     }
 
-    private fun save(path: String?, result: MethodChannel.Result) {
+    private fun save(path: String?, name: String?, result: MethodChannel.Result) {
         if (pendingSave != null) return result.error("busy", "save already open", null)
         try {
             val file = path?.let { File(it) }
@@ -170,7 +170,8 @@ internal class ImageBridge(
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "image/$format"
-                putExtra(Intent.EXTRA_TITLE, "chhers-${System.currentTimeMillis()}.$format")
+                val title = name?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                putExtra(Intent.EXTRA_TITLE, title ?: "chhers-${System.currentTimeMillis()}.$format")
             }
             pendingSave = result
             saveSource = file

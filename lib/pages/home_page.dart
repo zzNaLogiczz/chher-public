@@ -171,6 +171,7 @@ class _HomePageState extends State<HomePage> {
       _receiveNotification();
       if (widget.initialiseSession == null) {
         unawaited(chhSession.ensureIdentity());
+        unawaited(museumReady.then((_) => museumDownloader.restore()));
         // 会话就绪、首页已显示后再检查更新,不和首屏请求抢网络
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(runLaunchUpdateCheck(context));
